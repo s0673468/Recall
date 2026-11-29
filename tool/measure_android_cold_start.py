@@ -22,9 +22,9 @@ import time
 PACKAGE = 'com.german.recall.syntheticbenchmark'
 ORIGINAL_PACKAGE = 'com.german.health_anki_flutter'
 BASE_GRADLE_SHA = '40b954e1b692f14fa8d587561c633db4506dbd267ce9d835c75314784849d418'
-# Approved manifest adds Flutter SDK integration_test under dev_dependencies.
+# The approved manifest includes the pinned house_style Git dependency.
 # Continue pinning every non-version byte, including dependencies and assets.
-BASE_PUBSPEC_SHA = '1c94a029f5574f43e786fdfa83a36e03bd67f6405ea74f6ad399dba2bacb29c8'
+BASE_PUBSPEC_SHA = '9c4c0a4da72cf03738f4eb0f94ac62e25c4f34e3bb52a152a17db13737b95c84'
 SENTINEL = 'RECALL_ANDROID_BENCH_JSON '
 SCHEMA = 'recall-synthetic-android/v1'
 FIXTURE_FAILURE_CODES = {'fixture_build_required', 'synthetic_phase_failed'}
