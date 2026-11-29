@@ -20,6 +20,7 @@ class RecallApi implements ReviewReplayGateway {
   final SupabaseClient client;
   final Future<void> Function(String)? _persistSession;
   final Future<void> Function()? _removePersistedSession;
+  final bool _requireReviewRpc;
 
   /// Shared instant for queue cutoffs, daily budgets and review history.
   /// `clock` preserves the study zone; the legacy local calendar seams allow
@@ -37,11 +38,13 @@ class RecallApi implements ReviewReplayGateway {
     this.client, {
     Future<void> Function(String)? persistSession,
     Future<void> Function()? removePersistedSession,
+    bool requireReviewRpc = false,
     DateTime Function()? clock,
     DateTime Function()? localNow,
     DateTime Function(int year, int month, int day)? localMidnight,
   }) : _persistSession = persistSession,
        _removePersistedSession = removePersistedSession,
+       _requireReviewRpc = requireReviewRpc,
        _localNow = clock ?? localNow ?? DateTime.now,
        // Explicit legacy calendar injection is retained for date/DST tests.
        _useStudyDay = localNow == null && localMidnight == null,
@@ -814,9 +817,12 @@ class RecallApi implements ReviewReplayGateway {
       try {
         return await _applyReviewViaRpc(e, eventId);
       } on PostgrestException catch (error) {
-        if (!_rpcUnavailable(error)) rethrow;
+        if (_requireReviewRpc || !_rpcUnavailable(error)) rethrow;
         debugPrint('Recall: apply_review RPC absent; using client-side replay');
       }
+    }
+    if (_requireReviewRpc) {
+      throw const FormatException('missing_client_event_id');
     }
     return _applyReviewClientSide(e);
   }
@@ -848,7 +854,7 @@ class RecallApi implements ReviewReplayGateway {
     Map<String, dynamic> e,
     String eventId,
   ) async {
-    final id = await client.rpc<Object?>(
+    final request = client.rpc<Object?>(
       'apply_review',
       params: {
         'p_card_id': e['card_id'],
@@ -865,6 +871,9 @@ class RecallApi implements ReviewReplayGateway {
         'p_client_event_id': eventId,
       },
     );
+    final id = await (_requireReviewRpc
+        ? request.retry(enabled: false)
+        : request);
     return _requireReviewLogId(id);
   }
 
@@ -1067,7 +1076,9 @@ class RecallApi implements ReviewReplayGateway {
           .eq('status', 'open')
           .eq('reason', 'like');
       if (afterId != null) query = query.gt('id', afterId);
-      final page = await query.order('id', ascending: true).limit(_statsPageSize);
+      final page = await query
+          .order('id', ascending: true)
+          .limit(_statsPageSize);
       if (page.isEmpty) return flags;
       final nextId = (page.last['id'] as num).toInt();
       if (afterId != null && nextId <= afterId) {

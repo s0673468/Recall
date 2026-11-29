@@ -16,7 +16,7 @@ import 'models.dart';
 /// On-device persistence so Recall opens instantly and works offline:
 ///  - a snapshot of the last-loaded decks + study queue, and
 ///  - an append-only outbox of reviews done while offline (or that failed to
-///    sync), flushed to Supabase on the next launch/foreground.
+///    sync), replayed to Supabase when a drainer can reach it.
 ///
 /// Supabase remains the source of truth; this cache is disposable.
 ///
@@ -31,6 +31,11 @@ import 'models.dart';
 /// separate loop in the controller so a flag delivery failure (e.g. the
 /// note_flags table not existing yet) can never stall the review sync.
 class LocalReviewStore {
+  LocalReviewStore({bool? androidLocks})
+    : _androidLocks = androidLocks ?? usesAndroidReviewLocks;
+
+  final bool _androidLocks;
+
   static const _snapshotKey = 'recall_snapshot_v1';
   static const _deckCountsKey = 'recall_deck_counts_v1';
   static const _dailyReviewsKey = 'recall_daily_reviews_v1';
@@ -170,7 +175,18 @@ class LocalReviewStore {
   }
 
   Future<T> _withOutboxLock<T>(Future<T> Function() action) async =>
-      withLocalReviewLock(await _writerPrefs, action);
+      withLocalReviewLock(
+        await _writerPrefs,
+        action,
+        useAndroidLocks: _androidLocks,
+      );
+
+  Future<T?> withReviewDrain<T>(Future<T?> Function(ReviewDrainLease) action) =>
+      withLocalReviewDrain(action, useAndroidLocks: _androidLocks);
+
+  /// Resolve only the existing scoped outbox. A headless engine must never
+  /// claim unscoped upgrade data or change the UI's active owner.
+  static String reviewScopeForOwner(String ownerId) => _scopeForOwner(ownerId);
 
   static Future<T> _withOwnerMigrationLock<T>(Future<T> Function() action) {
     // Create the idle starting point in this caller's Zone. A completed static
@@ -647,13 +663,20 @@ class LocalReviewStore {
       final refusedWithdrawals = _refusedFlagWithdrawals[key] ?? const [];
       // Native truth can prove that another session later committed the same
       // withdrawal. That durable payload must retain its normal ACK protection.
+      // On Android another engine may already have removed an acknowledged
+      // review from native storage. A stale isolate cache must never add it
+      // back. Uncertain appends are tracked separately and still reconciled
+      // from native truth; an unconfirmed cache write cannot authorize replay.
       final cached = [
-        for (final entry in _decodeList(writer.getString(key), key))
-          if (!refusedWithdrawals.any(
-                (refused) => _sameAcknowledgedPayload(entry, refused),
-              ) ||
-              native.any((durable) => _sameAcknowledgedPayload(entry, durable)))
-            entry,
+        if (!legacyReviews || !_androidLocks)
+          for (final entry in _decodeList(writer.getString(key), key))
+            if (!refusedWithdrawals.any(
+                  (refused) => _sameAcknowledgedPayload(entry, refused),
+                ) ||
+                native.any(
+                  (durable) => _sameAcknowledgedPayload(entry, durable),
+                ))
+              entry,
       ];
       // A conflicting payload in either view removes deletion authority for
       // that identity. Identical copies still denote one idempotent event.

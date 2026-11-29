@@ -18,7 +18,9 @@ import '../../settings/application/recall_prefs_controller.dart';
 import '../../settings/domain/recall_prefs.dart';
 import '../data/catch_up_state.dart';
 import '../data/local_review_preferences.dart';
+import '../data/local_review_lock.dart';
 import '../data/local_review_store.dart';
+import '../data/review_outbox_drain.dart';
 import '../data/models.dart';
 import '../data/recall_api.dart';
 import '../data/recall_read_cache.dart';
@@ -117,6 +119,7 @@ class ReviewController extends ChangeNotifier {
   /// waiting on a flag send after it (see [_flushFlagOutboxBounded]).
   /// Injectable so tests need not wait the full bound.
   final Duration reviewSendTimeout;
+  final VoidCallback? onReviewEnqueued;
 
   /// Keep a small rolling window local while studying. Older ratings sync as
   /// the window advances; a pause eventually sends the remaining ratings.
@@ -153,6 +156,7 @@ class ReviewController extends ChangeNotifier {
     ReviewHaptics? haptics,
     OperationalEventRecorder? diagnostics,
     DateTime Function()? clock,
+    this.onReviewEnqueued,
     this.reviewSendTimeout = const Duration(seconds: 15),
     this.reviewSyncDelay = Duration.zero,
     this.reviewUndoLimit = 1,
@@ -376,11 +380,11 @@ class ReviewController extends ChangeNotifier {
     late final Future<void> task;
     task = _prepareSignedInSession(ownerId, generation, retry: retry)
         .whenComplete(() {
-      if (identical(_sessionSetupTask, task)) {
-        _sessionSetupTask = null;
-        _sessionSetupOwner = null;
-      }
-    });
+          if (identical(_sessionSetupTask, task)) {
+            _sessionSetupTask = null;
+            _sessionSetupOwner = null;
+          }
+        });
     _sessionSetupOwner = ownerId;
     _sessionSetupTask = task;
     unawaited(task);
@@ -964,13 +968,13 @@ class ReviewController extends ChangeNotifier {
       // The cached queue is studyable during this fetch. A rating delivered
       // meanwhile may already have left the outbox, while this response still
       // contains its old scheduling. Do not cache that consumed card again.
-      final consumedDuringFetch = identical(queueAtFetch, _state.queue) &&
-              _state.index > indexAtFetch
+      final consumedDuringFetch =
+          identical(queueAtFetch, _state.queue) && _state.index > indexAtFetch
           ? _state.queue
-              .skip(indexAtFetch)
-              .take(_state.index - indexAtFetch)
-              .map((card) => card.id)
-              .toSet()
+                .skip(indexAtFetch)
+                .take(_state.index - indexAtFetch)
+                .map((card) => card.id)
+                .toSet()
           : const <int>{};
       final queue = _withoutPendingReviews(
         consumedDuringFetch.isEmpty
@@ -1699,7 +1703,8 @@ class ReviewController extends ChangeNotifier {
     // bypass it with cards due later or new cards.
     if (_state.catchUp.isActive) return;
     final loadToken = ++_loadSequence;
-    _undoHistory.clear(); // the finished queue's positions stop meaning anything
+    _undoHistory
+        .clear(); // the finished queue's positions stop meaning anything
     _hideUndo = null;
     _set(_state.copyWith(loading: true, error: null));
     _previewForCardId = null;
@@ -1857,7 +1862,7 @@ class ReviewController extends ChangeNotifier {
     _rateInFlight = true;
     notifyListeners();
     try {
-      await _rateVisibleCard(card, rating);
+      await withLocalReviewProducer(() => _rateVisibleCard(card, rating));
     } finally {
       _rateInFlight = false;
       _ratingClientId = null;
@@ -1987,7 +1992,10 @@ class ReviewController extends ChangeNotifier {
       pending = saved;
     }
     // A cancelled producer wrote nothing, so a reused id stays unconfirmed.
-    if (appendAdmitted) _confirmedReview(clientId);
+    if (appendAdmitted) {
+      _confirmedReview(clientId);
+      onReviewEnqueued?.call();
+    }
     // A cancelled producer returns the existing pending count without an
     // append. Once admitted and acknowledged, a same-deck reload must still
     // consume this visible card, even if its fetch fails and retains it.
@@ -2185,8 +2193,7 @@ class ReviewController extends ChangeNotifier {
     // An unreadable episode keeps the former behaviour: any stream may end it.
     final episodeStream = local?.deckStream;
     final mayEndEpisode =
-        local?.endsFrom(CatchUpLocalState.streamFor(_state.deckFilter)) ??
-        true;
+        local?.endsFrom(CatchUpLocalState.streamFor(_state.deckFilter)) ?? true;
 
     while (canWrite()) {
       final current = _state.catchUp;
@@ -3288,62 +3295,28 @@ class ReviewController extends ChangeNotifier {
   /// are skipped until the app restarts, so one can never hold the rest.
   final Map<String?, Set<Object>> _parkedReviews = {};
 
-  /// Send queued reviews oldest-first. Stops at the first failure (keeps the
-  /// rest queued) so a flaky network never drops a review. A permanent server
-  /// refusal parks only that review and continues. Drain captured,
-  /// server-acknowledged identities, even when another tab already removed one;
-  /// a stale delivered count must never remove a later queued action.
-  ///
   /// Returns true when a send timed out (see [reviewSendTimeout]).
   Future<bool> _flushOnce({required bool preserveUndo}) async {
     final ownerScope = store.activeOwnerScope;
     final ownerId = api.currentUser?.id;
     if (!_flushStillOwnsSession(ownerId, ownerScope)) return false;
-    final pending = await store.outbox(ownerScope: ownerScope);
     final parked = _parkedReviews.putIfAbsent(ownerScope, () => {});
-    if (pending.isEmpty) {
-      parked.clear();
-      if (_flushStillOwnsSession(ownerId, ownerScope) &&
-          (_state.pendingSync != 0 || _state.syncErrors != 0)) {
-        // Another instance may have delivered the shared outbox since our
-        // last pass. Its empty durable queue also clears our stale badge.
-        _set(_state.copyWith(pendingSync: 0, syncErrors: 0));
-      }
-      return false;
-    }
-
-    var timedOut = false;
-    // The error of a send that failed in transport or on the server, never a
-    // local storage error: only the network's answer says it is unreachable.
-    Object? sendFailure;
-    final acknowledged = <Map<String, dynamic>>[];
-    final uniqueIds = LocalReviewStore.uniqueDeliveryIds(
-      pending,
-      legacyReviews: true,
-    );
-    // Ids already marked attempted by the one batch write; null until the
-    // first delivery of this pass proves the transport.
-    Set<Object>? batchMarked;
-    for (var index = 0; index < pending.length; index++) {
-      final entry = pending[index];
-      if (!_flushStillOwnsSession(ownerId, ownerScope)) break;
-      // Older reviews retain their original (card, rating time, device) server
-      // deduplication path. Malformed or ambiguous identities stay queued.
-      final deliveryId = LocalReviewStore.reviewDeliveryId(entry);
-      if (!uniqueIds.contains(deliveryId)) break;
-      if (parked.contains(deliveryId)) continue;
-      var sending = false;
-      try {
-        final eventId = entry['client_id'];
-        if (preserveUndo && _heldReviewIds.contains(eventId)) continue;
-        // Persist before transport. If Undo already removed it, skip this
-        // stale read; otherwise this event remains replayable after any loss.
-        if (eventId != null &&
-            batchMarked?.contains(eventId) != true &&
-            !await store.markReviewAttempted(eventId, ownerScope: ownerScope)) {
-          break;
-        }
-        if (!_flushStillOwnsSession(ownerId, ownerScope)) break;
+    final report = await ReviewOutboxDrain(store).run(
+      ownerScope: ownerScope,
+      ownsSession: () => _flushStillOwnsSession(ownerId, ownerScope),
+      applyReview: api.applyReview,
+      timeout: reviewSendTimeout,
+      clock: clock,
+      parked: parked,
+      canSend: (entry) =>
+          !preserveUndo || !_heldReviewIds.contains(entry['client_id']),
+      canBatchMark: (entry) {
+        final id = entry['client_id'];
+        return id != _ratingClientId &&
+            id != _unconfirmedReview?.clientId &&
+            !_undoHistory.any((undo) => undo.clientId == id);
+      },
+      beforeSend: (eventId) {
         final unconfirmed = _unconfirmedReview;
         if (unconfirmed != null &&
             unconfirmed.clientId == eventId &&
@@ -3361,69 +3334,16 @@ class ReviewController extends ChangeNotifier {
         }
         final undoCount = _undoHistory.length;
         _undoHistory.removeWhere((undo) => undo.clientId == eventId);
-        if (_undoHistory.length != undoCount) {
-          notifyListeners();
-        }
-        // A dead connection can hold a request open for minutes, and Undo,
-        // Keep going and sign-out wait for this pass. Stop waiting after the
-        // bound: the review stays queued, and apply_review dedupes its replay
-        // on client_event_id even if the abandoned request lands later. A
-        // legacy review without that id keeps the unbounded wait.
-        sending = true;
-        final send = api.applyReview(entry);
-        await (eventId == null ? send : send.timeout(reviewSendTimeout));
-        acknowledged.add(entry);
-        if (batchMarked == null && index + 1 < pending.length) {
-          if (!_flushStillOwnsSession(ownerId, ownerScope)) break;
-          batchMarked = await _markRemainingAttempted(
-            pending.skip(index + 1),
-            uniqueIds,
-            ownerScope,
-          );
-        }
-      } catch (error) {
-        if (RecallApi.isPermanentReviewRejection(error)) {
-          // Kept, counted, and retried after a restart; never dropped here.
-          debugPrint('Recall: review parked after a permanent server refusal');
-          parked.add(deliveryId!);
-          continue;
-        }
-        timedOut = error is TimeoutException;
-        if (sending) sendFailure = error;
-        debugPrint('Recall: review sync deferred (offline?)');
-        break;
-      }
-    }
-    // Delivered reviews changed the server's log and due dates.
-    if (acknowledged.isNotEmpty) RecallReadCache.of(api).reviewsChanged();
-    // Persist accepted identities before removing their only durable local
-    // copy. A failed cache write leaves the idempotent review queued for retry.
-    if (acknowledged.isNotEmpty) {
-      await store.dailyReviewEvents(
-        now: clock(),
-        ownerScope: ownerScope,
-        requirePersistence: true,
-        includePending: false,
-        merge: acknowledged
-            .map(DailyReviewEvent.fromPending)
-            .whereType<DailyReviewEvent>()
-            .map((event) => event.receipt),
-      );
-      if (_flushStillOwnsSession(ownerId, ownerScope)) {
+        if (_undoHistory.length != undoCount) notifyListeners();
+      },
+      reviewsChanged: () => RecallReadCache.of(api).reviewsChanged(),
+      onReceipts: (acknowledged) {
         _dailyEventsRevision++;
         _mergeDailyEvents(acknowledged.map(DailyReviewEvent.fromPending));
-      }
-    }
-    final remaining = await store.removeAcknowledgedReviews(
-      acknowledged,
-      ownerScope: ownerScope,
+      },
     );
-    // Forget ids no longer queued, e.g. delivered by another tab.
-    final queuedIds = {
-      for (final entry in pending) LocalReviewStore.reviewDeliveryId(entry),
-    };
-    parked.retainWhere(queuedIds.contains);
-    if (!_flushStillOwnsSession(ownerId, ownerScope)) return timedOut;
+    if (report == null) return false;
+    if (!_flushStillOwnsSession(ownerId, ownerScope)) return report.timedOut;
     // A delivered review proves the server is reachable again. Without this,
     // a session that went offline mid-way stays offline until its next load,
     // and the rating path keeps every later review off the network. A parked
@@ -3435,52 +3355,27 @@ class ReviewController extends ChangeNotifier {
     // starting a send Undo must wait out. Android's resume and reconnect, the
     // web timer, Keep going and a load retry. A pass that delivered first
     // keeps the delivery's evidence; the next rating's pass decides.
-    final wentOffline = sendFailure != null && acknowledged.isEmpty;
-    final reconnected = _state.offline && acknowledged.isNotEmpty;
+    final sendFailure = report.sendFailure;
+    final wentOffline = sendFailure != null && report.delivered == 0;
+    final reconnected = _state.offline && report.delivered > 0;
     final serverError = wentOffline
         ? _isServerError(sendFailure)
         : (reconnected ? false : _state.serverError);
-    if (_state.pendingSync != remaining ||
+    if (_state.pendingSync != report.remaining ||
         _state.syncErrors != parked.length ||
         reconnected ||
         (wentOffline && !_state.offline) ||
         serverError != _state.serverError) {
       _set(
         _state.copyWith(
-          pendingSync: remaining,
+          pendingSync: report.remaining,
           syncErrors: parked.length,
           offline: wentOffline ? true : (reconnected ? false : null),
           serverError: serverError,
         ),
       );
     }
-    return timedOut;
-  }
-
-  /// Mark the rest of this pass's sendable prefix attempted in one native
-  /// write, instead of one whole-outbox rewrite per review. Only an id still
-  /// queued comes back; any other id keeps the per-send mark, whose false
-  /// result stops the pass. A review this controller can still undo (or that
-  /// a rating in flight or a redo of an unconfirmed save can make undoable) is
-  /// left out too, so it stays undoable until its own send exactly as before.
-  /// A marked review that a later failure leaves unsent is replayed next pass.
-  Future<Set<Object>> _markRemainingAttempted(
-    Iterable<Map<String, dynamic>> rest,
-    Set<Object> uniqueIds,
-    String? ownerScope,
-  ) {
-    final undoable = {
-      for (final undo in _undoHistory) undo.clientId,
-      _ratingClientId,
-      _unconfirmedReview?.clientId,
-    };
-    final ids = <Object>[];
-    for (final entry in rest) {
-      if (!uniqueIds.contains(LocalReviewStore.reviewDeliveryId(entry))) break;
-      final id = entry['client_id'];
-      if (id != null && !undoable.contains(id)) ids.add(id);
-    }
-    return store.markReviewsAttempted(ids, ownerScope: ownerScope);
+    return report.timedOut;
   }
 
   /// Production local state is owner-aware, so both the API session and the

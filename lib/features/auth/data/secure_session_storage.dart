@@ -110,6 +110,17 @@ RecallSessionKeys recallSessionKeysForUrl(String url) {
   );
 }
 
+/// Read the existing Android namespace without invoking session migration,
+/// credential cleanup, or the plug-in's destructive recovery options.
+Future<String?> readRecallBackgroundSession(String url) =>
+    const FlutterSecureStorage(
+      aOptions: AndroidOptions(
+        storageNamespace: 'recall_auth_session',
+        resetOnError: false,
+        migrateOnAlgorithmChange: false,
+      ),
+    ).read(key: recallSessionKeysForUrl(url).secureKey);
+
 class SecureRecallSupabaseLocalStorage
     extends MigratingSecureSupabaseLocalStorage {
   final LegacyRecallCredentialCleaner _legacyCredentials;
