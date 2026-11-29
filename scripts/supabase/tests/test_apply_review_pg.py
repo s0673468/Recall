@@ -3,7 +3,7 @@
 Nothing here reaches a Supabase project. A throwaway cluster is created in a
 temporary directory, listens only on a private Unix socket, and is stopped and
 deleted afterwards. A small stand-in provides the Supabase pieces the
-migrations reference: the ``anon``/``authenticated`` roles, ``auth.users`` and
+migrations reference: the API roles, ``auth.users`` and
 ``auth.uid()`` (read from ``request.jwt.claim.sub`` as Supabase does).
 
 PostgreSQL binaries come from ``RECALL_PG_BIN``, else ``pg_config --bindir``
@@ -35,7 +35,10 @@ SIGNATURE = (
 )
 
 # Roles are cluster-wide; the rest is created in each database.
-SUPABASE_ROLES = "create role anon nologin; create role authenticated nologin;"
+SUPABASE_ROLES = (
+    "create role anon nologin; create role authenticated nologin; "
+    "create role service_role nologin bypassrls;"
+)
 SUPABASE_STAND_IN = f"""
 create schema auth;
 grant usage on schema auth to anon, authenticated;
