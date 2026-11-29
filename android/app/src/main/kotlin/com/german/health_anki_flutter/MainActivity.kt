@@ -17,10 +17,27 @@ class MainActivity : FlutterActivity() {
     private val validatedNetwork = ValidatedNetworkTransition<Network>()
     private var syncInFlight = false
     private var syncQueued = false
+    private var reviewEngine: FlutterEngine? = null
+    private var reviewEngineLocks: ReviewEngineLocks? = null
+    private val reviewUploadSchedule by lazy { ReviewUploadSchedule(applicationContext) }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         registerMaintainedPlugins(flutterEngine)
+        val locks = ReviewEngineLocks()
+        reviewEngine = flutterEngine
+        reviewEngineLocks = locks
+        flutterEngine.plugins.add(locks)
         val messenger = flutterEngine.dartExecutor.binaryMessenger
+        MethodChannel(messenger, ReviewUploadWorker.channelName)
+            .setMethodCallHandler { call, result ->
+                if (call.method != "enqueue") {
+                    result.notImplemented()
+                } else if (runCatching { reviewUploadSchedule.enqueue() }.isSuccess) {
+                    result.success(null)
+                } else {
+                    result.error("review_upload_schedule_failed", null, null)
+                }
+            }
 
         MethodChannel(messenger, RecallContracts.studyReminderChannel)
             .setMethodCallHandler { call, result ->
@@ -115,6 +132,8 @@ class MainActivity : FlutterActivity() {
             .also { channel ->
                 channel.setMethodCallHandler { call, result ->
                     if (call.method == "ready") {
+                        // Register after Dart has opened its secure storage.
+                        runCatching { reviewUploadSchedule.schedulePeriodic() }
                         registerReconnectSync()
                         result.success(null)
                     } else {
@@ -244,7 +263,21 @@ class MainActivity : FlutterActivity() {
         }
     }
 
+    override fun onStart() {
+        super.onStart()
+        ReviewUploadWorker.visibleActivities += this
+    }
+
+    override fun onStop() {
+        ReviewUploadWorker.visibleActivities -= this
+        super.onStop()
+    }
+
+    // The outbox lease must outlive any queued native write during teardown.
+    override fun shouldDestroyEngineWithHost() = false
+
     override fun onDestroy() {
+        ReviewUploadWorker.visibleActivities -= this
         notificationPermissionResult?.success(false)
         notificationPermissionResult = null
         val manager = connectivityManager
@@ -256,7 +289,16 @@ class MainActivity : FlutterActivity() {
         connectivityManager = null
         validatedNetwork.clear()
         backgroundSyncChannel = null
+        val engine = reviewEngine ?: flutterEngine
+        val locks = reviewEngineLocks
+        reviewEngine = null
+        reviewEngineLocks = null
         super.onDestroy()
+        if (locks != null && engine != null) {
+            locks.closeWhenOutboxIdle(engine::destroy)
+        } else {
+            engine?.destroy()
+        }
     }
 
     private companion object {
