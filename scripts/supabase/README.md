@@ -25,10 +25,21 @@ same owner default as the deployed single-user project and importer.
 | `concept_pages` | title, HTML primer, optional SVG hero figure, `extra_figures` (JSON array of at most 3 `{svg, after_paragraph}` inline figures, default `[]`), update time | service-role primer authoring |
 | `deck_counts()` | due/new counts excluding deleted notes/cards and suspended cards | database RPC |
 | `apply_review(...)` | atomic newest-review-wins merge with accumulated counters; a review for a hard-deleted card is acknowledged with `0` and no log row | database RPC |
+| `daily_review_stats(p_from date, p_to date)` | authenticated owner’s review counts, new cards, study seconds, and true retention per São Paulo study day | read-only database RPC |
 
 User-owned tables have row-level security. `concept_nodes` and `concept_pages`
 are global read-only reference data for clients; only service-role tooling writes
 them. The service-role key remains outside Git.
+
+`daily_review_stats` accepts inclusive dates up to 400 days apart. It uses the
+same fixed UTC−03:00 midnight as Recall’s study-day code and returns only days
+with a logged review. Each logged rating counts as a review. A card is new only
+on the day of its first recorded review. Study seconds are the sum of known
+`elapsed_ms` values divided by 1,000 and truncated to whole seconds. The value
+is NULL when every duration that day is unknown. True retention is the share
+of eligible ratings at Hard or above, using Recall Stats’ review-state rules.
+It is NULL when no ratings qualify. A caller without an authenticated user ID
+has no review rows.
 
 ## Exact apply order
 
@@ -46,6 +57,7 @@ Apply each file as one transaction, in this order:
 10. [`migrations/009_concept_pages_extra_figures.sql`](migrations/009_concept_pages_extra_figures.sql)
 11. [`migrations/010_note_flags_like_reason.sql`](migrations/010_note_flags_like_reason.sql)
 12. [`migrations/011_notes_guid_c_collation.sql`](migrations/011_notes_guid_c_collation.sql)
+13. [`migrations/012_daily_review_stats.sql`](migrations/012_daily_review_stats.sql)
 
 All migrations are idempotent. Re-running them preserves rows. `000` uses
 `CREATE TABLE IF NOT EXISTS`; it intentionally does not guess how to repair a
@@ -55,7 +67,7 @@ reports drift instead.
 
 ### Fresh project
 
-Create the isolated Recall Supabase project and configure Auth. Apply all twelve
+Create the isolated Recall Supabase project and configure Auth. Apply all thirteen
 migrations before running the importer or releasing a client. Then create the
 private runtime environment with only `SUPABASE_URL`,
 `SUPABASE_SERVICE_KEY`, and `SUPABASE_USER_ID`; do not commit it.
@@ -127,12 +139,19 @@ stand-in for Supabase's `auth` schema and roles, applies all ordered migrations,
 queued, and the pre-008 failure), checks that `009` backfills existing primers
 with `[]`, enforces the array/at-most-3 shape and leaves clients read-only, checks
 `011` mixed-case GUID paging, idempotency, rollback and collation drift, and
-deletes the cluster. Without PostgreSQL
-binaries it skips unless `RECALL_REQUIRE_PG=1`. It never contacts Supabase.
+checks `012` per-day calculations, account isolation, range validation, and
+rollback. The suite deletes the cluster. Without PostgreSQL binaries it skips
+unless `RECALL_REQUIRE_PG=1`. It never contacts Supabase.
 
 ## Rollback policy
 
 The safe rollback is intentionally asymmetric:
+
+- Roll back `012` with
+  [`rollback/012_drop_daily_review_stats.sql`](rollback/012_drop_daily_review_stats.sql).
+  It drops the endpoint and preserves review history. Callers need to switch
+  off the endpoint first. The schema verifier reports the missing function
+  until `012` is re-applied.
 
 - Roll back `011` with
   [`rollback/011_restore_notes_guid_default_collation.sql`](rollback/011_restore_notes_guid_default_collation.sql).

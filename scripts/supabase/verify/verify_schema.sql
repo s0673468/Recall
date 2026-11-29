@@ -7,6 +7,7 @@ declare
   v_missing text;
   v_table text;
   v_function_def text;
+  v_daily_stats regprocedure := to_regprocedure('public.daily_review_stats(date,date)');
 begin
   with required(table_name, column_name, sql_type) as (
     values
@@ -372,6 +373,39 @@ begin
        'EXECUTE'
      ) then
     raise exception 'VERIFY FAILED: authenticated RPC execute grants are absent';
+  end if;
+
+  if v_daily_stats is null then
+    raise exception 'VERIFY FAILED: public.daily_review_stats(date,date) is absent (apply 012)';
+  end if;
+  if not exists (
+    select 1
+      from pg_catalog.pg_proc p
+      join pg_catalog.pg_language l on l.oid = p.prolang
+     where p.oid = v_daily_stats
+       and p.proargnames[1:2] = array['p_from', 'p_to']
+       and pg_get_function_result(p.oid) =
+         'TABLE(day date, reviews integer, new_cards integer, study_seconds integer, retention numeric)'
+       and l.lanname = 'sql'
+       and p.provolatile = 's'
+       and not p.prosecdef
+       and p.proconfig = array['search_path=public, pg_temp']
+  ) then
+    raise exception 'VERIFY FAILED: daily_review_stats signature or SQL STABLE SECURITY INVOKER attributes drifted';
+  end if;
+  if not has_function_privilege('authenticated', v_daily_stats, 'EXECUTE')
+     or has_function_privilege('anon', v_daily_stats, 'EXECUTE')
+     or has_function_privilege('service_role', v_daily_stats, 'EXECUTE')
+     or exists (
+       select 1
+         from pg_catalog.pg_proc p
+         cross join lateral aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a
+        where p.oid = v_daily_stats
+          and a.privilege_type = 'EXECUTE'
+          and a.grantee <> p.proowner
+          and (a.grantee <> 'authenticated'::regrole or a.is_grantable)
+     ) then
+    raise exception 'VERIFY FAILED: daily_review_stats execute grants must be authenticated only';
   end if;
 
   if not has_table_privilege('authenticated', 'public.decks', 'SELECT')
