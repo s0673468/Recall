@@ -1,53 +1,46 @@
 --- a/lib/features/review/application/review_controller.dart
 +++ b/lib/features/review/application/review_controller.dart
-@@ -3283,6 +3283,10 @@
-     } while (_flushFollowUp);
-   }
- 
-+  // Checkpoint only captured, server-acknowledged identity batches. Each
-+  // event still receives its own durable attempted marker before transport.
+@@ -3605,6 +3605,9 @@
+ class ReviewOutboxDrain {
+   final LocalReviewStore store;
+-
++
++  // Checkpoint only captured reviews with a positive server acknowledgement.
 +  static const int _reviewFlushCheckpointSize = 32;
 +
-   /// Reviews the server permanently refused, by owner scope and delivery id.
-   /// They stay in the durable outbox (and in [ReviewState.pendingSync]) but
-   /// are skipped until the app restarts, so one can never hold the rest.
-@@ -3317,6 +3321,7 @@
-     // local storage error: only the network's answer says it is unreachable.
-     Object? sendFailure;
+   const ReviewOutboxDrain(this.store);
+-
++
+   /// A null result means another engine or controller already owns the drain.
+@@ -3638,6 +3641,7 @@
+     final sentIds = lease.isAndroid ? <Object>{} : null;
      final acknowledged = <Map<String, dynamic>>[];
+     var delivered = 0;
 +    var cacheInvalidated = false;
      final uniqueIds = LocalReviewStore.uniqueDeliveryIds(
        pending,
        legacyReviews: true,
-@@ -3393,9 +3398,42 @@
-         debugPrint('Recall: review sync deferred (offline?)');
+@@ -3701,9 +3705,32 @@
+         if (sending) sendFailure = error;
          break;
        }
 +      if (acknowledged.length >= _reviewFlushCheckpointSize) {
 +        if (!cacheInvalidated) {
-+          RecallReadCache.of(api).reviewsChanged();
++          reviewsChanged?.call();
 +          cacheInvalidated = true;
 +        }
-+        // Persist accepted identities before removing their only durable local
-+        // copy. A failed cache write leaves the idempotent review queued for retry.
-+        if (acknowledged.isNotEmpty) {
-+          await store.dailyReviewEvents(
-+            now: clock(),
-+            ownerScope: ownerScope,
-+            requirePersistence: true,
-+            includePending: false,
-+            merge: acknowledged
-+                .map(DailyReviewEvent.fromPending)
-+                .whereType<DailyReviewEvent>()
-+                .map((event) => event.receipt),
-+          );
-+          if (_flushStillOwnsSession(ownerId, ownerScope)) {
-+            _dailyEventsRevision++;
-+            _mergeDailyEvents(acknowledged.map(DailyReviewEvent.fromPending));
-+          }
-+        }
-+        // A failed native acknowledgement stops this pass; it never licenses
-+        // draining a later event in place of this captured identity batch.
++        // Keep the same durability order as the final acknowledgement.
++        await store.dailyReviewEvents(
++          now: clock(),
++          ownerScope: ownerScope,
++          requirePersistence: true,
++          includePending: false,
++          merge: acknowledged
++              .map(DailyReviewEvent.fromPending)
++              .whereType<DailyReviewEvent>()
++              .map((event) => event.receipt),
++        );
++        if (ownsSession()) onReceipts?.call(acknowledged);
 +        await store.removeAcknowledgedReviews(
 +          acknowledged,
 +          ownerScope: ownerScope,
@@ -56,10 +49,8 @@
 +      }
      }
      // Delivered reviews changed the server's log and due dates.
--    if (acknowledged.isNotEmpty) RecallReadCache.of(api).reviewsChanged();
-+    if (acknowledged.isNotEmpty && !cacheInvalidated) {
-+      RecallReadCache.of(api).reviewsChanged();
-+    }
+-    if (acknowledged.isNotEmpty) reviewsChanged?.call();
++    if (acknowledged.isNotEmpty && !cacheInvalidated) reviewsChanged?.call();
      // Persist accepted identities before removing their only durable local
      // copy. A failed cache write leaves the idempotent review queued for retry.
      if (acknowledged.isNotEmpty) {
