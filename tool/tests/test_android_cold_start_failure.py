@@ -52,7 +52,20 @@ class TechnicalAssetManifestTests(unittest.TestCase):
         manifest = (SCRIPT.parent.parent / 'pubspec.yaml').read_bytes()
         sdk_test = b'  integration_test:\n    sdk: flutter\n'
         self.assertIn(sdk_test, manifest.split(b'dev_dependencies:', 1)[1])
-        superseded = manifest.replace(sdk_test, b'', 1)
+        runtime, dev = manifest.split(b'dev_dependencies:', 1)
+        http_dependency = b'  http: ^1.4.0\n'
+        old_http = (
+            b'  # Test-only: MockClient (package:http/testing.dart) drives RecallApi against\n'
+            b'  # a fake REST transport so query-building tests can assert on the PostgREST\n'
+            b'  # query string. Already resolved transitively via supabase_flutter.\n'
+            + http_dependency
+        )
+        self.assertEqual(runtime.count(http_dependency), 1)
+        previous = (runtime.replace(http_dependency, b'', 1) + b'dev_dependencies:'
+                    + dev.replace(b'  flutter_lints: ^6.0.0\n', b'  flutter_lints: ^6.0.0\n' + old_http, 1))
+        self.assertEqual(consumer.pubspec_pin_sha(previous),
+                         '9c4c0a4da72cf03738f4eb0f94ac62e25c4f34e3bb52a152a17db13737b95c84')
+        superseded = previous.replace(sdk_test, b'', 1)
         self.assertEqual(consumer.pubspec_pin_sha(superseded),
                          '32eacb7116265a187d4e1e1a0b0e4010a1943935f874341491fa41689ba692b5')
         changed_dev = manifest.replace(sdk_test,
@@ -64,7 +77,7 @@ class TechnicalAssetManifestTests(unittest.TestCase):
             b'      ref: 08aa9eaa89a09012cb9ea1f12c31b99c3f73caf1\n',
             b'      ref: main\n', 1)
         self.assertNotEqual(changed_kit_ref, manifest)
-        for unapproved in (superseded, changed_dev, changed_runtime, changed_kit_ref):
+        for unapproved in (previous, superseded, changed_dev, changed_runtime, changed_kit_ref):
             with self.subTest(pin=consumer.pubspec_pin_sha(unapproved)):
                 with self.assertRaises(consumer.Refused) as caught:
                     consumer.technical_assets_only(unapproved)

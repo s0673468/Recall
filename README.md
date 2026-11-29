@@ -168,6 +168,13 @@ counter, and a random suffix: the outbox outlives a restart while in-memory
 counters reset, so a purely clock-derived id could repeat after a clock
 rollback and the server would discard a genuine review as a replay.
 
+On Android, WorkManager wakes on a network connection after a rating is
+queued and periodically checks for pending reviews. The worker uses the same
+durable outbox and `apply_review` acknowledgement as foreground sync and
+leaves reviews queued when the connection or stored session cannot be used.
+Opening Recall allows its usual session refresh to resume those retries.
+Legacy entries without an event ID still use foreground replay.
+
 ### Undo and review sync
 
 The Android study flow keeps the last three ratings undoable in its durable
@@ -198,14 +205,15 @@ content, user or device identifiers, paths, endpoints, or credentials.
 Malformed or unavailable diagnostic storage is discarded without changing app
 behavior.
 
-On Android, each successfully committed ring is also mirrored byte for byte
-inside the app's private, backup-excluded `noBackupFilesDir`. The native bridge
-validates the same closed `operational-event/v2` JSON array, rejects payloads
-above 64 KiB, and atomically replaces an owner-only `0600` file in an owner-only
-`0700` directory. An invalid payload or failed write leaves the previous mirror
-in place. The bridge never reads preferences, cards, decks, snapshots or review
-outboxes, and every bridge failure is diagnostics-only. The mirror stays inside
-the Android application sandbox. There is no network telemetry path.
+On Android, the native bridge mirrors committed Flutter events together with
+one bounded result per WorkManager run inside the app's backup-excluded
+`noBackupFilesDir`. It validates the closed `operational-event/v2` JSON array,
+rejects payloads above 64 KiB, and atomically replaces an owner-only `0600` file
+in an owner-only `0700` directory. An invalid payload or failed write leaves the
+previous mirror in place. The bridge never reads preferences, cards, decks,
+snapshots or review outboxes, and every bridge failure is diagnostics-only.
+The mirror stays inside the Android application sandbox. There is no network
+telemetry path.
 
 ## Local commands
 

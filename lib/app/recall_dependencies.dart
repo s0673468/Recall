@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../core/background/background_sync_coordinator.dart';
+import '../core/background/android_review_upload.dart';
 import '../core/background/browser_foreground_sync_coordinator.dart';
 import '../core/background/browser_sync_platform.dart';
 import '../core/config/recall_config.dart';
@@ -94,6 +95,7 @@ class RecallDependencies {
         clock: clock,
         prefs: prefs,
         reviewSyncDelay: ReviewController.interactiveReviewSyncDelay,
+        onReviewEnqueued: scheduleAndroidReviewUpload,
         reviewUndoLimit: ReviewController.interactiveReviewUndoLimit,
         beforeSessionLoad: () async {
           final owner = api.currentUser;

@@ -28,13 +28,13 @@ const _patchSha = String.fromEnvironment('RECALL_PATCH_SHA256');
 const _fixtureSha = String.fromEnvironment('RECALL_FIXTURE_SHA256');
 const _enabled = bool.fromEnvironment('RECALL_SYNTHETIC_NATIVE_OUTBOX_COST');
 const _package = 'com.german.recall.syntheticbenchmark';
-const _storeBlob = '6b971b395d5b63b82cdf66134667e0eedb50ee30';
+const _storeBlob = 'c80f99d8e4d8076c6149251e88ba87737e40f75e';
 const _baselineControllerSha =
-    '530eff31ca14abe109ea6d1e2b1d48bbc16fba546876b6e849a404b73dc81a96';
+    '6103dc14520e25d78db349fa6ed19d74fe9e481f5e1cd6da3d3177a2eb483f07';
 const _checkpointControllerSha =
-    '0b574d4cc0622d80425d5cc973f0cc09e22a191e8f14974172db55a87930f233';
+    '8d5f27704b2adb0a28e5bb91d4d39f2516c1d78b5703521c239ae6321fc0f5d2';
 const _checkpointPatchSha =
-    'd22d8d0f826327aa2a64913a310e3194f2f5e0f8aca427766678cb2e402fd3fd';
+    'c930d2ba8651460aa5ec0e12889b697b6be537d9a85f266418dcb248d112c05c';
 
 void _require(bool condition) {
   if (!condition) throw StateError('synthetic_outbox_contract_refused');
@@ -355,7 +355,7 @@ Future<void> main() async {
   try {
     _require(_enabled && kDebugMode && Platform.isAndroid);
     _require(RegExp(r'^[0-9a-f]{40}$').hasMatch(_sourceCommit));
-    _require(_baseCommit == '8b6ad7330a58944999fbeb5df2b325df01894227');
+    _require(_baseCommit == 'b124cdce1c5d4e62e61ea12c10e8dbca9f96a644');
     _require(RegExp(r'^[0-9a-f]{64}$').hasMatch(_fixtureSha));
     _require(
       (_variant == 'baseline' &&

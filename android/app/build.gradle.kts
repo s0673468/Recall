@@ -132,6 +132,9 @@ flutter {
 }
 
 dependencies {
+    val workManagerVersion = "2.11.2"
+    implementation("androidx.work:work-runtime:$workManagerVersion")
+    testImplementation("androidx.work:work-testing:$workManagerVersion")
     constraints {
         // Flutter integration_test also brings the runner onto the debug app
         // classpath. AGP requires instrumentation to resolve the same version.

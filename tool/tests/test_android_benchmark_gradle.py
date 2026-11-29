@@ -24,8 +24,26 @@ class AndroidBenchmarkGradleTests(unittest.TestCase):
         self.assertEqual(result.count(isolated), 1)
         self.assertNotIn(original, result)
 
-    def test_superseded_reminder_source_pin_is_refused(self):
+    def source_before_work_manager(self):
         data = (TOOL.parent / 'android/app/build.gradle.kts').read_bytes()
+        added = (
+            b'    val workManagerVersion = "2.11.2"\n'
+            b'    implementation("androidx.work:work-runtime:$workManagerVersion")\n'
+            b'    testImplementation("androidx.work:work-testing:$workManagerVersion")\n'
+        )
+        self.assertEqual(data.count(added), 1)
+        return data.replace(added, b'', 1)
+
+    def test_superseded_pre_work_manager_source_pin_is_refused(self):
+        previous = self.source_before_work_manager()
+        self.assertEqual(cold.sha(previous),
+                         '40b954e1b692f14fa8d587561c633db4506dbd267ce9d835c75314784849d418')
+        with self.assertRaises(cold.Refused) as caught:
+            cold.isolated_gradle(previous)
+        self.assertEqual(caught.exception.code, 'gradle_source_pin_changed')
+
+    def test_superseded_reminder_source_pin_is_refused(self):
+        data = self.source_before_work_manager()
         self.assertEqual(data.count(RUNNER_ALIGNMENT), 1)
         data = data.replace(RUNNER_ALIGNMENT, b'', 1)
         added = b'    testImplementation("org.robolectric:robolectric:4.16.1")\n'
@@ -38,7 +56,7 @@ class AndroidBenchmarkGradleTests(unittest.TestCase):
         self.assertEqual(caught.exception.code, 'gradle_source_pin_changed')
 
     def test_superseded_unaligned_runner_source_pin_is_refused(self):
-        data = (TOOL.parent / 'android/app/build.gradle.kts').read_bytes()
+        data = self.source_before_work_manager()
         self.assertEqual(data.count(RUNNER_ALIGNMENT), 1)
         previous = data.replace(RUNNER_ALIGNMENT, b'', 1)
         self.assertEqual(cold.sha(previous),

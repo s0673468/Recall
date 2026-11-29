@@ -1,6 +1,8 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
+import 'package:http/http.dart' as http;
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../settings/domain/recall_prefs.dart';
@@ -9,6 +11,40 @@ import '../domain/study_day.dart';
 import '../domain/content_revalidation.dart';
 import 'models.dart';
 import 'review_replay.dart';
+
+final _reviewAbortSignal = Object();
+
+/// Scope cancellation to this replay, including requests made by legacy
+/// fallback. The Supabase client and its other requests stay open.
+Future<T> sendReviewBeforeDeadline<T>(
+  Future<T> Function() send,
+  Duration timeout, {
+  required void Function(Future<void>) onAbortUnconfirmed,
+}) {
+  final abort = Completer<void>();
+  final request = runZoned(send, zoneValues: {_reviewAbortSignal: abort});
+  return request.timeout(
+    timeout,
+    onTimeout: () async {
+      abort.complete();
+      // Wait for the transport's abort acknowledgement. Also bound cleanup if
+      // authentication or a transport fails to respond to cancellation.
+      final settled = request.then<void>((_) {}, onError: (Object _) {});
+      await settled.timeout(
+        const Duration(seconds: 1),
+        onTimeout: () => onAbortUnconfirmed(settled),
+      );
+      throw TimeoutException('Review upload timed out', timeout);
+    },
+  );
+}
+
+Future<T> _reviewRequest<T, S, R>(PostgrestBuilder<T, S, R> request) async {
+  final abort = Zone.current[_reviewAbortSignal] as Completer<void>?;
+  if (abort == null) return await request;
+  if (abort.isCompleted) throw http.RequestAbortedException();
+  return await request.abortSignal(abort.future);
+}
 
 /// All Supabase reads/writes for Recall. RLS scopes every row to the signed-in
 /// user, so no explicit user_id filter is needed.
@@ -20,6 +56,7 @@ class RecallApi implements ReviewReplayGateway {
   final SupabaseClient client;
   final Future<void> Function(String)? _persistSession;
   final Future<void> Function()? _removePersistedSession;
+  final bool _requireReviewRpc;
 
   /// Shared instant for queue cutoffs, daily budgets and review history.
   /// `clock` preserves the study zone; the legacy local calendar seams allow
@@ -37,11 +74,13 @@ class RecallApi implements ReviewReplayGateway {
     this.client, {
     Future<void> Function(String)? persistSession,
     Future<void> Function()? removePersistedSession,
+    bool requireReviewRpc = false,
     DateTime Function()? clock,
     DateTime Function()? localNow,
     DateTime Function(int year, int month, int day)? localMidnight,
   }) : _persistSession = persistSession,
        _removePersistedSession = removePersistedSession,
+       _requireReviewRpc = requireReviewRpc,
        _localNow = clock ?? localNow ?? DateTime.now,
        // Explicit legacy calendar injection is retained for date/DST tests.
        _useStudyDay = localNow == null && localMidnight == null,
@@ -814,9 +853,12 @@ class RecallApi implements ReviewReplayGateway {
       try {
         return await _applyReviewViaRpc(e, eventId);
       } on PostgrestException catch (error) {
-        if (!_rpcUnavailable(error)) rethrow;
+        if (_requireReviewRpc || !_rpcUnavailable(error)) rethrow;
         debugPrint('Recall: apply_review RPC absent; using client-side replay');
       }
+    }
+    if (_requireReviewRpc) {
+      throw const FormatException('missing_client_event_id');
     }
     return _applyReviewClientSide(e);
   }
@@ -848,7 +890,7 @@ class RecallApi implements ReviewReplayGateway {
     Map<String, dynamic> e,
     String eventId,
   ) async {
-    final id = await client.rpc<Object?>(
+    final request = client.rpc<Object?>(
       'apply_review',
       params: {
         'p_card_id': e['card_id'],
@@ -864,6 +906,9 @@ class RecallApi implements ReviewReplayGateway {
         'p_device': e['device'],
         'p_client_event_id': eventId,
       },
+    );
+    final id = await _reviewRequest(
+      _requireReviewRpc ? request.retry(enabled: false) : request,
     );
     return _requireReviewLogId(id);
   }
@@ -911,12 +956,14 @@ class RecallApi implements ReviewReplayGateway {
   }
 
   Future<int?> _findLogByEventId(Object cardId, String eventId) async {
-    final existing = await client
-        .from('review_log')
-        .select('id')
-        .eq('card_id', cardId)
-        .eq('client_event_id', eventId)
-        .limit(1);
+    final existing = await _reviewRequest(
+      client
+          .from('review_log')
+          .select('id')
+          .eq('card_id', cardId)
+          .eq('client_event_id', eventId)
+          .limit(1),
+    );
     return existing.isEmpty ? null : _requireReviewLogId(existing.first['id']);
   }
 
@@ -926,14 +973,16 @@ class RecallApi implements ReviewReplayGateway {
   /// this stable tuple prevents a retry from creating a second review/log or
   /// regressing a card that has since advanced.
   Future<int?> _findLogLegacy(Map<String, dynamic> e) async {
-    final existing = await client
-        .from('review_log')
-        .select('id')
-        .eq('card_id', e['card_id'])
-        .eq('rating_at', e['last_review'])
-        .eq('device', e['device'])
-        .order('id', ascending: false)
-        .limit(1);
+    final existing = await _reviewRequest(
+      client
+          .from('review_log')
+          .select('id')
+          .eq('card_id', e['card_id'])
+          .eq('rating_at', e['last_review'])
+          .eq('device', e['device'])
+          .order('id', ascending: false)
+          .limit(1),
+    );
     return existing.isEmpty ? null : _requireReviewLogId(existing.first['id']);
   }
 
@@ -946,35 +995,41 @@ class RecallApi implements ReviewReplayGateway {
   ) async {
     if (clientEventId != null) {
       try {
-        final inserted = await client
-            .from('review_log')
-            .upsert(
-              _reviewLogPayload(e, clientEventId: clientEventId),
-              onConflict: 'card_id,client_event_id',
-            )
-            .select('id')
-            .single();
+        final inserted = await _reviewRequest(
+          client
+              .from('review_log')
+              .upsert(
+                _reviewLogPayload(e, clientEventId: clientEventId),
+                onConflict: 'card_id,client_event_id',
+              )
+              .select('id')
+              .single(),
+        );
         return _requireReviewLogId(inserted['id']);
       } on PostgrestException catch (error) {
         if (!_idempotencySchemaUnavailable(error)) rethrow;
         debugPrint('Recall: review logged without its durable event id');
       }
     }
-    final inserted = await client
-        .from('review_log')
-        .insert(_reviewLogPayload(e))
-        .select('id')
-        .single();
+    final inserted = await _reviewRequest(
+      client
+          .from('review_log')
+          .insert(_reviewLogPayload(e))
+          .select('id')
+          .single(),
+    );
     return _requireReviewLogId(inserted['id']);
   }
 
   @override
   Future<CardSyncState?> readCardState(int cardId) async {
-    final row = await client
-        .from('cards')
-        .select('reps,lapses,last_review')
-        .eq('id', cardId)
-        .maybeSingle();
+    final row = await _reviewRequest(
+      client
+          .from('cards')
+          .select('reps,lapses,last_review')
+          .eq('id', cardId)
+          .maybeSingle(),
+    );
     return row == null
         ? null
         : CardSyncState.fromRow(Map<String, dynamic>.from(row));
@@ -993,7 +1048,7 @@ class RecallApi implements ReviewReplayGateway {
     final guarded = expectedReps == null
         ? update.isFilter('reps', null)
         : update.eq('reps', expectedReps);
-    final updated = await guarded.select('id');
+    final updated = await _reviewRequest(guarded.select('id'));
     return updated.length;
   }
 
@@ -1067,7 +1122,9 @@ class RecallApi implements ReviewReplayGateway {
           .eq('status', 'open')
           .eq('reason', 'like');
       if (afterId != null) query = query.gt('id', afterId);
-      final page = await query.order('id', ascending: true).limit(_statsPageSize);
+      final page = await query
+          .order('id', ascending: true)
+          .limit(_statsPageSize);
       if (page.isEmpty) return flags;
       final nextId = (page.last['id'] as num).toInt();
       if (afterId != null && nextId <= afterId) {
