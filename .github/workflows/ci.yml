@@ -183,6 +183,16 @@ jobs:
       - name: flutter pub get
         run: ./tool/flutterw pub get
 
+      # Robolectric fetches its Android system jars from Maven Central at test
+      # time, outside the Gradle cache; hosted runners get rate-limited (HTTP 429)
+      # there, which failed the job before any test ran.
+      - name: Cache Robolectric Android jars
+        uses: actions/cache@v6
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: robolectric-${{ runner.os }}-${{ hashFiles('android/app/build.gradle.kts') }}
+          restore-keys: robolectric-${{ runner.os }}-
+
       - name: Android unit, lint and instrumentation build checks
         working-directory: android
         run: >-
