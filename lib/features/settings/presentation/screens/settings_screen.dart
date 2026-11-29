@@ -538,10 +538,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           child: Text(
             '$value',
             textAlign: TextAlign.center,
-            style: Theme.of(context).textTheme.titleMedium?.copyWith(
-              color: HsColors.textPrimary,
-              fontWeight: FontWeight.w700,
-            ),
+            style: HsType.numeral,
           ),
         ),
         IconButton(
