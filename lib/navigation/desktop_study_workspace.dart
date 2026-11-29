@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:house_style/house_style.dart';
 
 import '../features/review/application/review_controller.dart';
 import '../features/review/data/recall_api.dart';
 import '../features/review/presentation/widgets/desktop_reading_pane.dart';
-import '../theme/ui_tokens.dart';
 
 /// A bounded study desk with equal space for studying and reading.
 /// Keep both children mounted after first use, including across rotation.
@@ -36,14 +36,18 @@ class _DesktopStudyWorkspaceState extends State<DesktopStudyWorkspace> {
       final scale = MediaQuery.textScalerOf(context).scale(1);
       final size = MediaQuery.sizeOf(context);
       final desktop =
-          widget.enabled && !widget.nativeAndroid && size.width >= 840;
+          widget.enabled &&
+          !widget.nativeAndroid &&
+          size.width >= HsLayout.wideFrom;
       // Use logical window dimensions, not a device model or pixel resolution.
       // The short-side guard excludes a cover screen/ordinary landscape phone.
       // Local width accounts for the rail, system insets and multi-window mode.
-      final gap = widget.nativeAndroid ? UiSpacing.md : UiSpacing.xl;
+      final gap = widget.nativeAndroid
+          ? HsSpace.titleToContent
+          : HsSpace.betweenSections;
       final androidSplit =
           size.width > size.height &&
-          size.shortestSide >= 600 &&
+          size.shortestSide >= HsLayout.railFrom &&
           constraints.maxWidth >= 680 * (scale < 1 ? 1 : scale) + gap;
       final split =
           widget.enabled &&
@@ -52,13 +56,10 @@ class _DesktopStudyWorkspaceState extends State<DesktopStudyWorkspace> {
       // Android does not fetch a second reading library until the companion is
       // first visible. Once used, retain its primer/search/scroll when folded.
       _readingMounted |= widget.enabled && (!widget.nativeAndroid || split);
-      final readingWidth = split
-          ? (constraints.maxWidth - (desktop ? UiSpacing.md * 2 : 0) - gap) / 2
-          : 0.0;
+      final readingWidth = split ? (constraints.maxWidth - gap) / 2 : 0.0;
       return Padding(
         padding: EdgeInsets.symmetric(
-          horizontal: desktop ? UiSpacing.md : 0,
-          vertical: desktop ? UiSpacing.md : 0,
+          vertical: desktop ? HsSpace.titleToContent : 0,
         ),
         child: Row(
           key: const Key('recall_study_workspace'),

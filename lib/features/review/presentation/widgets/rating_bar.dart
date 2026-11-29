@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:house_style/house_style.dart';
 import 'package:fsrs/fsrs.dart' show Rating;
-
-import '../../../../theme/ui_tokens.dart';
 
 /// The four recall ratings, without scheduler details competing with the answer.
 class RatingBar extends StatelessWidget {
@@ -11,10 +10,10 @@ class RatingBar extends StatelessWidget {
   const RatingBar({super.key, required this.onRate, this.enabled = true});
 
   static const List<(Rating, String, Color)> _defs = [
-    (Rating.again, 'Again', UiColors.danger),
-    (Rating.hard, 'Hard', UiColors.textSecondary),
-    (Rating.good, 'Good', UiColors.primary),
-    (Rating.easy, 'Easy', UiColors.success),
+    (Rating.again, 'Again', HsStatus.danger),
+    (Rating.hard, 'Hard', HsColors.textSecondary),
+    (Rating.good, 'Good', HsColors.accent),
+    (Rating.easy, 'Easy', HsStatus.success),
   ];
 
   @override
@@ -28,16 +27,17 @@ class RatingBar extends StatelessWidget {
             children: [
               for (final (rating, label, color) in _defs) ...[
                 Expanded(child: _button(rating, label, color)),
-                if (rating != Rating.easy) const SizedBox(width: UiSpacing.sm),
+                if (rating != Rating.easy)
+                  const SizedBox(width: (3 * HsSpace.grid)),
               ],
             ],
           );
         }
 
-        final buttonWidth = (constraints.maxWidth - UiSpacing.sm) / 2;
+        final buttonWidth = (constraints.maxWidth - (3 * HsSpace.grid)) / 2;
         return Wrap(
-          spacing: UiSpacing.sm,
-          runSpacing: UiSpacing.sm,
+          spacing: (3 * HsSpace.grid),
+          runSpacing: (3 * HsSpace.grid),
           children: [
             for (final (rating, label, color) in _defs)
               SizedBox(
@@ -55,14 +55,14 @@ class RatingBar extends StatelessWidget {
     return FilledButton(
       onPressed: enabled ? () => onRate(rating) : null,
       style: FilledButton.styleFrom(
-        minimumSize: const Size(0, 48),
-        backgroundColor: primary ? UiColors.primary : UiColors.panel,
-        foregroundColor: primary ? UiColors.canvas : color,
-        padding: const EdgeInsets.symmetric(vertical: UiSpacing.md),
+        minimumSize: const Size(0, HsLayout.touchTarget),
+        backgroundColor: primary ? HsColors.accent : Colors.transparent,
+        foregroundColor: primary ? HsColors.canvas : color,
+        padding: const EdgeInsets.symmetric(vertical: HsSpace.titleToContent),
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(UiRadius.md),
+          borderRadius: BorderRadius.circular(HsRadius.control),
           side: BorderSide(
-            color: primary ? UiColors.primary : UiColors.borderControl,
+            color: primary ? HsColors.accent : HsColors.controlOutline,
           ),
         ),
       ),

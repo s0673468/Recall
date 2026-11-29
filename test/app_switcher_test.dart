@@ -1,7 +1,6 @@
-
 import 'package:flutter_test/flutter_test.dart';
-import 'package:health_anki_flutter/vendored/src/navigation/app_switcher.dart';
-import 'package:health_anki_flutter/vendored/src/navigation/app_switcher_platform_stub.dart'
+import 'package:health_anki_flutter/core/navigation/app_switcher.dart';
+import 'package:health_anki_flutter/core/navigation/app_switcher_platform_stub.dart'
     as native_platform;
 
 void main() {
@@ -91,5 +90,4 @@ void main() {
 
     expect(attempted.map((uri) => uri.toString()), ['track://today']);
   });
-
 }

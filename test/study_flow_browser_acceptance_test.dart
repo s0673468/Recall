@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fsrs/fsrs.dart' show Rating;
+import 'package:house_style/house_style.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:health_anki_flutter/features/review/application/fsrs_engine.dart';
@@ -9,7 +10,6 @@ import 'package:health_anki_flutter/features/review/application/review_controlle
 import 'package:health_anki_flutter/features/review/data/catch_up_state.dart';
 import 'package:health_anki_flutter/features/review/data/local_review_store.dart';
 import 'package:health_anki_flutter/features/review/presentation/screens/study_screen.dart';
-import 'package:health_anki_flutter/theme/ui_tokens.dart';
 
 import 'support/recall_test_harness.dart';
 
@@ -76,7 +76,7 @@ Future<({ReviewController controller, FakeRecallApi api})> _pumpStudy(
   });
   await tester.pumpWidget(
     MaterialApp(
-      theme: buildRecallTheme(),
+      theme: buildHouseTheme(),
       home: Scaffold(
         body: StudyScreen(controller: controller, nativeIos: false),
       ),

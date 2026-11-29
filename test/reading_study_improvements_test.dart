@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_math_fork/flutter_math.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:house_style/house_style.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:health_anki_flutter/features/review/application/fsrs_engine.dart';
@@ -14,7 +15,6 @@ import 'package:health_anki_flutter/features/review/domain/stats_models.dart';
 import 'package:health_anki_flutter/features/review/presentation/screens/primer_screen.dart';
 import 'package:health_anki_flutter/features/review/presentation/screens/study_screen.dart';
 import 'package:health_anki_flutter/features/review/presentation/widgets/card_face.dart';
-import 'package:health_anki_flutter/theme/ui_tokens.dart';
 
 import 'support/recall_test_harness.dart';
 
@@ -106,7 +106,7 @@ void main() {
         final semantics = tester.ensureSemantics();
         await tester.pumpWidget(
           MaterialApp(
-            theme: buildRecallTheme(),
+            theme: buildHouseTheme(),
             home: PrimerScreen(
               page: page(
                 'sections',
@@ -223,7 +223,7 @@ void main() {
     if (revealed) controller.flip();
     await tester.pumpWidget(
       MaterialApp(
-        theme: buildRecallTheme(),
+        theme: buildHouseTheme(),
         home: Scaffold(
           body: StudyScreen(controller: controller, api: api, nativeIos: false),
         ),

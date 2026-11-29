@@ -1,5 +1,6 @@
 // Account-setup retry and load-failure classification for ReviewController.
 // Every user, card and server error here is invented.
+import 'package:house_style/house_style.dart';
 import 'dart:async';
 import 'dart:io';
 
@@ -22,7 +23,6 @@ import 'package:health_anki_flutter/features/review/data/local_review_store.dart
 import 'package:health_anki_flutter/features/review/data/models.dart';
 import 'package:health_anki_flutter/features/review/presentation/screens/study_screen.dart';
 import 'package:health_anki_flutter/features/settings/domain/recall_prefs.dart';
-import 'package:health_anki_flutter/theme/ui_tokens.dart';
 
 import 'support/recall_test_harness.dart';
 
@@ -327,7 +327,7 @@ void main() {
       addTearDown(tester.view.resetDevicePixelRatio);
       await tester.pumpWidget(
         MaterialApp(
-          theme: buildRecallTheme(),
+          theme: buildHouseTheme(),
           home: Scaffold(body: StudyScreen(controller: c, nativeIos: false)),
         ),
       );

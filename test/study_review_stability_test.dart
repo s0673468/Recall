@@ -9,7 +9,7 @@ import 'package:health_anki_flutter/features/review/application/review_controlle
 import 'package:health_anki_flutter/features/review/application/review_state.dart';
 import 'package:health_anki_flutter/features/review/data/models.dart';
 import 'package:health_anki_flutter/features/review/presentation/screens/study_screen.dart';
-import 'package:health_anki_flutter/theme/ui_tokens.dart';
+import 'package:house_style/house_style.dart';
 
 import 'support/recall_test_harness.dart';
 
@@ -89,12 +89,16 @@ Future<void> _capture(WidgetTester tester, String name) async {
 void main() {
   setUpAll(() async {
     if (!Platform.environment.containsKey('RECALL_REVIEW_CAPTURE')) return;
-    final sdk = Platform.environment['RECALL_FLUTTER_ROOT']!;
-    final font = File(
-      '$sdk/bin/cache/artifacts/material_fonts/Roboto-Regular.ttf',
-    );
-    await (FontLoader('Roboto')
-          ..addFont(Future.value(ByteData.sublistView(font.readAsBytesSync()))))
+    await (FontLoader('packages/house_style/${HsType.family}')
+          ..addFont(
+            rootBundle.load('packages/house_style/fonts/DMSans-Regular.ttf'),
+          )
+          ..addFont(
+            rootBundle.load('packages/house_style/fonts/DMSans-Medium.ttf'),
+          )
+          ..addFont(
+            rootBundle.load('packages/house_style/fonts/DMSans-SemiBold.ttf'),
+          ))
         .load();
     await (FontLoader(
       'MaterialIcons',
@@ -116,7 +120,7 @@ void main() {
         addTearDown(controller.dispose);
         await tester.pumpWidget(
           MaterialApp(
-            theme: buildRecallTheme(),
+            theme: buildHouseTheme(),
             home: RepaintBoundary(
               key: const Key('study_capture'),
               child: MediaQuery(

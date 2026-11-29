@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:house_style/house_style.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:health_anki_flutter/app/recall_app.dart';
@@ -16,7 +17,7 @@ Future<void> exerciseRecallMainPaths(WidgetTester tester) async {
   const phoneSize = Size(411, 914);
   final fixedNow = DateTime.utc(2026, 8, 23, 12);
   Finder navigationLabel(String label) => find.descendant(
-    of: find.byType(NavigationBar),
+    of: find.byType(HouseBottomBar),
     matching: find.text(label),
   );
 

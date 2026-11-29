@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:house_style/house_style.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -118,7 +119,7 @@ void main() {
         await tester.pump(const Duration(milliseconds: 50));
       }
       Finder destination(String label) => find.descendant(
-        of: find.byType(NavigationBar),
+        of: find.byType(HouseBottomBar),
         matching: find.text(label),
       );
       await tester.tap(destination('Stats'));
@@ -127,7 +128,7 @@ void main() {
         find.byType(StatsScreen),
       );
       final previousRead = tester.state<ReadScreenState>(
-        find.byType(ReadScreen),
+        find.byType(ReadScreen, skipOffstage: false),
       );
 
       if (!delayedA) {

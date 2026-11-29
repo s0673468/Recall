@@ -1,10 +1,7 @@
 import 'package:flutter/material.dart';
-import 'package:health_anki_flutter/vendored/health_flutter_shared.dart'
-    show AppSwitcher, HealthWebApp;
+import 'package:house_style/house_style.dart';
+import '../../../../core/navigation/app_switcher.dart';
 
-import '../../../../core/widgets/recall_page_header.dart';
-import '../../../../core/widgets/recall_surfaces.dart';
-import '../../../../theme/ui_tokens.dart';
 import '../../application/review_controller.dart';
 import '../../application/stats_service.dart';
 import '../../data/recall_api.dart';
@@ -143,177 +140,178 @@ class StatsScreenState extends State<StatsScreen> {
       () => StatsService.tileStats(log, today: today),
       inputs: [log, day],
     );
-    final theme = Theme.of(context);
-    return Theme(
-      data: theme.copyWith(
-        textTheme: StatsChartStyles.tabular(theme.textTheme),
-      ),
-      child: DefaultTextStyle.merge(
-        style: const TextStyle(fontFeatures: StatsChartStyles.figures),
-        child: RefreshIndicator(
-          onRefresh: () => reload(refresh: true),
-          // Eagerly build the small set of sections. Together with maintainState,
-          // this attaches every FutureBuilder while its disclosure is closed, so
-          // an independent fetch failure always has a listener.
-          child: SingleChildScrollView(
-            physics: const AlwaysScrollableScrollPhysics(),
-            padding: const EdgeInsets.fromLTRB(
-              UiSpacing.md,
-              UiSpacing.md,
-              UiSpacing.md,
-              UiSpacing.lg,
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                const RecallPageHeader(title: 'Stats'),
-                const SizedBox(height: UiSpacing.lg),
-                _asyncSection<List<ReviewLogEntry>>(
-                  future: _reviewLog,
-                  label: 'retention',
-                  builder: (log) => RetentionPanel(
-                    key: const Key('recall_retention_hero'),
-                    hero: true,
-                    summary: _derive(
-                      'retention',
-                      () => StatsService.computeRetention(
-                        log,
-                        now: today,
-                        windowDays: _retentionWindow,
-                      ),
-                      inputs: [log, day, _retentionWindow],
-                    ),
+    return RefreshIndicator(
+      onRefresh: () => reload(refresh: true),
+      // Eagerly build the small set of sections. Together with maintainState,
+      // this attaches every FutureBuilder while its disclosure is closed, so
+      // an independent fetch failure always has a listener.
+      child: SingleChildScrollView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.fromLTRB(
+          0,
+          HsSpace.relatedLines,
+          0,
+          (6 * HsSpace.grid),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const HousePageHeader(title: 'Stats'),
+            const SizedBox(height: (6 * HsSpace.grid)),
+            _asyncSection<List<ReviewLogEntry>>(
+              future: _reviewLog,
+              label: 'retention',
+              builder: (log) => RetentionPanel(
+                key: const Key('recall_retention_hero'),
+                hero: true,
+                summary: _derive(
+                  'retention',
+                  () => StatsService.computeRetention(
+                    log,
+                    now: today,
                     windowDays: _retentionWindow,
-                    onWindowChanged: (w) =>
-                        setState(() => _retentionWindow = w),
                   ),
+                  inputs: [log, day, _retentionWindow],
                 ),
-                const SizedBox(height: UiSpacing.lg),
-                _asyncSection<List<ReviewLogEntry>>(
-                  future: _reviewLog,
-                  label: 'history',
-                  builder: (log) {
-                    final t = tiles(log);
-                    return RecallMetricStrip(
-                      key: const Key('recall_stats_history_strip'),
-                      metrics: [
-                        RecallMetric(
-                          'Streak',
-                          '${t.streak}${t.streak == 1 ? ' day' : ' days'}',
-                        ),
-                        RecallMetric('Reviews · 30 days', '${t.reviews}'),
-                      ],
-                    );
-                  },
-                ),
-                const SizedBox(height: UiSpacing.md),
-                _disclosure(
-                  id: 'activity',
-                  title: 'Activity',
-                  child: _asyncSection<List<ReviewLogEntry>>(
-                    future: _reviewLog,
-                    label: 'heatmap',
-                    builder: (log) {
-                      final t = tiles(log);
-                      return Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          StatsChartReadout(
-                            placeholder: 'Recall over the last 30 days: 100%',
-                            value: 'Recall over the last 30 days: ${t.recall}',
-                          ),
-                          const SizedBox(height: UiSpacing.md),
-                          ReviewHeatmap(
-                            days: _derive(
-                              'heatmap',
-                              () =>
-                                  StatsService.buildHeatmap(log, today: today),
-                              inputs: [log, day],
-                            ),
-                          ),
-                        ],
-                      );
-                    },
-                  ),
-                ),
-                _disclosure(
-                  id: 'forecast',
-                  title: 'Work ahead',
-                  child: _asyncSection<List<DateTime>>(
-                    future: _dueDates,
-                    label: 'forecast',
-                    builder: (due) => DueForecastChart(
-                      days: _derive(
-                        'forecast',
-                        () => StatsService.buildForecast(
-                          due,
-                          today: today,
-                          days: 15,
-                        ),
-                        inputs: [due, day],
+                windowDays: _retentionWindow,
+                onWindowChanged: (w) => setState(() => _retentionWindow = w),
+              ),
+            ),
+            const SizedBox(height: (6 * HsSpace.grid)),
+            _asyncSection<List<ReviewLogEntry>>(
+              future: _reviewLog,
+              label: 'history',
+              builder: (log) {
+                final t = tiles(log);
+                return HouseStatStrip(
+                  key: const Key('recall_stats_history_strip'),
+                  stats: [
+                    HouseStat(
+                      caption: 'Streak',
+                      value: HouseFormat.count(
+                        t.streak,
+                        unit: t.streak == 1 ? 'day' : 'days',
                       ),
                     ),
-                  ),
-                ),
-                _disclosure(
-                  id: 'concepts',
-                  title: 'Concepts to reinforce',
-                  child: _asyncSection<_ConceptInputs>(
-                    future: _conceptData,
-                    label: 'concepts',
-                    builder: (data) {
-                      final result = _derive(
-                        'concepts',
-                        () => StatsService.computeNodeRetention(
-                          reviewLog: data.log,
-                          noteTags: data.tags,
-                          conceptNodes: data.nodes,
-                          now: today,
-                        ),
-                        inputs: [data.log, data.tags, data.nodes, day],
-                      );
-                      return ConceptRetentionPanel(
-                        ranked: result.ranked,
-                        notEnoughData: result.notEnoughData,
-                        coveredNodeCount: result.coveredNodeCount,
-                        totalConcepts: data.nodes.length,
-                        conceptPages: data.pages,
-                        conceptNodes: data.nodes,
-                        reviewLog: data.log,
-                        api: widget.api,
-                        libraryStore: () => widget.controller.store,
-                      );
-                    },
-                  ),
-                ),
-                _disclosure(
-                  id: 'session',
-                  title: 'Current session',
-                  child: ListenableBuilder(
-                    listenable: widget.controller,
-                    builder: (context, _) {
-                      final s = widget.controller.state;
-                      return RecallMetricStrip(
-                        key: const Key('recall_stats_session_strip'),
-                        metrics: [
-                          RecallMetric('Reviewed', '${s.reviewedThisSession}'),
-                          RecallMetric('Due now', '${s.dueRemaining}'),
-                          RecallMetric('New left', '${s.newRemaining}'),
-                        ],
-                      );
-                    },
-                  ),
-                ),
-                if (AppSwitcher.isSupported) ...[
-                  const SizedBox(height: UiSpacing.lg),
-                  const AppSwitcher(
-                    current: HealthWebApp.recall,
-                    alignment: WrapAlignment.center,
-                  ),
-                ],
-              ],
+                    HouseStat(
+                      caption: 'Reviews · 30 days',
+                      value: HouseFormat.count(t.reviews),
+                    ),
+                  ],
+                );
+              },
             ),
-          ),
+            const SizedBox(height: HsSpace.titleToContent),
+            _disclosure(
+              id: 'activity',
+              title: 'Activity',
+              child: _asyncSection<List<ReviewLogEntry>>(
+                future: _reviewLog,
+                label: 'heatmap',
+                builder: (log) {
+                  final t = tiles(log);
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      StatsChartReadout(
+                        placeholder: 'Recall over the last 30 days: 100%',
+                        value: 'Recall over the last 30 days: ${t.recall}',
+                      ),
+                      const SizedBox(height: HsSpace.titleToContent),
+                      ReviewHeatmap(
+                        days: _derive(
+                          'heatmap',
+                          () => StatsService.buildHeatmap(log, today: today),
+                          inputs: [log, day],
+                        ),
+                      ),
+                    ],
+                  );
+                },
+              ),
+            ),
+            _disclosure(
+              id: 'forecast',
+              title: 'Work ahead',
+              child: _asyncSection<List<DateTime>>(
+                future: _dueDates,
+                label: 'forecast',
+                builder: (due) => DueForecastChart(
+                  days: _derive(
+                    'forecast',
+                    () =>
+                        StatsService.buildForecast(due, today: today, days: 15),
+                    inputs: [due, day],
+                  ),
+                ),
+              ),
+            ),
+            _disclosure(
+              id: 'concepts',
+              title: 'Concepts to reinforce',
+              child: _asyncSection<_ConceptInputs>(
+                future: _conceptData,
+                label: 'concepts',
+                builder: (data) {
+                  final result = _derive(
+                    'concepts',
+                    () => StatsService.computeNodeRetention(
+                      reviewLog: data.log,
+                      noteTags: data.tags,
+                      conceptNodes: data.nodes,
+                      now: today,
+                    ),
+                    inputs: [data.log, data.tags, data.nodes, day],
+                  );
+                  return ConceptRetentionPanel(
+                    ranked: result.ranked,
+                    notEnoughData: result.notEnoughData,
+                    coveredNodeCount: result.coveredNodeCount,
+                    totalConcepts: data.nodes.length,
+                    conceptPages: data.pages,
+                    conceptNodes: data.nodes,
+                    reviewLog: data.log,
+                    api: widget.api,
+                    libraryStore: () => widget.controller.store,
+                  );
+                },
+              ),
+            ),
+            _disclosure(
+              id: 'session',
+              title: 'Current session',
+              child: ListenableBuilder(
+                listenable: widget.controller,
+                builder: (context, _) {
+                  final s = widget.controller.state;
+                  return HouseStatStrip(
+                    key: const Key('recall_stats_session_strip'),
+                    stats: [
+                      HouseStat(
+                        caption: 'Reviewed',
+                        value: HouseFormat.count(s.reviewedThisSession),
+                      ),
+                      HouseStat(
+                        caption: 'Due now',
+                        value: HouseFormat.count(s.dueRemaining),
+                      ),
+                      HouseStat(
+                        caption: 'New left',
+                        value: HouseFormat.count(s.newRemaining),
+                      ),
+                    ],
+                  );
+                },
+              ),
+            ),
+            if (AppSwitcher.isSupported) ...[
+              const SizedBox(height: (6 * HsSpace.grid)),
+              const AppSwitcher(
+                current: HealthWebApp.recall,
+                alignment: WrapAlignment.center,
+              ),
+            ],
+          ],
         ),
       ),
     );
@@ -327,7 +325,7 @@ class StatsScreenState extends State<StatsScreen> {
     key: PageStorageKey('recall_stats_disclosure_$id'),
     maintainState: true,
     tilePadding: EdgeInsets.zero,
-    childrenPadding: const EdgeInsets.only(bottom: UiSpacing.lg),
+    childrenPadding: const EdgeInsets.only(bottom: (6 * HsSpace.grid)),
     title: Text(title),
     children: [child],
   );
@@ -353,13 +351,13 @@ class StatsScreenState extends State<StatsScreen> {
           content = Container(
             key: ValueKey('stats_section_error_$label'),
             width: double.infinity,
-            padding: const EdgeInsets.all(UiSpacing.md),
+            padding: const EdgeInsets.all(HsSpace.titleToContent),
             decoration: const BoxDecoration(
-              border: Border(bottom: BorderSide(color: UiColors.borderSubtle)),
+              border: Border(bottom: BorderSide(color: HsColors.rule)),
             ),
             child: Text(
               'Could not load ${label ?? 'section'}.',
-              style: const TextStyle(color: UiColors.textMuted),
+              style: const TextStyle(color: HsColors.textMuted),
             ),
           );
         } else {
@@ -395,10 +393,13 @@ class StatsScreenState extends State<StatsScreen> {
       case 'history':
         return const StatsSkeleton(
           columns: 2,
-          child: RecallMetricStrip(
-            metrics: [
-              RecallMetric('Streak', '— days'),
-              RecallMetric('Reviews · 30 days', '—'),
+          child: HouseStatStrip(
+            stats: [
+              HouseStat(caption: 'Streak', value: HouseFormat.missing),
+              HouseStat(
+                caption: 'Reviews · 30 days',
+                value: HouseFormat.missing,
+              ),
             ],
           ),
         );
@@ -411,7 +412,7 @@ class StatsScreenState extends State<StatsScreen> {
                 placeholder: 'Recall over the last 30 days: 100%',
                 value: 'Recall over the last 30 days: —',
               ),
-              const SizedBox(height: UiSpacing.md),
+              const SizedBox(height: HsSpace.titleToContent),
               ReviewHeatmap(days: StatsService.buildHeatmap([], today: today)),
             ],
           ),
@@ -425,7 +426,7 @@ class StatsScreenState extends State<StatsScreen> {
       default:
         return const StatsSkeleton(
           child: Padding(
-            padding: EdgeInsets.symmetric(vertical: UiSpacing.md),
+            padding: EdgeInsets.symmetric(vertical: HsSpace.titleToContent),
             child: Text('Loading statistics', style: StatsChartStyles.caption),
           ),
         );

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:house_style/house_style.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fsrs/fsrs.dart' show Rating;
 import 'package:supabase_flutter/supabase_flutter.dart'
@@ -59,23 +60,16 @@ void main() {
       // control; a hidden rail label is not a tap target.
       await tester.tap(
         find.descendant(
-          of: find.byType(NavigationRail),
+          of: find.byType(HouseRail),
           matching: find.byIcon(Icons.menu_book_outlined),
         ),
       );
       await tester.pumpAndSettle();
-      expect(
-        tester
-            .widget<NavigationRail>(find.byType(NavigationRail))
-            .selectedIndex,
-        3,
-      );
+      expect(tester.widget<HouseRail>(find.byType(HouseRail)).selectedIndex, 3);
     }
 
-    Finder inReadTab(Finder finder) => find.descendant(
-      of: find.byKey(const ValueKey('recall_tab_opacity_3')),
-      matching: finder,
-    );
+    Finder inReadTab(Finder finder) =>
+        find.descendant(of: find.byType(ReadScreen), matching: finder);
 
     testWidgets('primer library search filters titles and modules', (
       tester,
@@ -153,7 +147,7 @@ void main() {
 
       await pumpShell(tester, api);
 
-      expect(inReadTab(find.byType(ReadScreen)), findsOneWidget);
+      expect(find.byType(ReadScreen), findsOneWidget);
       expect(inReadTab(find.text('Recent reading')), findsOneWidget);
       expect(inReadTab(find.text('Library')), findsOneWidget);
       expect(inReadTab(find.text('More from the library')), findsNothing);
@@ -321,6 +315,10 @@ void main() {
       WidgetTester tester,
       FakeRecallApi api,
     ) async {
+      tester.view.physicalSize = const Size(412, 915);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
       SharedPreferences.setMockInitialValues({});
       final controller = ReviewController(
         api: api,
@@ -350,7 +348,7 @@ void main() {
     Future<void> openTab(WidgetTester tester, String label) async {
       await tester.tap(
         find.descendant(
-          of: find.byType(NavigationBar),
+          of: find.byType(HouseBottomBar),
           matching: find.text(label),
         ),
       );

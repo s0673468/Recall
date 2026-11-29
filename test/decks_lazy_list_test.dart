@@ -6,7 +6,7 @@ import 'package:health_anki_flutter/features/review/application/review_state.dar
 import 'package:health_anki_flutter/features/review/data/models.dart';
 import 'package:health_anki_flutter/features/review/data/recall_api.dart';
 import 'package:health_anki_flutter/features/review/presentation/screens/decks_screen.dart';
-import 'package:health_anki_flutter/theme/ui_tokens.dart';
+import 'package:house_style/house_style.dart';
 
 class _DeckController extends ChangeNotifier implements ReviewController {
   _DeckController(List<DeckRow> decks)
@@ -57,11 +57,11 @@ Future<_CountsApi> _pumpDecks(
   final counts = api ?? _CountsApi(decks);
   await tester.pumpWidget(
     MaterialApp(
-      theme: buildRecallTheme(),
+      theme: buildHouseTheme(),
       builder: (context, child) => MediaQuery(
-        data: MediaQuery.of(context).copyWith(
-          textScaler: TextScaler.linear(textScale),
-        ),
+        data: MediaQuery.of(
+          context,
+        ).copyWith(textScaler: TextScaler.linear(textScale)),
         child: child!,
       ),
       home: Scaffold(
@@ -78,7 +78,6 @@ Future<_CountsApi> _pumpDecks(
 }
 
 void main() {
-
   testWidgets('counts remain unknown until retry and refresh uses one request', (
     tester,
   ) async {
@@ -86,7 +85,12 @@ void main() {
     final api = _CountsApi(decks)..fail = true;
     await _pumpDecks(tester, decks, api: api);
     expect(api.calls, 1);
-    expect(find.text('Your core decks · — due · — new'), findsOneWidget);
+    expect(
+      find.text(
+        'Your core decks · ${HouseFormat.missing} due · ${HouseFormat.missing} new',
+      ),
+      findsOneWidget,
+    );
     expect(find.text('Could not load deck counts.'), findsOneWidget);
 
     api.fail = false;

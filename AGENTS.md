@@ -12,8 +12,9 @@ file wins.
 Recall is German's Android spaced-repetition review app (Flutter) with its own
 Supabase project and FSRS scheduling engine, independent of Health data. Laptop
 and web review use the separate Recall Hub repository. The Dart package name
-stays `health_anki_flutter`; Health's shared UI and auth pieces are vendored
-under `lib/vendored/`. The Anki collector that feeds Health stays in Health.
+stays `health_anki_flutter`. Shared Flutter UI comes from the pinned `house_style`
+kit. Recall owns its auth and session storage. The Anki collector that feeds
+Health stays in Health.
 
 Platforms are **Android and web only**. iOS source, `IOS_SETUP.md` and the
 built-in PWA (`WEB_SETUP.md`) are preserved history: do not build, test or
@@ -67,10 +68,9 @@ Testing follows the shared `tests-work` block ("How we work with tests") in
     clipped titles. Wide web and unfolded Android show Study beside Reading.
     Native Android switches to the navigation rail at 600 dp. Settings and
     navigation stay reachable in short windows.
-  - Theme: colours, type sizes and motion come from the theme tokens
-    (`lib/theme/ui_tokens.dart` and the vendored tokens). Resting surfaces are
-    flat. Headings and body share the system typeface. The quiet palette stays
-    readable on its background.
+  - Theme: colours, type sizes and motion come from the `house_style` kit.
+    Resting surfaces are flat. Headings and body use the kit’s bundled DM Sans.
+    The quiet palette stays readable on its background.
   - Accessibility: buttons expose a semantic label and tap action with touch
     targets of at least 48 dp. Rating and undo announce live feedback. Sliders
     announce their real value. Charts give a short screen-reader summary.
@@ -88,7 +88,7 @@ number must exceed the installed build. Web review ships from Recall Hub.
 ## Skills this project leans on
 
 - Any screen change: `visual-acceptance`, against the look-and-feel list above
-  and `docs/design-language.md` (Recall is the app family's visual reference).
+  and `docs/design-language.md` (the house-style kit defines the family design).
 - Android build to put on German's phone: `job-android-delivery`.
 - Pull request ready or stuck: `git-pr-babysit`; failing CI shard:
   `git-ci-flake-failure-miner`.

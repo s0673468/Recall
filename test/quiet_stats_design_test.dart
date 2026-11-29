@@ -10,7 +10,7 @@ import 'package:health_anki_flutter/features/review/data/recall_api.dart';
 import 'package:health_anki_flutter/features/review/domain/stats_models.dart';
 import 'package:health_anki_flutter/features/review/presentation/screens/stats_screen.dart';
 import 'package:health_anki_flutter/features/review/presentation/widgets/review_heatmap.dart';
-import 'package:health_anki_flutter/theme/ui_tokens.dart';
+import 'package:house_style/house_style.dart';
 
 class _StatsController extends ChangeNotifier implements ReviewController {
   @override
@@ -101,7 +101,7 @@ void main() {
     addTearDown(controller.dispose);
     await tester.pumpWidget(
       MaterialApp(
-        theme: buildRecallTheme(),
+        theme: buildHouseTheme(),
         builder: (context, child) => MediaQuery(
           data: MediaQuery.of(
             context,
@@ -133,9 +133,12 @@ void main() {
     expect(find.byKey(const Key('recall_stats_history_strip')), findsOneWidget);
     expect(find.byKey(const Key('recall_stats_session_strip')), findsNothing);
     expect(find.byType(ReviewHeatmap), findsNothing);
-    await tester.tap(find.byKey(const Key('recall_retention_window')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('90 days').last);
+    await tester.tap(
+      find.descendant(
+        of: find.byKey(const Key('recall_retention_window')),
+        matching: find.text('90 days'),
+      ),
+    );
     await tester.pumpAndSettle();
     expect(find.text('60%'), findsOneWidget);
     expect(find.text('3 of 5 scheduled reviews remembered.'), findsOneWidget);

@@ -1,10 +1,10 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:house_style/house_style.dart';
 
 import '../../../../core/platform/recall_platform.dart';
 import '../../../../navigation/recall_page_route.dart';
-import '../../../../theme/ui_tokens.dart';
 import '../../application/remediation_service.dart';
 import '../../data/local_review_store.dart';
 import '../../data/recall_api.dart';
@@ -33,7 +33,7 @@ class RemediationRows extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Text('Reread', style: Theme.of(context).textTheme.titleSmall),
-        const SizedBox(height: UiSpacing.xs),
+        const SizedBox(height: HsSpace.relatedLines),
         for (final page in pages)
           RereadRow(
             page: page,
@@ -67,37 +67,37 @@ class RereadRow extends StatelessWidget {
         constraints: const BoxConstraints(minHeight: 52),
         padding: const EdgeInsets.symmetric(
           horizontal: 0,
-          vertical: UiSpacing.md,
+          vertical: HsSpace.titleToContent,
         ),
         decoration: const BoxDecoration(
-          border: Border(bottom: BorderSide(color: UiColors.borderSubtle)),
+          border: Border(bottom: BorderSide(color: HsColors.rule)),
         ),
         child: Row(
           children: [
             const Icon(
               Icons.refresh_outlined,
-              color: UiColors.textMuted,
+              color: HsColors.textMuted,
               size: 18,
             ),
-            const SizedBox(width: UiSpacing.md),
+            const SizedBox(width: HsSpace.titleToContent),
             Expanded(
               child: Text(
                 'Reread: ${page.title}',
                 style: Theme.of(context).textTheme.bodyLarge?.copyWith(
-                  color: UiColors.textPrimary,
+                  color: HsColors.textPrimary,
                   height: 1.45,
                   fontWeight: FontWeight.w500,
                 ),
               ),
             ),
             if (feedback != null) ...[
-              const SizedBox(width: UiSpacing.sm),
+              const SizedBox(width: (3 * HsSpace.grid)),
               ListFeedbackIndicator(feedback: feedback!),
-              const SizedBox(width: UiSpacing.xs),
+              const SizedBox(width: HsSpace.relatedLines),
             ],
             const Icon(
               Icons.chevron_right,
-              color: UiColors.textMuted,
+              color: HsColors.textMuted,
               size: 20,
             ),
           ],

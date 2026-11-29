@@ -2,9 +2,8 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:intl/intl.dart' show DateFormat;
+import 'package:house_style/house_style.dart';
 
-import '../../../../theme/ui_tokens.dart';
 import '../../domain/stats_models.dart';
 import 'stats_chart_styles.dart';
 
@@ -57,7 +56,7 @@ class _ReviewHeatmapState extends State<ReviewHeatmap> {
         ? widget.days[_selected!]
         : null;
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: UiSpacing.sm),
+      padding: const EdgeInsets.symmetric(vertical: (3 * HsSpace.grid)),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -65,7 +64,7 @@ class _ReviewHeatmapState extends State<ReviewHeatmap> {
             placeholder: '0000000000 reviews over the last 26 weeks',
             value: '$total reviews over the last 26 weeks',
           ),
-          const SizedBox(height: UiSpacing.md),
+          const SizedBox(height: HsSpace.titleToContent),
           Focus(
             key: const Key('heatmap_focus'),
             focusNode: _focus,
@@ -122,7 +121,7 @@ class _ReviewHeatmapState extends State<ReviewHeatmap> {
                                     previous.month == day.month) {
                                   continue;
                                 }
-                                final text = DateFormat.MMM().format(day);
+                                final text = HouseFormat.date(day);
                                 final measure = TextPainter(
                                   text: TextSpan(
                                     text: text,
@@ -153,7 +152,7 @@ class _ReviewHeatmapState extends State<ReviewHeatmap> {
                           ),
                         ),
                       ),
-                      const SizedBox(height: UiSpacing.xs),
+                      const SizedBox(height: HsSpace.relatedLines),
                       Row(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
@@ -224,16 +223,16 @@ class _ReviewHeatmapState extends State<ReviewHeatmap> {
               ),
             ),
           ),
-          const SizedBox(height: UiSpacing.sm),
+          const SizedBox(height: (3 * HsSpace.grid)),
           ExcludeSemantics(child: _legend()),
-          const SizedBox(height: UiSpacing.sm),
+          const SizedBox(height: (3 * HsSpace.grid)),
           StatsChartReadout(
             key: const Key('heatmap_readout'),
             placeholder: 'Choose a day to see its review count.',
             reservedValue: '2000-00-00 · 0000000000 reviews',
             value: selected == null
                 ? null
-                : '${DateFormat('yyyy-MM-dd').format(selected.date)} · ${selected.count} reviews',
+                : '${HouseFormat.date(selected.date, now: DateTime.now())} · ${selected.count} reviews',
           ),
         ],
       ),
@@ -241,13 +240,16 @@ class _ReviewHeatmapState extends State<ReviewHeatmap> {
   }
 
   String _weekDescription(int week) {
-    final start = DateFormat.yMMMd().format(widget.days[week * 7].date);
+    final start = HouseFormat.date(
+      widget.days[week * 7].date,
+      now: DateTime.now(),
+    );
     final counts = widget.days
         .skip(week * 7)
         .take(7)
         .map(
           (day) =>
-              '${DateFormat.yMMMd().format(day.date)}: ${day.count} ${day.count == 1 ? 'review' : 'reviews'}',
+              '${HouseFormat.date(day.date, now: DateTime.now())}: ${day.count} ${day.count == 1 ? 'review' : 'reviews'}',
         )
         .join('; ');
     return 'Review activity, week of $start. $counts.';
@@ -271,9 +273,11 @@ class _ReviewHeatmapState extends State<ReviewHeatmap> {
           decoration: BoxDecoration(
             color: StatsChartStyles.activity(day.level),
             border: _selected == index
-                ? Border.all(color: UiColors.primary, width: 2)
+                ? Border.all(
+                    color: HsChart.reference,
+                    width: HsStroke.selectedOutline,
+                  )
                 : null,
-            borderRadius: BorderRadius.circular(2),
           ),
         ),
       ),
@@ -283,23 +287,20 @@ class _ReviewHeatmapState extends State<ReviewHeatmap> {
   Widget _legend() => Wrap(
     alignment: WrapAlignment.end,
     crossAxisAlignment: WrapCrossAlignment.center,
-    runSpacing: UiSpacing.xs,
+    runSpacing: HsSpace.relatedLines,
     children: [
       const Text('Less', style: StatsChartStyles.caption),
-      const SizedBox(width: 4),
+      const SizedBox(width: HsSpace.grid),
       for (var level = 0; level <= 4; level++)
         Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 1),
+          padding: const EdgeInsets.symmetric(horizontal: HsStroke.rule),
           child: Container(
             width: 12,
             height: 12,
-            decoration: BoxDecoration(
-              color: StatsChartStyles.activity(level),
-              borderRadius: BorderRadius.circular(2),
-            ),
+            decoration: BoxDecoration(color: StatsChartStyles.activity(level)),
           ),
         ),
-      const SizedBox(width: 4),
+      const SizedBox(width: HsSpace.grid),
       const Text('More', style: StatsChartStyles.caption),
     ],
   );

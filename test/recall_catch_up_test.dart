@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fsrs/fsrs.dart' show Rating;
+import 'package:house_style/house_style.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:health_anki_flutter/features/review/application/backlog_catch_up.dart';
@@ -12,7 +13,6 @@ import 'package:health_anki_flutter/features/review/data/local_review_store.dart
 import 'package:health_anki_flutter/features/review/data/catch_up_state.dart';
 import 'package:health_anki_flutter/features/review/data/models.dart';
 import 'package:health_anki_flutter/features/review/presentation/screens/study_screen.dart';
-import 'package:health_anki_flutter/theme/ui_tokens.dart';
 
 import 'support/recall_test_harness.dart';
 
@@ -311,7 +311,7 @@ void main() {
         var settingsOpened = false;
         await tester.pumpWidget(
           MaterialApp(
-            theme: buildRecallTheme(),
+            theme: buildHouseTheme(),
             home: Scaffold(
               body: StudyScreen(
                 controller: controller,
@@ -344,7 +344,7 @@ void main() {
       await controller.load();
       await tester.pumpWidget(
         MaterialApp(
-          theme: buildRecallTheme(),
+          theme: buildHouseTheme(),
           home: Scaffold(
             body: StudyScreen(controller: controller, nativeIos: false),
           ),
@@ -390,7 +390,6 @@ void main() {
       expect(find.byKey(const Key('recall_study_card')), findsOneWidget);
       expect(find.text('Show answer'), findsOneWidget);
     });
-
   });
 }
 

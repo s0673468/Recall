@@ -2,8 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
-import 'package:health_anki_flutter/vendored/health_flutter_shared.dart'
-    show SignOutButton, SignOutButtonVariant;
+import 'package:house_style/house_style.dart';
 
 import '../../../../theme/ui_tokens.dart';
 import '../../../review/application/fsrs_engine.dart';
@@ -66,12 +65,12 @@ class FsrsOptimizerStatusLine extends StatelessWidget {
   Widget _line(BuildContext context) => ListTile(
     contentPadding: EdgeInsets.zero,
     dense: true,
-    leading: const Icon(Icons.tune, color: UiColors.textMuted),
+    leading: const Icon(Icons.tune, color: HsColors.textMuted),
     title: Text(
       label,
       style: Theme.of(
         context,
-      ).textTheme.bodySmall?.copyWith(color: UiColors.textSecondary),
+      ).textTheme.bodySmall?.copyWith(color: HsColors.textSecondary),
     ),
   );
 
@@ -98,15 +97,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: UiColors.canvas,
-      appBar: AppBar(
-        backgroundColor: UiColors.canvas,
-        foregroundColor: UiColors.textPrimary,
-        elevation: 0,
-        title: const Text('Settings'),
-      ),
+      backgroundColor: HsColors.canvas,
       body: Material(
-        color: UiColors.canvas,
+        color: HsColors.canvas,
         child: SafeArea(
           child: ListenableBuilder(
             listenable: widget.prefs,
@@ -115,23 +108,25 @@ class _SettingsScreenState extends State<SettingsScreen> {
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 720),
                 child: ListView(
-                  padding: const EdgeInsets.fromLTRB(
-                    UiSpacing.md,
-                    UiSpacing.md,
-                    UiSpacing.md,
-                    UiSpacing.xl,
+                  padding: EdgeInsets.fromLTRB(
+                    recallPageMargin(context),
+                    HsSpace.relatedLines,
+                    recallPageMargin(context),
+                    HsSpace.betweenSections,
                   ),
                   children: [
+                    const HousePushedHeader(title: 'Settings'),
+                    const SizedBox(height: HsSpace.titleToContent),
                     _schedulingCard(context),
                     if (widget.reminder != null) ...[
-                      const SizedBox(height: UiSpacing.lg),
+                      const SizedBox(height: (6 * HsSpace.grid)),
                       _reminderCard(context, widget.reminder!),
                     ],
-                    const SizedBox(height: UiSpacing.lg),
+                    const SizedBox(height: (6 * HsSpace.grid)),
                     _perDeckCard(context),
-                    const SizedBox(height: UiSpacing.lg),
+                    const SizedBox(height: (6 * HsSpace.grid)),
                     _accountCard(context),
-                    const SizedBox(height: UiSpacing.xl),
+                    const SizedBox(height: HsSpace.betweenSections),
                   ],
                 ),
               ),
@@ -151,10 +146,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
     children: [
       Text(title, style: Theme.of(context).textTheme.titleMedium),
       if (subtitle != null) ...[
-        const SizedBox(height: UiSpacing.xs),
+        const SizedBox(height: HsSpace.relatedLines),
         Text(subtitle, style: Theme.of(context).textTheme.bodySmall),
       ],
-      const SizedBox(height: UiSpacing.md),
+      const SizedBox(height: HsSpace.titleToContent),
       child,
     ],
   );
@@ -176,16 +171,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 child: Text(
                   'Desired retention',
                   style: TextStyle(
-                    color: UiColors.textPrimary,
+                    color: HsColors.textPrimary,
                     fontWeight: FontWeight.w500,
                   ),
                 ),
               ),
-              const SizedBox(width: UiSpacing.sm),
+              const SizedBox(width: (3 * HsSpace.grid)),
               Text(
                 '${(retention * 100).round()}%',
                 style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                  color: UiColors.textPrimary,
+                  color: HsColors.textPrimary,
                   fontWeight: FontWeight.w700,
                 ),
               ),
@@ -203,7 +198,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     .round(),
             label: 'Desired retention: ${(retention * 100).round()}%',
             semanticFormatterCallback: (value) => '${(value * 100).round()}%',
-            activeColor: UiColors.primary,
+            activeColor: HsColors.accent,
             onChanged: (v) => setState(() => _dragRetention = v),
             onChangeEnd: (v) {
               _apply(_prefs.copyWith(desiredRetention: v));
@@ -215,7 +210,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             'Higher retention means more reviews.',
             style: Theme.of(context).textTheme.bodySmall,
           ),
-          const Divider(color: UiColors.border, height: UiSpacing.xl),
+          const Divider(color: HsColors.rule, height: HsSpace.betweenSections),
           _stepperRow(
             label: 'New cards / day',
             value: _prefs.newLimitDefault,
@@ -225,31 +220,25 @@ class _SettingsScreenState extends State<SettingsScreen> {
             StudyDay.resetDescription,
             style: Theme.of(context).textTheme.bodySmall,
           ),
-          const SizedBox(height: UiSpacing.md),
+          const SizedBox(height: HsSpace.titleToContent),
           const Text(
             'New-card order',
             style: TextStyle(
-              color: UiColors.textPrimary,
+              color: HsColors.textPrimary,
               fontWeight: FontWeight.w600,
             ),
           ),
-          const SizedBox(height: UiSpacing.xs),
-          Wrap(
-            spacing: UiSpacing.xs,
-            runSpacing: UiSpacing.xs,
-            children: [
-              for (final order in NewOrder.values)
-                ChoiceChip(
-                  label: Text(order.label),
-                  selected: _prefs.newOrder == order,
-                  showCheckmark: false,
-                  onSelected: (selected) {
-                    if (selected) _apply(_prefs.copyWith(newOrder: order));
-                  },
-                ),
-            ],
+          const SizedBox(height: HsSpace.relatedLines),
+          HouseSegmented<NewOrder>(
+            options: {for (final order in NewOrder.values) order: order.label},
+            selected: _prefs.newOrder,
+            onChanged: (order) {
+              if (order != _prefs.newOrder) {
+                _apply(_prefs.copyWith(newOrder: order));
+              }
+            },
           ),
-          const SizedBox(height: UiSpacing.lg),
+          const SizedBox(height: (6 * HsSpace.grid)),
           ExpansionTile(
             title: const Text('Scheduler details'),
             children: [
@@ -315,7 +304,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   onPressed: settings.enabled
                       ? () => _chooseReminderTime(context, reminder)
                       : null,
-                  child: Text(settings.formattedTime),
+                  child: Text(
+                    HouseFormat.time(
+                      DateTime(2026, 1, 1, settings.hour, settings.minute),
+                    ),
+                  ),
                 ),
               ),
             ],
@@ -404,7 +397,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ),
           children: [
             for (var i = 0; i < decks.length; i++) ...[
-              if (i > 0) const Divider(height: UiSpacing.lg),
+              if (i > 0) const Divider(height: (6 * HsSpace.grid)),
               _deckOverrideRow(
                 name: decks[i].name.replaceAll('::', '  ›  '),
                 override: _prefs.perDeck[decks[i].deckId],
@@ -425,7 +418,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }) {
     final active = override != null;
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 6),
+      padding: const EdgeInsets.symmetric(vertical: HsSpace.relatedLines),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -433,7 +426,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           if (active)
             Wrap(
               crossAxisAlignment: WrapCrossAlignment.center,
-              spacing: UiSpacing.xs,
+              spacing: HsSpace.relatedLines,
               children: [
                 _stepper(
                   label: name,
@@ -470,7 +463,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       subtitle: widget.controller.currentUser?.email,
       child: Align(
         alignment: Alignment.centerLeft,
-        child: SignOutButton(
+        child: HouseSignOutButton(
           onSignOut: () async {
             try {
               await widget.controller.signOut();
@@ -483,7 +476,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
               }
             }
           },
-          variant: SignOutButtonVariant.text,
         ),
       ),
     );
@@ -499,7 +491,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final title = Text(
       label,
       style: const TextStyle(
-        color: UiColors.textPrimary,
+        color: HsColors.textPrimary,
         fontWeight: FontWeight.w500,
       ),
     );
@@ -512,7 +504,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               title,
-              const SizedBox(height: UiSpacing.xs),
+              const SizedBox(height: HsSpace.relatedLines),
               control,
             ],
           );
@@ -536,30 +528,36 @@ class _SettingsScreenState extends State<SettingsScreen> {
       mainAxisSize: MainAxisSize.min,
       children: [
         IconButton(
-          constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+          constraints: const BoxConstraints(
+            minWidth: HsLayout.touchTarget,
+            minHeight: HsLayout.touchTarget,
+          ),
           tooltip: 'Decrease $label',
           icon: const Icon(Icons.remove_circle_outline),
-          color: UiColors.textMuted,
+          color: HsColors.textMuted,
           onPressed: value <= 0
               ? null
               : () => onChanged((value - 1).clamp(0, RecallPrefs.maxNewLimit)),
         ),
         Padding(
-          padding: const EdgeInsets.symmetric(horizontal: UiSpacing.xs),
+          padding: const EdgeInsets.symmetric(horizontal: HsSpace.relatedLines),
           child: Text(
             '$value',
             textAlign: TextAlign.center,
             style: Theme.of(context).textTheme.titleMedium?.copyWith(
-              color: UiColors.textPrimary,
+              color: HsColors.textPrimary,
               fontWeight: FontWeight.w700,
             ),
           ),
         ),
         IconButton(
-          constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+          constraints: const BoxConstraints(
+            minWidth: HsLayout.touchTarget,
+            minHeight: HsLayout.touchTarget,
+          ),
           tooltip: 'Increase $label',
           icon: const Icon(Icons.add_circle_outline),
-          color: UiColors.textSecondary,
+          color: HsColors.textSecondary,
           onPressed: value >= RecallPrefs.maxNewLimit
               ? null
               : () => onChanged((value + 1).clamp(0, RecallPrefs.maxNewLimit)),

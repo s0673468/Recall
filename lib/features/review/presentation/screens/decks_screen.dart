@@ -1,12 +1,10 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:house_style/house_style.dart';
 
-import '../../../../core/widgets/listenable_selector.dart';
-import '../../../../core/widgets/recall_motion.dart';
-import '../../../../core/widgets/recall_page_header.dart';
+import '../../../../core/widgets/recall_content_swap.dart';
 import '../../../../core/widgets/recall_surfaces.dart';
-import '../../../../theme/ui_tokens.dart';
 import '../../application/review_controller.dart';
 import '../../data/local_review_store.dart';
 import '../../data/models.dart';
@@ -129,9 +127,9 @@ class DecksScreenState extends State<DecksScreen> {
     // refresh independently after loads and outbox drains.
     return ListenableSelector<List<DeckRow>>(
       listenable: widget.controller,
-      selector: () => widget.controller.state.decks,
-      equals: identical,
-      builder: (context, decks) {
+      select: () => widget.controller.state.decks,
+      builder: (context) {
+        final decks = widget.controller.state.decks;
         final automaticDeckIds = automaticReviewDeckIds(decks);
         final query = _query.trim().toLowerCase().replaceAll('::', ' ');
         final matches = decks.where(
@@ -175,9 +173,9 @@ class DecksScreenState extends State<DecksScreen> {
                     Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        const SizedBox(height: UiSpacing.md),
-                        const RecallPageHeader(title: 'Decks'),
-                        const SizedBox(height: UiSpacing.lg),
+                        const SizedBox(height: HsSpace.titleToContent),
+                        const HousePageHeader(title: 'Decks'),
+                        const SizedBox(height: (6 * HsSpace.grid)),
                         TextField(
                           key: const Key('recall_deck_search'),
                           controller: _searchController,
@@ -185,7 +183,10 @@ class DecksScreenState extends State<DecksScreen> {
                           textInputAction: TextInputAction.search,
                           decoration: InputDecoration(
                             hintText: 'Find a deck',
-                            prefixIcon: const Icon(Icons.search, size: 20),
+                            prefixIcon: const Icon(
+                              Icons.search,
+                              size: HsHeader.iconSize,
+                            ),
                             suffixIcon: query.isEmpty
                                 ? null
                                 : IconButton(
@@ -194,28 +195,31 @@ class DecksScreenState extends State<DecksScreen> {
                                       _searchController.clear();
                                       _setQuery('');
                                     },
-                                    icon: const Icon(Icons.close, size: 20),
+                                    icon: const Icon(
+                                      Icons.close,
+                                      size: HsHeader.iconSize,
+                                    ),
                                   ),
                           ),
                           onChanged: _setQuery,
                         ),
-                        const SizedBox(height: UiSpacing.lg),
-                        RecallMotionSwap(
+                        const SizedBox(height: (6 * HsSpace.grid)),
+                        RecallContentSwap(
                           child: snap.hasError
                               ? _CountError(onRetry: _retry)
                               : snap.connectionState == ConnectionState.done
                               ? const SizedBox(
                                   key: ValueKey('deck_counts_ready'),
-                                  height: UiSpacing.sm + 2,
+                                  height: HsSpace.titleToContent,
                                 )
                               : const SizedBox(
                                   key: ValueKey('deck_counts_loading'),
-                                  height: UiSpacing.sm + 2,
+                                  height: HsSpace.titleToContent,
                                   child: Align(
                                     alignment: Alignment.topCenter,
                                     child: LinearProgressIndicator(
-                                      color: UiColors.textMuted,
-                                      minHeight: 2,
+                                      color: HsColors.textMuted,
+                                      minHeight: HsProgress.height,
                                     ),
                                   ),
                                 ),
@@ -234,12 +238,12 @@ class DecksScreenState extends State<DecksScreen> {
                       Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          const SizedBox(height: UiSpacing.lg),
+                          const SizedBox(height: (6 * HsSpace.grid)),
                           Text(
                             'Included in automatic review',
                             style: Theme.of(context).textTheme.bodySmall,
                           ),
-                          const SizedBox(height: UiSpacing.sm),
+                          const SizedBox(height: (3 * HsSpace.grid)),
                         ],
                       ),
                     ),
@@ -259,15 +263,17 @@ class DecksScreenState extends State<DecksScreen> {
                   if (query.isNotEmpty && matches.isEmpty)
                     _sliverBox(
                       const Padding(
-                        padding: EdgeInsets.symmetric(vertical: UiSpacing.lg),
+                        padding: EdgeInsets.symmetric(
+                          vertical: (6 * HsSpace.grid),
+                        ),
                         child: Text(
                           'No matching decks.',
-                          style: TextStyle(color: UiColors.textMuted),
+                          style: TextStyle(color: HsColors.textMuted),
                         ),
                       ),
                     ),
                   const SliverToBoxAdapter(
-                    child: SizedBox(height: UiSpacing.xl),
+                    child: SizedBox(height: HsSpace.betweenSections),
                   ),
                 ],
               );
@@ -283,8 +289,8 @@ class DecksScreenState extends State<DecksScreen> {
     required int? neu,
     required VoidCallback onTap,
   }) {
-    final dueLabel = due == null ? '—' : '$due';
-    final newLabel = neu == null ? '—' : '$neu';
+    final dueLabel = HouseFormat.count(due);
+    final newLabel = HouseFormat.count(neu);
     return KeyedSubtree(
       key: const Key('recall_deck_row_Automatic review'),
       child: RecallHeroPanel(
@@ -298,15 +304,15 @@ class DecksScreenState extends State<DecksScreen> {
               'Automatic review',
               style: Theme.of(context).textTheme.titleLarge,
             ),
-            const SizedBox(height: UiSpacing.sm),
+            const SizedBox(height: (3 * HsSpace.grid)),
             Text(
               'Your core decks · $dueLabel due · $newLabel new',
               style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                color: UiColors.textMuted,
+                color: HsColors.textMuted,
                 height: 1.5,
               ),
             ),
-            const SizedBox(height: UiSpacing.lg),
+            const SizedBox(height: (6 * HsSpace.grid)),
             FilledButton(onPressed: onTap, child: const Text('Start review')),
           ],
         ),
@@ -314,10 +320,7 @@ class DecksScreenState extends State<DecksScreen> {
     );
   }
 
-  Widget _sliverBox(Widget child) => SliverPadding(
-    padding: const EdgeInsets.symmetric(horizontal: UiSpacing.md),
-    sliver: SliverToBoxAdapter(child: child),
-  );
+  Widget _sliverBox(Widget child) => SliverToBoxAdapter(child: child);
 
   Widget _deckGroup(
     List<DeckRow> decks,
@@ -327,36 +330,31 @@ class DecksScreenState extends State<DecksScreen> {
       for (var index = 0; index < decks.length; index++)
         decks[index].deckId: index,
     };
-    return SliverPadding(
-      padding: const EdgeInsets.symmetric(horizontal: UiSpacing.md),
-      sliver: SliverList(
-        delegate: SliverChildBuilderDelegate(
-          (context, index) {
-            final deck = decks[index];
-            return Container(
-              key: ValueKey(deck.deckId),
-              decoration: BoxDecoration(
-                border: Border(
-                  top: BorderSide(
-                    color: index == 0 ? UiColors.border : UiColors.borderSubtle,
-                  ),
-                  bottom: index == decks.length - 1
-                      ? const BorderSide(color: UiColors.border)
-                      : BorderSide.none,
-                ),
+    return SliverList(
+      delegate: SliverChildBuilderDelegate(
+        (context, index) {
+          final deck = decks[index];
+          return Container(
+            key: ValueKey(deck.deckId),
+            decoration: BoxDecoration(
+              border: Border(
+                top: BorderSide(color: HsColors.rule),
+                bottom: index == decks.length - 1
+                    ? const BorderSide(color: HsColors.rule)
+                    : BorderSide.none,
               ),
-              child: _tile(
-                label: deck.name.replaceAll('::', '  ›  '),
-                due: counts == null ? null : counts[deck.deckId]?.due ?? 0,
-                neu: counts == null ? null : counts[deck.deckId]?.neu ?? 0,
-                onTap: () => widget.onStudyDeck(deck.deckId),
-              ),
-            );
-          },
-          childCount: decks.length,
-          findChildIndexCallback: (key) =>
-              key is ValueKey<int> ? indices[key.value] : null,
-        ),
+            ),
+            child: _tile(
+              label: deck.name.replaceAll('::', '  ›  '),
+              due: counts == null ? null : counts[deck.deckId]?.due ?? 0,
+              neu: counts == null ? null : counts[deck.deckId]?.neu ?? 0,
+              onTap: () => widget.onStudyDeck(deck.deckId),
+            ),
+          );
+        },
+        childCount: decks.length,
+        findChildIndexCallback: (key) =>
+            key is ValueKey<int> ? indices[key.value] : null,
       ),
     );
   }
@@ -370,8 +368,8 @@ class DecksScreenState extends State<DecksScreen> {
     required VoidCallback onTap,
   }) {
     final labels = [
-      due == null ? '— due' : '$due due',
-      if (neu == null || neu > 0) neu == null ? '— new' : '$neu new',
+      '${HouseFormat.count(due)} due',
+      if (neu == null || neu > 0) '${HouseFormat.count(neu)} new',
     ];
     return KeyedSubtree(
       key: ValueKey('recall_deck_row_$label'),
@@ -382,7 +380,7 @@ class DecksScreenState extends State<DecksScreen> {
               MediaQuery.textScalerOf(context).scale(14) > 18;
           final caption = Theme.of(
             context,
-          ).textTheme.bodySmall!.copyWith(color: UiColors.textMuted);
+          ).textTheme.bodySmall!.copyWith(color: HsColors.textMuted);
           return RecallListRow(
             title: label,
             subtitleWidget: stackCounts
@@ -478,12 +476,7 @@ class _OptionalDecksState extends State<_OptionalDecks> {
     return SliverMainAxisGroup(
       slivers: [
         SliverPadding(
-          padding: const EdgeInsets.fromLTRB(
-            UiSpacing.md,
-            UiSpacing.lg,
-            UiSpacing.md,
-            0,
-          ),
+          padding: const EdgeInsets.only(top: HsSpace.betweenSections),
           sliver: SliverToBoxAdapter(
             child: ExpansionTile(
               expansionAnimationStyle: MediaQuery.disableAnimationsOf(context)
@@ -501,7 +494,7 @@ class _OptionalDecksState extends State<_OptionalDecks> {
               title: Row(
                 children: [
                   const Expanded(child: Text('Optional curricula')),
-                  const SizedBox(width: UiSpacing.sm),
+                  const SizedBox(width: (3 * HsSpace.grid)),
                   Text(
                     '${widget.count}',
                     style: Theme.of(context).textTheme.bodySmall,
@@ -514,13 +507,10 @@ class _OptionalDecksState extends State<_OptionalDecks> {
         if (_expanded) ...[
           widget.sliver,
           if (expandedShape is Border)
-            SliverPadding(
-              padding: const EdgeInsets.symmetric(horizontal: UiSpacing.md),
-              sliver: SliverToBoxAdapter(
-                child: Container(
-                  decoration: BoxDecoration(
-                    border: Border(bottom: expandedShape.bottom),
-                  ),
+            SliverToBoxAdapter(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  border: Border(bottom: expandedShape.bottom),
                 ),
               ),
             ),
@@ -538,7 +528,7 @@ class _CountError extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Padding(
     key: const ValueKey('deck_counts_error'),
-    padding: const EdgeInsets.only(bottom: UiSpacing.sm),
+    padding: const EdgeInsets.only(bottom: (3 * HsSpace.grid)),
     child: Row(
       children: [
         Expanded(

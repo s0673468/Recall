@@ -1,12 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:house_style/house_style.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 
-import 'package:health_anki_flutter/vendored/health_flutter_shared.dart'
-    show AppScrollBehavior, AuthGate, AuthGateModel;
-
 import '../core/widgets/recall_widget_bridge.dart';
-import '../core/widgets/listenable_selector.dart';
-import '../core/widgets/recall_motion.dart';
+import '../features/auth/presentation/recall_sign_in_screen.dart';
 import '../core/widgets/recall_surfaces.dart';
 import '../navigation/app_shell.dart';
 import '../theme/ui_tokens.dart';
@@ -60,9 +57,9 @@ class _RecallBootstrapAppState extends State<RecallBootstrapApp> {
           return RecallApp(dependencies: snapshot.data!);
         }
         return MaterialApp(
-          title: UiBrand.appName,
+          title: recallAppName,
           debugShowCheckedModeBanner: false,
-          theme: buildRecallTheme(),
+          theme: buildHouseTheme(),
           scrollBehavior: const AppScrollBehavior(),
           home: snapshot.hasError ? const _StartupError() : const _Loading(),
         );
@@ -78,16 +75,17 @@ class RecallApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    String? owner() => dependencies.reviewController.currentUser?.id;
     return ListenableSelector<String?>(
       listenable: dependencies.reviewController,
-      selector: () => dependencies.reviewController.currentUser?.id,
-      builder: (context, ownerId) => MaterialApp(
+      select: owner,
+      builder: (context) => MaterialApp(
         // Drop all mounted account data, including pushed primer/settings
-        // routes and outgoing animated children, on a direct account switch.
-        key: ValueKey(ownerId),
-        title: UiBrand.appName,
+        // routes, on a direct account switch.
+        key: ValueKey(owner()),
+        title: recallAppName,
         debugShowCheckedModeBanner: false,
-        theme: buildRecallTheme(),
+        theme: buildHouseTheme(),
         scrollBehavior: const AppScrollBehavior(),
         home: _RecallRoot(dependencies: dependencies),
       ),
@@ -105,46 +103,37 @@ class _RecallRoot extends StatefulWidget {
 }
 
 class _RecallRootState extends State<_RecallRoot> {
+  // The owner-keyed MaterialApp remounts this root on every account change.
+  late final _signedIn = ValueNotifier(
+    widget.dependencies.reviewController.currentUser != null,
+  );
+
+  @override
+  void dispose() {
+    _signedIn.dispose();
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext context) {
     final controller = widget.dependencies.reviewController;
-    return ListenableBuilder(
-      listenable: controller,
-      builder: (context, _) {
-        late final Widget content;
-        if (controller.currentUser == null) {
-          content = KeyedSubtree(
-            key: const ValueKey('recall_auth'),
-            child: AuthGate(
-              model: AuthGateModel(
-                source: controller,
-                submitting: () => controller.state.authSubmitting,
-                errorText: () => controller.state.error,
-                signIn: controller.signIn,
-              ),
-              appName: UiBrand.appName,
-              subtitle: UiBrand.subtitle,
-            ),
-          );
-        } else {
-          content = KeyedSubtree(
-            key: const ValueKey('recall_shell'),
-            child: AppShell(
-              controller: controller,
-              api: widget.dependencies.api,
-              prefs: widget.dependencies.recallPrefs,
-              reminder: widget.dependencies.studyReminder,
-              foregroundSync: kIsWeb
-                  ? widget.dependencies.browserSync?.sync
-                  : null,
-            ),
-          );
-        }
-        return RecallWidgetBridge(
+    return RecallWidgetBridge(
+      controller: controller,
+      child: HouseAuthGate(
+        signedIn: _signedIn,
+        signedOutBuilder: (_) => KeyboardFocusOutline(
+          key: const ValueKey('recall_auth'),
+          child: RecallSignInScreen(controller: controller),
+        ),
+        signedInBuilder: (_) => AppShell(
+          key: const ValueKey('recall_shell'),
           controller: controller,
-          child: RecallMotionSwap(child: content),
-        );
-      },
+          api: widget.dependencies.api,
+          prefs: widget.dependencies.recallPrefs,
+          reminder: widget.dependencies.studyReminder,
+          foregroundSync: kIsWeb ? widget.dependencies.browserSync?.sync : null,
+        ),
+      ),
     );
   }
 }
@@ -155,32 +144,16 @@ class _Loading extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Scaffold(
     body: Container(
-      decoration: const BoxDecoration(color: UiColors.canvas),
+      decoration: const BoxDecoration(color: HsColors.canvas),
       child: Center(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Icon(
-              Icons.auto_stories_outlined,
-              color: UiColors.textSecondary,
-              size: 38,
-            ),
-            const SizedBox(height: UiSpacing.md),
-            Text(
-              'Recall',
-              style: Theme.of(context).textTheme.headlineMedium?.copyWith(
-                color: UiColors.textPrimary,
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-            const SizedBox(height: UiSpacing.lg),
+            const Text(recallAppName, style: HsType.pageTitle),
+            const SizedBox(height: HsSpace.titleToContent),
             const SizedBox(
-              width: 24,
-              height: 24,
-              child: CircularProgressIndicator(
-                strokeWidth: 2,
-                color: UiColors.textMuted,
-              ),
+              width: HsLayout.touchTarget * 4,
+              child: HouseLoadingSkeleton(label: 'Starting Recall'),
             ),
           ],
         ),
@@ -196,10 +169,10 @@ class _StartupError extends StatelessWidget {
   Widget build(BuildContext context) {
     return Scaffold(
       body: Container(
-        decoration: const BoxDecoration(color: UiColors.canvas),
+        decoration: const BoxDecoration(color: HsColors.canvas),
         child: SafeArea(
           child: Padding(
-            padding: const EdgeInsets.all(UiSpacing.lg),
+            padding: EdgeInsets.all(recallPageMargin(context)),
             child: Center(
               child: SingleChildScrollView(
                 child: ConstrainedBox(
