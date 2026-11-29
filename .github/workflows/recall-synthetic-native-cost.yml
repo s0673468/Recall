@@ -67,6 +67,9 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+          # Hosted runners get rate-limited by Maven Central and the Gradle
+          # plugin portal; reuse ci.yml's Gradle cache instead of a cold fetch.
+          cache: gradle
       - uses: ./.github/actions/setup-flutter
       - name: Install compile SDK matching normal Android source
         run: >-
