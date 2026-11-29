@@ -3659,7 +3659,6 @@ class ReviewOutboxDrain {
       final eventId = entry['client_id'];
       if (!canSend(entry)) continue;
       var sending = false;
-      Future<int?>? send;
       try {
         // Persist before transport. If Undo already removed it, skip this
         // stale read; otherwise this event remains replayable after any loss.
@@ -3668,17 +3667,21 @@ class ReviewOutboxDrain {
             !await store.markReviewAttempted(eventId, ownerScope: ownerScope)) {
           break;
         }
+        if (lease.isAndroid && !await lease.renew()) break;
         if (!ownsSession()) break;
         beforeSend?.call(eventId);
         sentIds?.add(deliveryId!);
-        // A dead connection can hold a request open for minutes, and Undo,
-        // Keep going and sign-out wait for this pass. Stop waiting after the
-        // bound: the review stays queued, and apply_review dedupes its replay
-        // on client_event_id even if the abandoned request lands later. A
-        // legacy review without that id keeps the unbounded wait.
         sending = true;
-        send = applyReview(entry);
-        await (eventId == null ? send : send.timeout(timeout));
+        if (lease.isAndroid) {
+          await sendReviewBeforeDeadline(
+            () => applyReview(entry),
+            timeout,
+            onAbortUnconfirmed: lease.releaseAfterAbort,
+          );
+        } else {
+          final send = applyReview(entry);
+          await (eventId == null ? send : send.timeout(timeout));
+        }
         acknowledged.add(entry);
         delivered++;
         if (batchMarked == null && index + 1 < pending.length) {
@@ -3697,11 +3700,11 @@ class ReviewOutboxDrain {
           continue;
         }
         timedOut = error is TimeoutException;
-        if (timedOut && send != null) lease.waitForTransport(send);
         if (sending) sendFailure = error;
         break;
       }
     }
+    if (lease.isAndroid && !await lease.renew()) return null;
     // Delivered reviews changed the server's log and due dates.
     if (acknowledged.isNotEmpty) reviewsChanged?.call();
     // Persist accepted identities before removing their only durable local

@@ -15,11 +15,14 @@ Future<T> withAndroidOutboxLock<T>(Future<T> Function() action) async {
   }
 }
 
-Future<bool> acquireAndroidDrain() async =>
-    await _channel.invokeMethod<bool>('acquireDrain') == true;
+Future<int?> acquireAndroidDrain() =>
+    _channel.invokeMethod<int>('acquireDrain');
 
-Future<void> releaseAndroidDrain() =>
-    _channel.invokeMethod<void>('releaseDrain');
+Future<bool> renewAndroidDrain(int token) async =>
+    await _channel.invokeMethod<bool>('renewDrain', token) == true;
+
+Future<void> releaseAndroidDrain(int token) =>
+    _channel.invokeMethod<void>('releaseDrain', token);
 
 Future<T> withAndroidReviewProducer<T>(Future<T> Function() action) async {
   if (!usesAndroidReviewLocks) return action();

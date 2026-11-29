@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -11,10 +12,12 @@ import 'package:health_anki_flutter/features/auth/data/secure_session_storage.da
 import 'package:health_anki_flutter/features/review/application/fsrs_engine.dart';
 import 'package:health_anki_flutter/features/review/application/review_controller.dart';
 import 'package:health_anki_flutter/features/review/data/local_review_store.dart';
+import 'package:health_anki_flutter/features/review/data/recall_api.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:supabase_flutter/supabase_flutter.dart' show User;
+import 'package:supabase_flutter/supabase_flutter.dart'
+    show AuthState, SupabaseClient, User;
 
 import 'support/recall_test_harness.dart';
 
@@ -100,6 +103,18 @@ class _Rpc {
     );
   }
 }
+
+class _ForegroundApi extends RecallApi {
+  const _ForegroundApi(super.client);
+
+  @override
+  User get currentUser => _owner;
+
+  @override
+  Stream<AuthState> get onAuthStateChange => const Stream.empty();
+}
+
+class _LocalHttpOverrides extends HttpOverrides {}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -259,6 +274,102 @@ void main() {
   );
 
   test(
+    'deadline aborts a silent socket and the next drain replays its ID',
+    () async {
+      await queue(1);
+      const channel = MethodChannel('com.german.ankiReview/reviewLocks');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      final closeSeen = Completer<void>();
+      int? holder;
+      var nextToken = 0;
+      var releases = 0;
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        switch (call.method) {
+          case 'acquireDrain':
+            if (holder != null) return null;
+            return holder = ++nextToken;
+          case 'renewDrain':
+            return holder == call.arguments;
+          case 'releaseDrain':
+            expect(call.arguments, holder);
+            holder = null;
+            releases++;
+          case 'acquireOutbox':
+          case 'releaseOutbox':
+            break;
+          default:
+            fail('Unexpected lock message: ${call.method}');
+        }
+        return null;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() => server.close(force: true));
+      Socket? stalledSocket;
+      addTearDown(() => stalledSocket?.destroy());
+      final attempts = <String>[];
+      final accepted = <String, int>{};
+      server.listen((request) async {
+        expect(request.uri.path, '/rest/v1/rpc/apply_review');
+        final params =
+            jsonDecode(await utf8.decoder.bind(request).join()) as Map;
+        final eventId = params['p_client_event_id'] as String;
+        attempts.add(eventId);
+        final logId = accepted.putIfAbsent(
+          eventId,
+          () => accepted.length + 101,
+        );
+        if (attempts.length == 1) {
+          // Model a server that commits and never returns response headers.
+          stalledSocket = await request.response.detachSocket(
+            writeHeaders: false,
+          );
+          stalledSocket!.listen((_) {}, onDone: closeSeen.complete);
+          return;
+        }
+        request.response.headers.contentType = ContentType.json;
+        request.response.write(logId);
+        await request.response.close();
+      });
+
+      final transport = HttpOverrides.runWithHttpOverrides(
+        http.Client.new,
+        _LocalHttpOverrides(),
+      );
+      addTearDown(transport.close);
+      final client = SupabaseClient(
+        'http://127.0.0.1:${server.port}',
+        'fixture',
+        httpClient: transport,
+        accessToken: () async => 'fixture-access-token',
+      );
+      addTearDown(client.dispose);
+      final nativeStore = LocalReviewStore(androidLocks: true);
+      await nativeStore.activateOwner(_owner.id);
+      final controller = ReviewController(
+        api: _ForegroundApi(client),
+        engine: FsrsEngine(),
+        store: nativeStore,
+        reviewSendTimeout: const Duration(seconds: 1),
+      );
+      addTearDown(controller.dispose);
+
+      await controller.syncPending().timeout(const Duration(seconds: 5));
+      await closeSeen.future.timeout(const Duration(seconds: 5));
+      expect(releases, 1);
+      expect(holder, isNull);
+      expect((await nativeStore.outbox()).single['client_id'], 'event-1');
+
+      await controller.syncPending().timeout(const Duration(seconds: 5));
+      expect(releases, 2);
+      expect(attempts, ['event-1', 'event-1']);
+      expect(accepted, {'event-1': 101});
+      expect(await nativeStore.outbox(), isEmpty);
+    },
+  );
+
+  test(
     'foreground and background contenders share one Android drain',
     () async {
       await queue(1);
@@ -286,7 +397,9 @@ void main() {
               await drainRelease!.future;
             }
             drainRelease = Completer<void>();
-            return true;
+            return 1;
+          case 'renewDrain':
+            return drainRelease != null;
           case 'releaseDrain':
             drainRelease!.complete();
             drainRelease = null;

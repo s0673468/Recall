@@ -34,21 +34,22 @@ Future<T?> withLocalReviewDrain<T>(
   Future<T?> Function(ReviewDrainLease) action, {
   required bool useAndroidLocks,
 }) async {
-  final lease = ReviewDrainLease._(useAndroidLocks);
-  if (!useAndroidLocks) return action(lease);
-  if (!await android.acquireAndroidDrain()) return null;
+  if (!useAndroidLocks) return action(ReviewDrainLease._(null));
+  final token = await android.acquireAndroidDrain();
+  if (token == null) return null;
+  final lease = ReviewDrainLease._(token);
   try {
     return await action(lease);
   } finally {
-    final transport = lease._transport;
-    if (transport == null) {
-      await android.releaseAndroidDrain();
+    final settling = lease._abortSettled;
+    if (settling == null) {
+      await android.releaseAndroidDrain(token);
     } else {
-      // Return control to the UI on timeout, but no second Android drain
-      // starts until the underlying request settles or its engine dies.
+      // Keep exclusion while cancellation is unconfirmed. The native lease
+      // expires independently, and a late release cannot affect a new token.
       unawaited(
-        transport
-            .then((_) => android.releaseAndroidDrain())
+        settling
+            .then((_) => android.releaseAndroidDrain(token))
             .catchError((Object _) {}),
       );
     }
@@ -56,17 +57,19 @@ Future<T?> withLocalReviewDrain<T>(
 }
 
 class ReviewDrainLease {
-  ReviewDrainLease._(this._useAndroidLocks);
+  ReviewDrainLease._(this._token);
 
-  final bool _useAndroidLocks;
-  bool get isAndroid => _useAndroidLocks;
+  final int? _token;
+  bool get isAndroid => _token != null;
+  Future<void>? _abortSettled;
 
-  Future<void>? _transport;
+  void releaseAfterAbort(Future<void> settled) {
+    _abortSettled = settled;
+  }
 
-  void waitForTransport(Future<int?> send) {
-    if (_useAndroidLocks) {
-      _transport = send.then<void>((_) {}, onError: (Object _) {});
-    }
+  Future<bool> renew() async {
+    final token = _token;
+    return token == null || await android.renewAndroidDrain(token);
   }
 }
 
