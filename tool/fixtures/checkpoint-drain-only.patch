@@ -20,11 +20,12 @@
      final uniqueIds = LocalReviewStore.uniqueDeliveryIds(
        pending,
        legacyReviews: true,
-@@ -3701,9 +3705,32 @@
+@@ -3703,10 +3707,34 @@
          if (sending) sendFailure = error;
          break;
        }
 +      if (acknowledged.length >= _reviewFlushCheckpointSize) {
++        if (lease.isAndroid && !await lease.renew()) return null;
 +        if (!cacheInvalidated) {
 +          reviewsChanged?.call();
 +          cacheInvalidated = true;
@@ -48,6 +49,7 @@
 +        acknowledged.clear();
 +      }
      }
+     if (lease.isAndroid && !await lease.renew()) return null;
      // Delivered reviews changed the server's log and due dates.
 -    if (acknowledged.isNotEmpty) reviewsChanged?.call();
 +    if (acknowledged.isNotEmpty && !cacheInvalidated) reviewsChanged?.call();
