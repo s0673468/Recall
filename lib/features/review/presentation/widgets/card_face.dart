@@ -773,7 +773,9 @@ class _SvgFace extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tint = style.color ?? HsColors.textPrimary;
-    final readableHeight = math.max(36.0, (style.fontSize ?? 18) * 2);
+    final fallbackSize = HsType.section.fontSize!;
+    final readableHeight =
+        2.0 * math.max(fallbackSize, style.fontSize ?? fallbackSize);
     return LayoutBuilder(
       builder: (context, constraints) {
         final maxWidth = constraints.hasBoundedWidth

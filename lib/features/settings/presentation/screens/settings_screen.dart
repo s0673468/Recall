@@ -177,13 +177,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ),
               ),
               const SizedBox(width: (3 * HsSpace.grid)),
-              Text(
-                '${(retention * 100).round()}%',
-                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                  color: HsColors.textPrimary,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
+              Text('${(retention * 100).round()}%', style: HsType.numeral),
             ],
           ),
           Slider(

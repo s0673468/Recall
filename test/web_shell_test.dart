@@ -129,6 +129,23 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  void expectCompanion(
+    WidgetTester tester, {
+    required bool visible,
+    required double minimumReadingWidth,
+  }) {
+    final reading = find.byKey(const Key('recall_reading_column'));
+    final width = reading.evaluate().isEmpty
+        ? 0
+        : tester.getSize(reading).width;
+    expect(
+      width,
+      visible ? greaterThanOrEqualTo(minimumReadingWidth) : 0,
+      reason: 'Reading width at ${tester.view.physicalSize}',
+    );
+    expect(tester.takeException(), isNull);
+  }
+
   testWidgets(
     'reading search survives narrowing the browser and changing tabs',
     (tester) async {
@@ -211,6 +228,20 @@ void main() {
       find.text('The current study session and library state.'),
       findsOneWidget,
     );
+
+    // Main split at 1000 dp inside its 64 dp rail, divider and 24 dp margins.
+    for (final width in [
+      for (var width = 800.0; width <= 1440; width += 40) width,
+      1088.0,
+      1089.0,
+    ]) {
+      tester.view.physicalSize = Size(width, 900);
+      await tester.pumpAndSettle();
+      expectCompanion(tester, visible: width >= 1089, minimumReadingWidth: 466);
+      expect(tester.element(find.byType(StudyScreen)), same(studyElement));
+      expect(controller.state.current, same(current));
+      expect(controller.state.showBack, isTrue);
+    }
   });
 
   testWidgets('rail name fits at 2x without widening the destination rail', (
@@ -270,11 +301,23 @@ void main() {
   ) async {
     final controller = await pumpShell(
       tester,
-      size: const Size(933, 704),
+      size: const Size(800, 690),
       isWeb: false,
       nativeAndroid: true,
       relatedReading: true,
     );
+    // Main split at 680 dp of pane space plus its gutter and outer chrome.
+    for (final width in [
+      786.0,
+      787.0,
+      for (var width = 800.0; width <= 1440; width += 40) width,
+    ]) {
+      tester.view.physicalSize = Size(width, 690);
+      await tester.pumpAndSettle();
+      expectCompanion(tester, visible: width >= 787, minimumReadingWidth: 340);
+    }
+    tester.view.physicalSize = const Size(933, 704);
+    await tester.pumpAndSettle();
     final search = find.descendant(
       of: find.byKey(const Key('recall_reading_column')),
       matching: find.byKey(const Key('recall_primer_search')),
