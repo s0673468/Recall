@@ -2,6 +2,7 @@ package com.german.health_anki_flutter
 
 import android.Manifest
 import android.content.Context
+import android.content.res.Configuration
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
@@ -13,6 +14,7 @@ import io.flutter.plugin.common.MethodChannel
 class MainActivity : FlutterActivity() {
     private var notificationPermissionResult: MethodChannel.Result? = null
     private var reminderChannel: MethodChannel? = null
+    private var fixtureConfiguration: Configuration? = null
     private var backgroundSyncChannel: MethodChannel? = null
     private var connectivityManager: ConnectivityManager? = null
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
@@ -25,6 +27,7 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         if (packageName == "com.german.recall.syntheticbenchmark") {
+            fixtureConfiguration = Configuration(resources.configuration)
             Log.i("RecallFixtureLifecycle", "engine_configured")
         }
         registerMaintainedPlugins(flutterEngine)
@@ -274,6 +277,14 @@ class MainActivity : FlutterActivity() {
 
     // The outbox lease must outlive any queued native write during teardown.
     override fun shouldDestroyEngineWithHost() = false
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        val previous = fixtureConfiguration
+        if (previous != null && previous.updateFrom(newConfig) and Int.MIN_VALUE != 0) {
+            Log.i("RecallFixtureLifecycle", "handled_assets_paths")
+        }
+        super.onConfigurationChanged(newConfig)
+    }
 
     override fun onDestroy() {
         if (packageName == "com.german.recall.syntheticbenchmark") {

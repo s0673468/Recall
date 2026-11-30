@@ -165,13 +165,20 @@ def stop(serial):
     raise contract.Refused('previous_process_not_gone')
 
 
-def phase(serial, activity, name, commit, timeout):
+def phase(serial, activity, name, commit, timeout, *, probe_assets=False):
     launch = cold.adb(serial,'shell','am','start','-W','-n',PACKAGE+'/'+activity,timeout=35)
     cold.launch_metrics(launch)
     text = cold.adb(serial,'shell','pidof',PACKAGE).strip()
     require(re.fullmatch(r'[1-9][0-9]*',text) is not None, 'fresh_pid_missing')
     pid = int(text); deadline = time.monotonic() + timeout
     launch_number = 1 if name == 'offline_recorded' else 2
+    if probe_assets:
+        # Force one Android asset update on the guarded, disposable AVD while the
+        # first process is active. No retries or delays. The AVD owns cleanup.
+        overlay = 'com.android.internal.display.cutout.emulation.corner'
+        overlays = cold.adb(serial, 'shell', 'cmd', 'overlay', 'list', '--user', '0', 'android')
+        require(f'[ ] {overlay}' in overlays.splitlines(), 'expected_disabled_fixture_overlay')
+        cold.adb(serial, 'shell', 'cmd', 'overlay', 'enable', '--user', '0', overlay)
     incomplete_frame = False
     while time.monotonic() < deadline:
         raw = cold.adb(serial,'logcat','-d','-v','epoch','--pid='+str(pid),'-s','flutter:I','RecallFixtureLifecycle:I','*:S',
@@ -188,8 +195,11 @@ def phase(serial, activity, name, commit, timeout):
             raise
         incomplete_frame = incomplete_frame or (CHUNK_SENTINEL in raw and value is None)
         if value is not None:
-            print(f'Native offline activity: launch={launch_number} '
-                  f'lifecycle={describe_fixture_lifecycle(raw)}')
+            lifecycle = describe_fixture_lifecycle(raw)
+            print(f'Native offline activity: launch={launch_number} lifecycle={lifecycle}')
+            if probe_assets:
+                require(lifecycle['handled_assets_paths'] > 0 and lifecycle['configured'] == 1
+                        and lifecycle['destroyed'] == 0, 'asset_change_not_handled_by_original_engine')
             return value
         time.sleep(min(.25,max(0,deadline-time.monotonic())))
     raise contract.Refused('fixture_frame_incomplete' if incomplete_frame else 'fixture_phase_timeout')
@@ -223,7 +233,8 @@ def run_owned(args, serial, activity):
         require(cold.adb(serial,'shell','pm','clear',PACKAGE).strip() == 'Success',
                 'initial_fixture_reset_failed'); resets += 1
         before_one = set_airplane(serial,1)
-        one = phase(serial,activity,'offline_recorded',args.source_commit,args.phase_timeout)
+        one = phase(serial,activity,'offline_recorded',args.source_commit,args.phase_timeout,
+                    probe_assets=getattr(args, 'diagnostic_asset_change', False))
         after_one = airplane_state(serial)
         require(after_one == 1, 'airplane_phase_one_state_changed')
         stop(serial)
@@ -329,6 +340,7 @@ def run(args):
     require(package == PACKAGE, 'isolated_apk_identity_required')
     args.apk = apk
     qualify_failure_output(args)
+    args.diagnostic_asset_change = True
     return run_owned(args,serial,activity)
 
 

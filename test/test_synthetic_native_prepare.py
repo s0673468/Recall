@@ -10,6 +10,15 @@ from unittest.mock import patch
 from tool import measure_android_cold_start as preparer
 
 
+MANIFEST = b'''<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <activity android:name=".MainActivity" android:configChanges="locale|uiMode" />
+        <activity android:name=".OtherActivity" android:configChanges="locale|uiMode" />
+    </application>
+</manifest>
+'''
+
+
 class NativePrepareTest(unittest.TestCase):
     def test_native_entry_is_copied_while_private_and_unapproved_files_are_excluded(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -26,6 +35,7 @@ class NativePrepareTest(unittest.TestCase):
 
             write('android/app/build.gradle.kts',
                   b'applicationId = "com.german.health_anki_flutter"\n')
+            write(preparer.MANIFEST, MANIFEST)
             write('pubspec.yaml', b'flutter:\n  assets:\n    - assets/private/\n')
             write('tool/fixtures/synthetic_android_main.dart', b'void main() {}\n')
             write('tool/fixtures/synthetic_recall_flow.dart', b'// invented flow\n')
@@ -62,12 +72,32 @@ class NativePrepareTest(unittest.TestCase):
                              (destination / 'android/app/build.gradle.kts').read_bytes())
             self.assertIn(b'com.german.recall.syntheticbenchmark',
                           (destination / 'android/app/build.gradle.kts').read_bytes())
+            fixture_manifest = MANIFEST.replace(
+                b'"locale|uiMode"', b'"locale|uiMode|assetsPaths"', 1)
+            self.assertEqual((destination / preparer.MANIFEST).read_bytes(),
+                             fixture_manifest)
+            self.assertEqual((source / preparer.MANIFEST).read_bytes(), MANIFEST)
+            self.assertEqual(receipt['manifest_original_sha256'], preparer.sha(MANIFEST))
+            self.assertEqual(receipt['manifest_fixture_sha256'], preparer.sha(fixture_manifest))
             self.assertFalse((destination / 'assets/cards').exists())
             self.assertFalse((destination / 'tool/fixtures/.env').exists())
             self.assertFalse((destination / 'tool/run_synthetic_native_offline_restart.py').exists())
             self.assertFalse((destination / 'tool/native_offline_receipt_contract.py').exists())
             self.assertFalse((destination / 'android/key.properties').exists())
             self.assertTrue((destination / 'assets/fonts/Invented-Regular.ttf').is_file())
+
+    def test_manifest_change_is_idempotent_and_requires_one_launcher_config(self):
+        patched = preparer.isolated_manifest(MANIFEST)
+        self.assertEqual(preparer.isolated_manifest(patched), patched)
+        for invalid in (
+            MANIFEST.replace(b'.MainActivity', b'.MissingActivity'),
+            MANIFEST.replace(b'.OtherActivity', b'.MainActivity'),
+            MANIFEST.replace(b'android:configChanges="locale|uiMode"', b'', 1),
+        ):
+            with self.subTest(invalid=invalid):
+                with self.assertRaises(preparer.Refused) as caught:
+                    preparer.isolated_manifest(invalid)
+                self.assertEqual(caught.exception.code, 'fixture_launcher_manifest_invalid')
 
     def test_allowed_extension_does_not_make_symlink_safe(self):
         with tempfile.TemporaryDirectory() as temporary:
