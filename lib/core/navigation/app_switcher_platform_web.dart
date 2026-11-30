@@ -9,6 +9,12 @@ String? documentBaseUri() => web.document.baseURI;
 /// Same-tab navigation. `location.assign` keeps a standalone (installed) PWA
 /// in place; `window.open`/target=_blank would bounce the user out to a
 /// separate browser tab.
-Future<void> assignLocation(String? url, {String? preferredNativeUrl}) async {
-  if (url != null) web.window.location.assign(url);
+Future<bool> assignLocation(String? url, {String? preferredNativeUrl}) async {
+  if (url == null) return false;
+  try {
+    web.window.location.assign(url);
+    return true;
+  } catch (_) {
+    return false;
+  }
 }
