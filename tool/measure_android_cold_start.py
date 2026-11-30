@@ -22,9 +22,9 @@ import time
 PACKAGE = 'com.german.recall.syntheticbenchmark'
 ORIGINAL_PACKAGE = 'com.german.health_anki_flutter'
 BASE_GRADLE_SHA = 'af73b717602c1baa9a2655293dcd00a0ed0e0fb670cb3dd4e18ea80dbe3ebff4'
-# The approved manifest includes runtime http and the pinned house_style Git dependency.
+# The manifest pins house_style, path_provider and Unicode normalization.
 # Continue pinning every non-version byte, including dependencies and assets.
-BASE_PUBSPEC_SHA = '69a6e06cc5a27c06c4132de6de054f6be6ef3bc5291a3667a0c412c8b449c255'
+BASE_PUBSPEC_SHA = 'd769e30d8322d76ca760258126f93c5c187658397b57699623b15edc8b5972f1'
 SENTINEL = 'RECALL_ANDROID_BENCH_JSON '
 SCHEMA = 'recall-synthetic-android/v1'
 FIXTURE_FAILURE_CODES = {'fixture_build_required', 'synthetic_phase_failed'}

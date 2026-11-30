@@ -6,12 +6,12 @@ from pathlib import PurePosixPath
 
 SCHEMA='recall-native-outbox-cost/v1'
 PACKAGE='com.german.recall.syntheticbenchmark'
-FIXTURE_SHA='459ea0bc4b6701f1c1c7b39cf5020e6df97fc7491b1952ad465ae371decc7db7'
-SOURCE='b124cdce1c5d4e62e61ea12c10e8dbca9f96a644'
+FIXTURE_SHA='5147ae54c8129a7cc2d8929fdf6381e8d0bee9a2e7ab70b48231a883fda82310'
+SOURCE='b37ceb4294b08a2d76d71091adeef6d72cae716d'
 BASE_CONTROLLER='6103dc14520e25d78db349fa6ed19d74fe9e481f5e1cd6da3d3177a2eb483f07'
 CHECKPOINT_CONTROLLER='8d5f27704b2adb0a28e5bb91d4d39f2516c1d78b5703521c239ae6321fc0f5d2'
-STORE_SHA='178a455f14ea2166885a63d5d346a6f421bb815e49a650fe29e202158fcf379b'
-STORE_BLOB='c80f99d8e4d8076c6149251e88ba87737e40f75e'
+STORE_SHA='59ec9bd265eae9816278c23673a27598594d93e083c0f21666025a35c98edc12'
+STORE_BLOB='afed19667175511fe97b5860b7aff2308b0487d5'
 PATCH_SHA='c930d2ba8651460aa5ec0e12889b697b6be537d9a85f266418dcb248d112c05c'
 TIMINGS={'sync_pending','mark_total','remove_total','native_ack_total','native_ack_max','api_apply_total'}
 COUNTS={'mark_calls','remove_calls','native_ack_writes','native_ack_chars','native_ack_utf8_bytes','apply_review_requests','accepted_unique','pending_after'}

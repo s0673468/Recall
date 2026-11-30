@@ -52,7 +52,11 @@ class TechnicalAssetManifestTests(unittest.TestCase):
         manifest = (SCRIPT.parent.parent / 'pubspec.yaml').read_bytes()
         sdk_test = b'  integration_test:\n    sdk: flutter\n'
         self.assertIn(sdk_test, manifest.split(b'dev_dependencies:', 1)[1])
-        runtime, dev = manifest.split(b'dev_dependencies:', 1)
+        before_media_search = manifest.replace(
+            b'  path_provider: 2.1.6\n  unorm_dart: 0.3.2\n', b'', 1)
+        self.assertEqual(consumer.pubspec_pin_sha(before_media_search),
+                         '69a6e06cc5a27c06c4132de6de054f6be6ef3bc5291a3667a0c412c8b449c255')
+        runtime, dev = before_media_search.split(b'dev_dependencies:', 1)
         http_dependency = b'  http: ^1.4.0\n'
         old_http = (
             b'  # Test-only: MockClient (package:http/testing.dart) drives RecallApi against\n'
@@ -77,7 +81,8 @@ class TechnicalAssetManifestTests(unittest.TestCase):
             b'      ref: 08aa9eaa89a09012cb9ea1f12c31b99c3f73caf1\n',
             b'      ref: main\n', 1)
         self.assertNotEqual(changed_kit_ref, manifest)
-        for unapproved in (previous, superseded, changed_dev, changed_runtime, changed_kit_ref):
+        for unapproved in (before_media_search, previous, superseded, changed_dev,
+                           changed_runtime, changed_kit_ref):
             with self.subTest(pin=consumer.pubspec_pin_sha(unapproved)):
                 with self.assertRaises(consumer.Refused) as caught:
                     consumer.technical_assets_only(unapproved)

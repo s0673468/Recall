@@ -28,7 +28,7 @@ const _patchSha = String.fromEnvironment('RECALL_PATCH_SHA256');
 const _fixtureSha = String.fromEnvironment('RECALL_FIXTURE_SHA256');
 const _enabled = bool.fromEnvironment('RECALL_SYNTHETIC_NATIVE_OUTBOX_COST');
 const _package = 'com.german.recall.syntheticbenchmark';
-const _storeBlob = 'c80f99d8e4d8076c6149251e88ba87737e40f75e';
+const _storeBlob = 'afed19667175511fe97b5860b7aff2308b0487d5';
 const _baselineControllerSha =
     '6103dc14520e25d78db349fa6ed19d74fe9e481f5e1cd6da3d3177a2eb483f07';
 const _checkpointControllerSha =
@@ -355,7 +355,7 @@ Future<void> main() async {
   try {
     _require(_enabled && kDebugMode && Platform.isAndroid);
     _require(RegExp(r'^[0-9a-f]{40}$').hasMatch(_sourceCommit));
-    _require(_baseCommit == 'b124cdce1c5d4e62e61ea12c10e8dbca9f96a644');
+    _require(_baseCommit == 'b37ceb4294b08a2d76d71091adeef6d72cae716d');
     _require(RegExp(r'^[0-9a-f]{64}$').hasMatch(_fixtureSha));
     _require(
       (_variant == 'baseline' &&
