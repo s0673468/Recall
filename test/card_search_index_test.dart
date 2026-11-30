@@ -7,13 +7,14 @@ import 'package:health_anki_flutter/features/review/data/local_review_store.dart
 import 'package:health_anki_flutter/features/review/data/models.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-ReviewCard _card(int id, String front, String back) => ReviewCard.fromJson({
-  'id': id,
-  'guid': 'sample-$id',
-  'deck_id': 5,
-  'front': front,
-  'back': back,
-});
+ReviewCard _card(int id, String front, String back, {int deckId = 5}) =>
+    ReviewCard.fromJson({
+      'id': id,
+      'guid': 'sample-$id',
+      'deck_id': deckId,
+      'front': front,
+      'back': back,
+    });
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -80,6 +81,53 @@ void main() {
           }
         }
       }
+    },
+  );
+
+  test(
+    'a sync removing a deck hides cards from older per-deck snapshots',
+    () async {
+      const owner = 'sample-owner';
+      const retained = DeckRow(deckId: 5, name: 'Sample::Renamed');
+      const removed = DeckRow(deckId: 9, name: 'Sample::Removed');
+      final old = jsonEncode({
+        'savedAt': '2026-11-29T09:00:00Z',
+        'decks': [
+          const DeckRow(deckId: 5, name: 'Old name').toJson(),
+          removed.toJson(),
+        ],
+        'queue': [
+          _card(1, 'Sample phrase', '').toJson(),
+          _card(2, 'Sample phrase', '', deckId: 9).toJson(),
+        ],
+      });
+      final initial = await CardSearchIndex.build(owner, [old]);
+      expect(initial.find(owner, 'sample phrase').map((hit) => hit.card.id), [
+        1,
+        2,
+      ]);
+
+      final afterSync = jsonEncode({
+        'savedAt': '2026-11-29T10:00:00Z',
+        'decks': [retained.toJson()],
+        'queue': [],
+      });
+      final synced = await CardSearchIndex.build(owner, [old, afterSync]);
+      final hit = synced.find(owner, 'sample phrase').single;
+      expect(hit.card.id, 1);
+      expect(hit.deck, 'Sample › Renamed');
+
+      final emptyCatalog = jsonEncode({
+        'savedAt': '2026-11-29T11:00:00Z',
+        'decks': [],
+        'queue': [],
+      });
+      final empty = await CardSearchIndex.build(owner, [
+        old,
+        afterSync,
+        emptyCatalog,
+      ]);
+      expect(empty.find(owner, 'sample phrase'), isEmpty);
     },
   );
 

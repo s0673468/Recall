@@ -61,10 +61,11 @@ jobs:
       - name: flutter analyze
         run: ./tool/flutterw analyze --no-pub
 
-      - name: Test browser quota classification
+      - name: Test browser quota and media isolation
         run: >-
           ./tool/flutterw test --no-pub --platform chrome --concurrency=1
           test/local_review_quota_classifier_web_test.dart
+          test/card_image_cache_web_test.dart
 
       - name: Test pinned Flutter tooling
         run: python3 -m unittest discover -s tool/tests -p 'test_*.py'

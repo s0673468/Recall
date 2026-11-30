@@ -171,7 +171,7 @@ void main() {
         clock: () => now,
       );
       addTearDown(controller.dispose);
-      var failApply = true;
+      var failApply = false;
       messenger.setMockMethodCallHandler(channel, (call) async {
         calls.add(call);
         if (call.method == 'apply' && failApply) {
@@ -180,8 +180,11 @@ void main() {
         return null;
       });
       await controller.initialize(ownerId: 'synthetic-owner');
+      calls.clear();
+      failApply = true;
       Future<void> reconcile() => controller.reconcile(
         dueCount: 7,
+        dueCountUpdatedAt: now,
         lastReviewedAt: null,
         reviewActivityKnown: true,
       );
@@ -190,8 +193,8 @@ void main() {
       failApply = false;
       await reconcile();
 
-      expect(calls.map((call) => call.method), ['cancel', 'apply', 'apply']);
-      expect(calls[1].arguments, calls[2].arguments);
+      expect(calls.map((call) => call.method), ['apply', 'apply']);
+      expect(calls[0].arguments, calls[1].arguments);
       expect(controller.value.enabled, isTrue);
     },
   );
@@ -208,6 +211,7 @@ void main() {
         await controller.initialize(ownerId: 'synthetic-owner');
         await controller.reconcile(
           dueCount: 7,
+          dueCountUpdatedAt: now,
           lastReviewedAt: now,
           reviewActivityKnown: true,
         );
@@ -224,7 +228,7 @@ void main() {
           'enabled': true,
           'hour': 19,
           'minute': 0,
-          'dueCount': 7,
+          'dueCount': null,
           'studiedToday': false,
         });
         // Signing out must cancel the timer rearmed for the following midnight.

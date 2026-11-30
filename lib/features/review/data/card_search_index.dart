@@ -46,21 +46,30 @@ class CardSearchIndex {
     }
     final epoch = DateTime.fromMillisecondsSinceEpoch(0, isUtc: true);
     snapshots.sort((a, b) => (b.saved ?? epoch).compareTo(a.saved ?? epoch));
+    // A complete empty catalog is authoritative too. Older per-deck
+    // snapshots still contribute cards, but can never reintroduce a deck.
+    Map<int, String>? catalog;
+    for (final snapshot in snapshots) {
+      final rows = snapshot.data['decks'];
+      if (rows is! List) continue;
+      final candidate = <int, String>{};
+      for (final row in rows.whereType<Map<String, dynamic>>()) {
+        final id = row['deck_id'];
+        final name = row['name'];
+        if (id is num && name is String) {
+          candidate[id.toInt()] = name.replaceAll('::', ' › ');
+        }
+      }
+      if (candidate.length == rows.length) {
+        catalog = candidate;
+        break;
+      }
+    }
+
     final seen = <int>{};
-    final decks = <int, String>{};
     final cards = <_SearchableCard>[];
     var records = 0;
     for (final snapshot in snapshots) {
-      final deckRows = snapshot.data['decks'];
-      if (deckRows is List) {
-        for (final row in deckRows.whereType<Map<String, dynamic>>()) {
-          final id = row['deck_id'];
-          final name = row['name'];
-          if (id is num && name is String) {
-            decks.putIfAbsent(id.toInt(), () => name.replaceAll('::', ' › '));
-          }
-        }
-      }
       final queue = snapshot.data['queue'];
       if (queue is! List) continue;
       for (final row in queue.whereType<Map<String, dynamic>>()) {
@@ -72,7 +81,9 @@ class CardSearchIndex {
         try {
           final card = ReviewCard.fromJson(row);
           seen.add(card.id);
-          cards.add(_SearchableCard(card, decks[card.deckId] ?? ''));
+          final deck = catalog?[card.deckId];
+          if (catalog != null && deck == null) continue;
+          cards.add(_SearchableCard(card, deck ?? ''));
         } on TypeError {
           // A corrupt cache row does not hide the rest of the local library.
           continue;

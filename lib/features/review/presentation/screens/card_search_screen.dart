@@ -23,6 +23,7 @@ class CardSearchScreen extends StatefulWidget {
 
 class _CardSearchScreenState extends State<CardSearchScreen> {
   final _input = TextEditingController();
+  final _inputFocus = FocusNode();
   late Future<CardSearchIndex> _index = _load();
 
   ReviewController get _controller => widget.controller;
@@ -48,6 +49,7 @@ class _CardSearchScreenState extends State<CardSearchScreen> {
   void dispose() {
     _controller.store.snapshotRevision.removeListener(_reload);
     _input.dispose();
+    _inputFocus.dispose();
     super.dispose();
   }
 
@@ -63,7 +65,27 @@ class _CardSearchScreenState extends State<CardSearchScreen> {
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return ListenableBuilder(
+      listenable: _inputFocus,
+      // The field has a themed focus border. Keep the house ring for the
+      // other controls and leave the inner widget theme intact.
+      builder: (context, child) => Theme(
+        data: _inputFocus.hasFocus
+            ? theme.copyWith(
+                colorScheme: theme.colorScheme.copyWith(
+                  primary: Colors.transparent,
+                ),
+              )
+            : theme,
+        child: KeyboardFocusOutline(child: child!),
+      ),
+      child: Theme(data: theme, child: _scaffold(context)),
+    );
+  }
+
+  Widget _scaffold(BuildContext context) => Scaffold(
     appBar: AppBar(title: const Text('Search cards')),
     body: SafeArea(
       child: Align(
@@ -80,6 +102,7 @@ class _CardSearchScreenState extends State<CardSearchScreen> {
                 TextField(
                   key: const Key('recall_card_search'),
                   controller: _input,
+                  focusNode: _inputFocus,
                   autocorrect: false,
                   textInputAction: TextInputAction.search,
                   decoration: InputDecoration(

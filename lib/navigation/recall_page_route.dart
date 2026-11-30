@@ -6,8 +6,11 @@ import 'package:house_style/house_style.dart';
 Route<T> buildRecallPageRoute<T>({
   required bool nativeIos,
   required WidgetBuilder builder,
+  bool keyboardOutline = true,
 }) => nativeIos
     ? CupertinoPageRoute<T>(builder: builder)
     : MaterialPageRoute<T>(
-        builder: (context) => KeyboardFocusOutline(child: builder(context)),
+        builder: keyboardOutline
+            ? (context) => KeyboardFocusOutline(child: builder(context))
+            : builder,
       );

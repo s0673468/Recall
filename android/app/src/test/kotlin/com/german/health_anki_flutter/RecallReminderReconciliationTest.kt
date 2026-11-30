@@ -121,18 +121,6 @@ class RecallReminderReconciliationTest {
     }
 
     @Test
-    fun disablingOrLosingDueWorkPreventsRestore() {
-        for (ineligible in listOf(settings.copy(enabled = false), settings.copy(dueCount = 0))) {
-            apply(settings)
-            apply(ineligible)
-            RecallReminderScheduler.restore(context, nowMillis)
-
-            assertEquals(0, shadowOf(manager).scheduledAlarms.size)
-            assertFalse(RecallReminderScheduler.consume(context, at(19, 0)))
-        }
-    }
-
-    @Test
     fun notificationReadsTheLatestCountAndNeverPrintsAnUnknownOrStaleCount() {
         val random = Random(53)
         val generic = "A short review now keeps tomorrow’s queue lighter."

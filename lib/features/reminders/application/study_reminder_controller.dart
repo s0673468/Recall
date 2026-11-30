@@ -152,11 +152,13 @@ class StudyReminderController extends ChangeNotifier {
       hour: (hour is int ? hour : defaultHour).clamp(0, 23),
       minute: (minute is int ? minute : defaultMinute).clamp(0, 59),
     );
+    if (apply && _value.enabled) await _applyEligibility(force: true);
     _initialized = true;
     notifyListeners();
   }
 
   void _resetOwnerState() {
+    _initialized = false;
     _dayBoundaryTimer?.cancel();
     _dayBoundaryTimer = null;
     _ownerId = null;
@@ -225,9 +227,9 @@ class StudyReminderController extends ChangeNotifier {
   });
 
   /// Reconciles the account's preference with the privacy-safe study signals.
-  /// A known empty workload cancels delivery. Unknown due work can only
-  /// produce a generic nudge. Unknown review activity remains ineligible.
-  /// Studying suppresses today without removing tomorrow.
+  /// Android keeps the alarm armed and checks count freshness at delivery.
+  /// Missing or stale data permits a generic nudge. Known study activity
+  /// suppresses today without removing tomorrow.
   Future<void> reconcile({
     required int? dueCount,
     required DateTime? lastReviewedAt,
@@ -310,12 +312,12 @@ class StudyReminderController extends ChangeNotifier {
         _lastReviewedAt != null &&
         StudyDay.contains(_lastReviewedAt!, now);
     final updatedAt = _dueCountUpdatedAt;
-    final stale =
+    final fresh =
         updatedAt != null &&
-        (updatedAt.isAfter(now) ||
-            now.difference(updatedAt) >= const Duration(hours: 12) ||
-            !StudyDay.contains(updatedAt, now));
-    final dueCount = stale ? null : _dueCount;
+        !updatedAt.isAfter(now) &&
+        now.difference(updatedAt) < const Duration(hours: 12) &&
+        StudyDay.contains(updatedAt, now);
+    final dueCount = fresh ? _dueCount : null;
     final signature = [
       next.enabled,
       next.hour,
@@ -338,8 +340,6 @@ class StudyReminderController extends ChangeNotifier {
         } else {
           await platform.cancel();
         }
-      } else if (dueCount == 0 || !_reviewActivityKnown) {
-        await platform.cancel();
       } else {
         await platform.apply(
           next,

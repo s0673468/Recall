@@ -29,7 +29,7 @@ object RecallReminderScheduler {
         settings: RecallReminderSettings,
         nowMillis: Long = System.currentTimeMillis(),
     ) {
-        if (!settings.enabled || settings.dueCount == 0) {
+        if (!settings.enabled) {
             cancel(context)
             return
         }
@@ -50,7 +50,7 @@ object RecallReminderScheduler {
         // review snapshot. Owner release cancels and removes this record.
         val dueCount = settings.dueCount
         val updatedAt = settings.dueCountUpdatedAt
-        if (dueCount != null && dueCount > 0 && updatedAt != null) {
+        if (dueCount != null && updatedAt != null) {
             edit.putInt(dueCountKey, dueCount).putLong(dueCountUpdatedAtKey, updatedAt)
         }
         if (settings.studiedToday) {
@@ -61,14 +61,17 @@ object RecallReminderScheduler {
             )
         }
         check(edit.commit()) { "Reminder eligibility was not saved" }
+        if (!settings.studiedToday && currentDueCount(context, nowMillis) == 0) {
+            RecallReminderNotifications.dismiss(context)
+        }
         schedule(context, settings.hour, settings.minute, nowMillis, pendingTriggerAt)
     }
 
     fun cancel(context: Context) {
         RecallReminderNotifications.dismiss(context)
         cancelAlarm(context)
-        // Keep only the daily suppression marker: toggling off/on, signing out
-        // or a zero-work refresh must not permit a second nudge on the same day.
+        // Keep only the anonymous daily suppression marker. Toggling off/on
+        // or signing out cannot permit a second nudge on the same day.
         val day = suppressedDay(context)
         check(preferences(context).edit().clear().putLong(suppressedDayKey, day).commit()) {
             "Reminder cancellation was not saved"
@@ -94,6 +97,9 @@ object RecallReminderScheduler {
         if (!wasActive || triggerAt <= 0L || triggerAt > nowMillis ||
             RecallReminderTime.studyDay(triggerAt) != day || suppressedDay(context) >= day
         ) return false
+        // A fresh zero skips this slot without suppressing another owner's
+        // activity. The receiver still restores the next daily alarm.
+        if (currentDueCount(context, nowMillis) == 0) return false
         // Record the day BEFORE posting. If persistence fails, fail closed.
         // Keep the recurrence and time so native delivery can rearm without Dart.
         val recordCommitted = prefs.edit().putLong(suppressedDayKey, day).commit()
@@ -103,10 +109,10 @@ object RecallReminderScheduler {
     internal fun currentDueCount(context: Context, nowMillis: Long): Int? {
         val prefs = preferences(context)
         if (!prefs.getBoolean(activeKey, false)) return null
-        val dueCount = prefs.getInt(dueCountKey, 0)
+        val dueCount = prefs.getInt(dueCountKey, -1)
         val updatedAt = prefs.getLong(dueCountUpdatedAtKey, 0L)
         return dueCount.takeIf {
-            it > 0 && updatedAt in 1..nowMillis &&
+            it >= 0 && updatedAt in 1..nowMillis &&
                 !RecallWidgetFreshness.isStale(true, updatedAt, nowMillis) &&
                 RecallReminderTime.studyDay(updatedAt) == RecallReminderTime.studyDay(nowMillis)
         }

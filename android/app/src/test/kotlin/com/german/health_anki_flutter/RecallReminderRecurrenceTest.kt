@@ -69,17 +69,55 @@ class RecallReminderRecurrenceTest {
     }
 
     @Test
-    fun zeroOrDisabledWorkCannotDeliverOrRestore() {
-        for (ineligible in listOf(
-            settings.copy(dueCount = 0), settings.copy(enabled = false),
-        )) {
-            RecallReminderScheduler.apply(context, settings, at(23, 10))
-            RecallReminderScheduler.apply(context, ineligible, at(23, 12))
-            fire(at(23, 19))
-            RecallReminderScheduler.restore(context, at(24, 10))
-            assertEquals(0, deliveries)
-            assertEquals(0, shadowOf(alarms).scheduledAlarms.size)
-        }
+    fun disabledReminderCannotDeliverOrRestore() {
+        RecallReminderScheduler.apply(context, settings, at(23, 10))
+        RecallReminderScheduler.apply(context, settings.copy(enabled = false), at(23, 12))
+        fire(at(23, 19))
+        RecallReminderScheduler.restore(context, at(24, 10))
+        assertEquals(0, deliveries)
+        assertEquals(0, shadowOf(alarms).scheduledAlarms.size)
+    }
+
+    @Test
+    fun freshZeroSkipsOnlyTheCurrentSlot() {
+        RecallReminderScheduler.apply(
+            context, settings.copy(dueCount = 0, dueCountUpdatedAt = at(23, 18)), at(23, 18),
+        )
+        assertEquals(at(23, 19), nextAlarm())
+        fire(at(23, 19))
+        assertEquals(0, deliveries)
+        assertEquals(at(24, 19), nextAlarm())
+        fire(at(24, 19))
+        assertEquals(1, deliveries)
+    }
+
+    @Test
+    fun undatedZeroAndStaleZeroDeliverGenericReminders() {
+        RecallReminderScheduler.apply(context, settings.copy(dueCount = 0), at(23, 18))
+        assertEquals(null, RecallReminderScheduler.currentDueCount(context, at(23, 19)))
+        fire(at(23, 19))
+        assertEquals(1, deliveries)
+
+        RecallReminderScheduler.apply(
+            context, settings.copy(dueCount = 0, dueCountUpdatedAt = at(24, 6)), at(24, 6),
+        )
+        assertEquals(null, RecallReminderScheduler.currentDueCount(context, at(24, 19)))
+        fire(at(24, 19))
+        assertEquals(2, deliveries)
+    }
+
+    @Test
+    fun replacingTheOwnerClearsThePreviousOwnersFreshZero() {
+        RecallReminderScheduler.apply(
+            context, settings.copy(dueCount = 0, dueCountUpdatedAt = at(23, 17)), at(23, 17),
+        )
+        assertEquals(0, RecallReminderScheduler.currentDueCount(context, at(23, 18)))
+        // Dart cancels at the owner boundary before arming the new preference.
+        RecallReminderScheduler.cancel(context)
+        RecallReminderScheduler.apply(context, settings.copy(dueCount = null), at(23, 18))
+        assertEquals(null, RecallReminderScheduler.currentDueCount(context, at(23, 19)))
+        fire(at(23, 19))
+        assertEquals(1, deliveries)
     }
 
     @Test

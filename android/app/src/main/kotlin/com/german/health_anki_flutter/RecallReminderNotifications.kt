@@ -54,7 +54,7 @@ internal object RecallReminderNotifications {
     )
 
     internal fun body(count: Int?, generic: () -> String, counted: (Int) -> String): String =
-        if (count == null) generic() else counted(count)
+        if (count == null || count <= 0) generic() else counted(count)
 
     fun dismiss(context: Context) {
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager

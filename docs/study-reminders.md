@@ -5,14 +5,14 @@ app, a network request, or another count refresh to schedule tomorrow.
 
 ## Eligibility and daily suppression
 
-- With reminders enabled and review activity known, Recall reconciles the active
-  account's local due count after loading or changing its review state. A fresh,
-  known zero cancels delivery. Unknown review activity, account release and
-  disabling reminders also cancel delivery.
+- Enabled reminders stay scheduled while the account is active. Recall
+  reconciles its local count after loading or changing review state. Account
+  release and disabling reminders cancel the alarm.
 - Android rereads the most recent local count and its source timestamp when the
   alarm fires. A positive count is shown only within 12 hours of the snapshot
   and on the same São Paulo study day. An eligible reminder with an unknown or
-  stale count uses the generic message. The alarm never reads card content or
+  stale count uses the generic message. A fresh zero skips that delivery and
+  keeps the next day scheduled. The alarm never reads card content or
   fetches server data. Releasing the account clears its count and pending alarm.
 - Studying with work remaining dismisses a posted reminder and suppresses the
   rest of that study day. The next eligible day's alarm stays scheduled.

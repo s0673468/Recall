@@ -3,16 +3,19 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
-import 'package:http/http.dart' as http;
 
 import 'card_image_disk.dart';
+import 'card_image_download_io.dart'
+    if (dart.library.js_interop) 'card_image_download_web.dart';
 import 'card_image_disk_stub.dart'
     if (dart.library.io) 'card_image_disk_io.dart';
 
 class CardImageCache {
   CardImageCache({CardImageDisk? disk, Future<Uint8List?> Function(Uri)? fetch})
     : _disk = disk ?? createCardImageDisk(),
-      _fetch = fetch ?? _download;
+      _fetch =
+          fetch ??
+          ((uri) => downloadCardImage(uri, _maxImageBytes, _downloadTimeout));
 
   static const _maxImageBytes = 12 * 1024 * 1024;
   static const _downloadTimeout = Duration(seconds: 15);
@@ -38,6 +41,9 @@ class CardImageCache {
     return _diskOperation<void>(() async => _disk?.clear(owner));
   }
 
+  static String imageKey(String owner, String url) =>
+      sha256.convert(utf8.encode('$owner\n$url')).toString();
+
   Future<Uint8List?> load(String owner, String url) async {
     if (owner != _owner) return null;
     final uri = Uri.tryParse(url);
@@ -59,7 +65,7 @@ class CardImageCache {
     Uri uri,
     bool Function() isCurrent,
   ) async {
-    final key = sha256.convert(utf8.encode(uri.toString())).toString();
+    final key = imageKey(owner, uri.toString());
     final cached = await _diskOperation(() async => _disk?.read(owner, key));
     if (!isCurrent()) return null;
     if (cached != null) return cached;
@@ -88,26 +94,5 @@ class CardImageCache {
     });
     _diskTail = run.then((_) {});
     return run;
-  }
-
-  static Future<Uint8List?> _download(Uri uri) async {
-    final client = http.Client();
-    try {
-      return await (() async {
-        final response = await client.send(http.Request('GET', uri));
-        if (response.statusCode != 200 ||
-            (response.contentLength ?? 0) > _maxImageBytes) {
-          return null;
-        }
-        final buffer = BytesBuilder(copy: false);
-        await for (final bytes in response.stream) {
-          if (buffer.length + bytes.length > _maxImageBytes) return null;
-          buffer.add(bytes);
-        }
-        return buffer.takeBytes();
-      })().timeout(_downloadTimeout);
-    } finally {
-      client.close();
-    }
   }
 }

@@ -1,10 +1,32 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_math_fork/flutter_math.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:health_anki_flutter/features/review/data/card_image_cache.dart';
+import 'package:health_anki_flutter/features/review/data/card_image_disk.dart';
 import 'package:health_anki_flutter/features/review/data/models.dart';
 import 'package:health_anki_flutter/features/review/presentation/widgets/card_face.dart';
+import 'package:health_anki_flutter/features/review/presentation/widgets/card_image_scope.dart';
+
+class _FixtureImageDisk implements CardImageDisk {
+  final Uint8List png = base64Decode(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVR4nGP4DwQACfsD/fteaysAAAAASUVORK5CYII=',
+  );
+
+  @override
+  Future<Uint8List?> read(String owner, String key) async => png;
+
+  @override
+  Future<void> write(String owner, String key, Uint8List bytes) async =>
+      throw StateError('A cached fixture image requires no writes.');
+
+  @override
+  Future<void> clear(String owner) async {}
+}
 
 Widget _host(Widget child) => MaterialApp(
   home: Scaffold(
@@ -14,18 +36,30 @@ Widget _host(Widget child) => MaterialApp(
 
 void main() {
   group('CardFace rich HTML', () {
-
-    testWidgets('absolute https <img> renders an Image', (tester) async {
+    testWidgets('absolute https <img> renders the signed-in owner image', (
+      tester,
+    ) async {
+      const owner = 'sample-owner';
+      final cache = CardImageCache(
+        disk: _FixtureImageDisk(),
+        fetch: (_) async => throw StateError('The fixture is offline.'),
+      )..activate(owner);
       await tester.pumpWidget(
         _host(
-          const CardFace(
-            html: 'see <img src="https://x.test/a.png"> here',
-            hasLatex: false,
-            style: TextStyle(fontSize: 18),
+          CardImageScope(
+            cache: cache,
+            owner: owner,
+            child: const CardFace(
+              html: 'see <img src="https://x.test/a.png"> here',
+              hasLatex: false,
+              style: TextStyle(fontSize: 18),
+            ),
           ),
         ),
       );
-      expect(find.byType(Image), findsOneWidget);
+      await tester.pump();
+      final image = tester.widget<Image>(find.byType(Image));
+      expect(image.image, isA<MemoryImage>());
       expect(tester.takeException(), isNull);
     });
 
@@ -45,7 +79,6 @@ void main() {
       expect(find.byType(Image), findsNothing);
       expect(tester.takeException(), isNull);
     });
-
   });
 
   group('CardFace latex_svg fallback', () {
@@ -118,7 +151,6 @@ void main() {
       expect(find.byType(SvgPicture), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
-
   });
 
   group('CardFace display math', () {

@@ -2,9 +2,12 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:health_anki_flutter/features/review/data/card_image_cache.dart';
 import 'package:health_anki_flutter/features/review/data/card_image_disk_io.dart';
+import 'package:health_anki_flutter/features/review/presentation/widgets/card_face.dart';
+import 'package:health_anki_flutter/features/review/presentation/widgets/card_image_scope.dart';
 
 void main() {
   const image = 'https://sample.invalid/figures/one.png';
@@ -20,6 +23,37 @@ void main() {
     disk = FileCardImageDisk(directory: () async => directory);
   });
   tearDown(() => directory.delete(recursive: true));
+
+  testWidgets('card widget diagnostics hide the signed media URL', (
+    tester,
+  ) async {
+    const token = 'invented-query-token';
+    const signedImage = '$image?token=$token';
+    final cache = CardImageCache(disk: disk, fetch: (_) async => null)
+      ..activate(ownerA);
+    await tester.runAsync(() async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: CardImageScope(
+            cache: cache,
+            owner: ownerA,
+            child: const CardFace(
+              html: '<img src="$signedImage" alt="Sample media">',
+              hasLatex: false,
+              style: TextStyle(fontSize: 20),
+            ),
+          ),
+        ),
+      );
+      final tree = tester.binding.rootElement!.toStringDeep();
+      expect(tree, contains(CardImageCache.imageKey(ownerA, signedImage)));
+      expect(tree, isNot(contains(signedImage)));
+      expect(tree, isNot(contains(token)));
+      expect(tree, isNot(contains(image)));
+      await tester.pumpWidget(const SizedBox.shrink());
+      await cache.release();
+    });
+  });
 
   test('only the same owner can reopen a cached file offline', () async {
     final online = CardImageCache(disk: disk, fetch: (_) async => sample)

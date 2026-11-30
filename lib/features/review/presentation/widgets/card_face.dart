@@ -720,17 +720,13 @@ class _ImageFragment extends StatelessWidget {
       );
       final scope = CardImageScope.maybeOf(context);
       final owner = scope?.owner;
-      image = scope == null
-          ? Image.network(
-              node.url!,
-              fit: BoxFit.contain,
-              excludeFromSemantics: true,
-              errorBuilder: (_, _, _) => placeholder,
-            )
-          : owner == null
+      image = scope == null || owner == null
           ? placeholder
           : _CachedCardImage(
-              key: ValueKey((scope.cache, owner, node.url)),
+              key: ValueKey((
+                scope.cache,
+                CardImageCache.imageKey(owner, node.url!),
+              )),
               cache: scope.cache,
               owner: owner,
               url: node.url!,

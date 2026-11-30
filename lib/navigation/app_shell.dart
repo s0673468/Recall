@@ -138,6 +138,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     Navigator.of(context).push(
       buildRecallPageRoute<void>(
         nativeIos: _nativeIos,
+        keyboardOutline: false,
         builder: (_) =>
             CardSearchScreen(controller: controller, ownerId: ownerId),
       ),
