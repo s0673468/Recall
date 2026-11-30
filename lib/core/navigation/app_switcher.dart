@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:house_style/house_style.dart';
@@ -94,19 +92,22 @@ Uri? _httpsDirectoryUri(String configured, {required Uri relativeTo}) {
       : null;
 }
 
-void _openApp(HealthWebApp app) {
+Future<void> _openApp(BuildContext context, HealthWebApp app) async {
   final destination = appDestinationFromBaseUri(
     app,
     platform.documentBaseUri(),
   );
   // Same-tab assign: keeps a standalone iPhone PWA in-place instead of
   // popping the target app out into a browser tab.
-  unawaited(
-    platform.assignLocation(
-      destination,
-      preferredNativeUrl: app.preferredNativeUri,
-    ),
+  final opened = await platform.assignLocation(
+    destination,
+    preferredNativeUrl: app.preferredNativeUri,
   );
+  if (!opened && context.mounted) {
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(const SnackBar(content: Text('Could not open Track.')));
+  }
 }
 
 /// A compact pill row linking the active Health apps, highlighting [current].
@@ -140,7 +141,7 @@ class AppSwitcher extends StatelessWidget {
             key: Key('app_switcher_${app.name.toLowerCase()}'),
             label: app.name,
             selected: app == current,
-            onTap: app == current ? null : () => _openApp(app),
+            onTap: app == current ? null : () => _openApp(context, app),
           ),
       ],
     );

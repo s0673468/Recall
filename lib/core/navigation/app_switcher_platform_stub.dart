@@ -10,7 +10,7 @@ String? documentBaseUri() => const String.fromEnvironment(
 
 typedef NativeUrlLauncher = Future<bool> Function(Uri uri);
 
-Future<void> assignLocation(
+Future<bool> assignLocation(
   String? fallbackUrl, {
   String? preferredNativeUrl,
   NativeUrlLauncher? launcher,
@@ -20,16 +20,21 @@ Future<void> assignLocation(
       (Uri uri) => launchUrl(uri, mode: LaunchMode.externalApplication);
   if (preferredNativeUrl != null) {
     try {
-      if (await open(Uri.parse(preferredNativeUrl))) return;
+      if (await open(Uri.parse(preferredNativeUrl))) return true;
     } catch (_) {
       // A missing app/scheme is expected; continue to an explicit web fallback.
     }
   }
-  if (fallbackUrl == null) return;
+  if (fallbackUrl == null) return false;
   final fallback = Uri.tryParse(fallbackUrl);
   if (fallback != null &&
       fallback.scheme == 'https' &&
       fallback.host.isNotEmpty) {
-    await open(fallback);
+    try {
+      return await open(fallback);
+    } catch (_) {
+      return false;
+    }
   }
+  return false;
 }
