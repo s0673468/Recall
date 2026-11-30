@@ -1,7 +1,7 @@
 """Synthetic debug-emulator measurements; no normal Recall/device claim.
 
-prepare copies a bounded technical tree and transforms only its application ID
-and asset declarations. run requires a fresh GitHub-hosted isolated emulator.
+prepare copies a bounded technical tree and isolates its application ID,
+assets and launcher configuration. run requires a fresh GitHub-hosted emulator.
 Raw ADB/logcat output is consumed in memory and never emitted or saved.
 """
 from __future__ import annotations
@@ -18,9 +18,11 @@ import stat
 import subprocess
 import sys
 import time
+from xml.etree import ElementTree
 
 PACKAGE = 'com.german.recall.syntheticbenchmark'
 ORIGINAL_PACKAGE = 'com.german.health_anki_flutter'
+MANIFEST = Path('android/app/src/main/AndroidManifest.xml')
 BASE_GRADLE_SHA = 'af73b717602c1baa9a2655293dcd00a0ed0e0fb670cb3dd4e18ea80dbe3ebff4'
 # The manifest pins house_style and Unicode normalization.
 # Continue pinning every non-version byte, including dependencies and assets.
@@ -70,6 +72,28 @@ def isolated_gradle(data: bytes) -> bytes:
     require(count == 1 and changed.replace(PACKAGE, ORIGINAL_PACKAGE) == text,
             'application_id_transform_refused')
     return changed.encode()
+
+
+def isolated_manifest(data: bytes) -> bytes:
+    # Android can update overlay asset paths shortly after boot. Keep the
+    # fixture's Flutter engine alive for the whole process-scoped sample.
+    try:
+        ElementTree.fromstring(data)
+    except ElementTree.ParseError:
+        raise Refused('fixture_launcher_manifest_invalid') from None
+    # Match the real opening tag and splice only its attribute value so the
+    # copied manifest preserves comments and all other attributes verbatim.
+    tag = rb'<!--.*?-->|(<activity\s+android:name="\.MainActivity"[^>]*>)'
+    matches = [match for match in re.finditer(tag, data, re.DOTALL) if match[1]]
+    require(len(matches) == 1, 'fixture_launcher_manifest_invalid')
+    launcher = matches[0]
+    configs = list(re.finditer(rb'\bandroid:configChanges="([^"]+)"', launcher[0]))
+    require(len(configs) == 1, 'fixture_launcher_manifest_invalid')
+    config = configs[0]
+    if b'assetsPaths' in config[1].split(b'|'):
+        return data
+    end = launcher.start() + config.end(1)
+    return data[:end] + b'|assetsPaths' + data[end:]
 
 
 def pubspec_pin_sha(data: bytes) -> str:
@@ -142,8 +166,10 @@ def prepare(args: argparse.Namespace) -> dict:
     require(re.fullmatch(r'[0-9a-f]{40}', args.source_commit) is not None, 'source_commit_required')
     original_gradle = regular_bytes(source / 'android/app/build.gradle.kts')
     original_pubspec = regular_bytes(source / 'pubspec.yaml')
+    original_manifest = regular_bytes(source / MANIFEST)
     patched_gradle = isolated_gradle(original_gradle)
     patched_pubspec = technical_assets_only(original_pubspec)
+    patched_manifest = isolated_manifest(original_manifest)
     destination.mkdir(mode=0o700, parents=True, exist_ok=False)
     copied = 0
     for root, directories, files in os.walk(source, followlinks=False):
@@ -173,8 +199,10 @@ def prepare(args: argparse.Namespace) -> dict:
             copied += 1
     (destination / 'android/app/build.gradle.kts').write_bytes(patched_gradle)
     (destination / 'pubspec.yaml').write_bytes(patched_pubspec)
+    (destination / MANIFEST).write_bytes(patched_manifest)
     require(regular_bytes(source / 'android/app/build.gradle.kts') == original_gradle and
-            regular_bytes(source / 'pubspec.yaml') == original_pubspec, 'original_source_changed')
+            regular_bytes(source / 'pubspec.yaml') == original_pubspec and
+            regular_bytes(source / MANIFEST) == original_manifest, 'original_source_changed')
     require((destination / 'tool/fixtures/synthetic_android_main.dart').is_file() and
             (destination / 'tool/fixtures/synthetic_recall_flow.dart').is_file() and
             (destination / 'tool/fixtures/synthetic_study_frame.dart').is_file(), 'fixture_helper_missing')
@@ -185,6 +213,8 @@ def prepare(args: argparse.Namespace) -> dict:
             'test_only_transform': True, 'normal_source_unchanged': True,
             'gradle_original_sha256': sha(original_gradle), 'gradle_fixture_sha256': sha(patched_gradle),
             'pubspec_original_sha256': sha(original_pubspec), 'pubspec_fixture_sha256': sha(patched_pubspec),
+            'manifest_original_sha256': sha(original_manifest),
+            'manifest_fixture_sha256': sha(patched_manifest),
             'application_id_changes': 1, 'namespace_and_signing_policy_unchanged': True,
             'asset_scope': 'technical-fonts-only', 'actual_cards_articles_media_copied': False,
             'entrypoint_sha256': sha(regular_bytes(destination / 'tool/fixtures/synthetic_android_main.dart')),
