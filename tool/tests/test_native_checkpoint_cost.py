@@ -50,7 +50,13 @@ def receipt(variant='baseline',count=128,pid=101):
 
 
 def source_proof(variant='baseline'):
-    manifest=sorted([{'path':prepare.CONTROLLER,'sha256':contract.BASE_CONTROLLER if variant=='baseline' else contract.CHECKPOINT_CONTROLLER},{'path':prepare.STORE,'sha256':contract.STORE_SHA},{'path':prepare.ENTRY,'sha256':FIXTURE}],key=lambda row:row['path'])
+    pubspec_sha = H(b'invented pubspec')
+    manifest = sorted([
+        {'path': prepare.CONTROLLER, 'sha256': contract.BASE_CONTROLLER if variant == 'baseline' else contract.CHECKPOINT_CONTROLLER},
+        {'path': prepare.STORE, 'sha256': contract.STORE_SHA},
+        {'path': prepare.ENTRY, 'sha256': FIXTURE},
+        {'path': 'pubspec.yaml', 'sha256': pubspec_sha},
+    ], key=lambda row: row['path'])
     return {'schema':'recall-native-outbox-source/v1','baseline_source_commit':contract.SOURCE,'source_commit':contract.SOURCE,'variant':variant,'package':contract.PACKAGE,
         'controller_sha256':contract.BASE_CONTROLLER if variant=='baseline' else contract.CHECKPOINT_CONTROLLER,
         'baseline_controller_sha256':contract.BASE_CONTROLLER,'store_sha256':contract.STORE_SHA,'store_git_blob':contract.STORE_BLOB,
@@ -58,7 +64,8 @@ def source_proof(variant='baseline'):
         'technical_source_manifest_sha256':H(json.dumps(manifest,sort_keys=True,separators=(',',':')).encode()),'technical_source_files':len(manifest),'technical_source_manifest':manifest,
         'cold_provenance':{'source_commit':contract.SOURCE,'package':contract.PACKAGE,'normal_source_unchanged':True,
             'namespace_and_signing_policy_unchanged':True,'test_only_transform':True,'actual_cards_articles_media_copied':False,
-            'asset_scope':'no-app-assets','application_id_changes':1}}
+            'asset_scope':'no-app-assets','application_id_changes':1,
+            'pubspec_original_sha256':pubspec_sha,'pubspec_fixture_sha256':pubspec_sha}}
 
 
 def packet(value):
@@ -181,6 +188,20 @@ class ContractTests(unittest.TestCase):
             with self.subTest(key=key),self.assertRaises(contract.Refused):contract.validate_provenance(proof,'baseline')
         proof=source_proof();proof['cold_provenance']['actual_cards_articles_media_copied']=True
         with self.assertRaises(contract.Refused):contract.validate_provenance(proof,'baseline')
+
+
+    def test_provenance_requires_source_staged_and_manifest_pubspec_hashes_to_agree(self):
+        for fields in [
+            ('pubspec_original_sha256',),
+            ('pubspec_fixture_sha256',),
+            ('pubspec_original_sha256', 'pubspec_fixture_sha256'),
+        ]:
+            proof = source_proof()
+            for field in fields:
+                proof['cold_provenance'][field] = H(b'altered pubspec')
+            with self.subTest(fields=fields), self.assertRaises(contract.Refused) as caught:
+                contract.validate_provenance(proof, 'baseline')
+            self.assertEqual(caught.exception.code, 'technical_copy_proof_invalid')
 
 
 class ManifestTests(unittest.TestCase):
@@ -312,8 +333,41 @@ class PreparerTests(unittest.TestCase):
                 self.assertFalse(any(call.args[0] in forbidden for call in reads.call_args_list))
                 self.assertFalse((args.destination/'assets').exists());self.assertFalse((args.destination/'config').exists());self.assertFalse((args.destination/'android/key.properties').exists())
                 self.assertIn(cold.PACKAGE,(args.destination/'android/app/build.gradle.kts').read_text().split('applicationId')[1].splitlines()[0])
-                self.assertNotIn('assets/private/',(args.destination/'pubspec.yaml').read_text())
+                self.assertEqual((args.destination / 'pubspec.yaml').read_bytes(), self.PUBSPEC)
+                self.assertEqual(
+                    sum(call.args[0] == source / 'pubspec.yaml' for call in reads.call_args_list),
+                    1,
+                )
                 self.assertTrue(all((source/rel).read_bytes()==data for rel,data in before.items()))
+
+    def test_manifest_changed_after_validation_refuses_preparation(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            source, _, payload = self.source(root)
+            source_pubspec = source / 'pubspec.yaml'
+            args = types.SimpleNamespace(
+                source=source, destination=root / 'copy', source_commit=contract.SOURCE,
+                variant='checkpoint', fixture_sha=H(self.FIXTURE), patch=payload,
+            )
+            validate_manifest = cold.app_asset_free_pubspec
+            changed = self.PUBSPEC + b'  assets:\n    - assets/invented-study.json\n'
+
+            def change_after_validation(data):
+                validated = validate_manifest(data)
+                source_pubspec.write_bytes(changed)
+                return validated
+
+            with (
+                patch.dict(os.environ, {'RUNNER_TEMP': temp}),
+                patch.object(cold, 'require_ci'),
+                patch.object(cold, 'app_asset_free_pubspec', side_effect=change_after_validation),
+                self.assertRaises(cold.Refused) as caught,
+            ):
+                prepare.prepare(args)
+
+            self.assertEqual(caught.exception.code, 'original_source_changed')
+            self.assertEqual((args.destination / 'pubspec.yaml').read_bytes(), self.PUBSPEC)
+            self.assertEqual(source_pubspec.read_bytes(), changed)
 
     def test_destination_symlink_escape_and_modified_store_refuse_before_copy(self):
         with tempfile.TemporaryDirectory() as temp:

@@ -66,6 +66,11 @@ def validate_provenance(value,variant,source_commit=SOURCE):
     require(by_path.get('lib/features/review/application/review_controller.dart')==value['controller_sha256'] and by_path.get('lib/features/review/data/local_review_store.dart')==STORE_SHA and by_path.get('tool/fixtures/synthetic_native_outbox_cost_main.dart')==FIXTURE_SHA,'technical_manifest_binding_invalid')
     cold=value['cold_provenance']
     require(type(cold) is dict and cold.get('source_commit')==source_commit and cold.get('package')==PACKAGE and cold.get('normal_source_unchanged') is True and cold.get('namespace_and_signing_policy_unchanged') is True and cold.get('test_only_transform') is True and cold.get('actual_cards_articles_media_copied') is False and cold.get('asset_scope')=='no-app-assets' and cold.get('application_id_changes')==1,'technical_copy_proof_invalid')
+    source_pubspec_sha = cold.get('pubspec_original_sha256')
+    require(digest(source_pubspec_sha)
+            and cold.get('pubspec_fixture_sha256') == source_pubspec_sha
+            and by_path.get('pubspec.yaml') == source_pubspec_sha,
+            'technical_copy_proof_invalid')
     return value
 
 # Fixed labels only; never expose an arbitrary exception code as telemetry.

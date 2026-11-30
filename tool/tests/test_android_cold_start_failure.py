@@ -48,26 +48,28 @@ class TechnicalAssetManifestTests(unittest.TestCase):
                 consumer.app_asset_free_pubspec(changed_assets)
             self.assertEqual(caught.exception.code, 'asset_stanza_refused')
 
+    def test_historical_manifest_fixtures_keep_exact_pins_and_are_refused(self):
+        fixtures = SCRIPT.parent / 'tests/fixtures/cold_start_pubspec'
+        expected_pins = {
+            'before_unicode_normalization.yaml':
+                '69a6e06cc5a27c06c4132de6de054f6be6ef3bc5291a3667a0c412c8b449c255',
+            'http_dev_dependency.yaml':
+                '9c4c0a4da72cf03738f4eb0f94ac62e25c4f34e3bb52a152a17db13737b95c84',
+            'before_integration_test.yaml':
+                '32eacb7116265a187d4e1e1a0b0e4010a1943935f874341491fa41689ba692b5',
+        }
+        for name, expected in expected_pins.items():
+            with self.subTest(name=name):
+                manifest = (fixtures / name).read_bytes()
+                self.assertEqual(consumer.pubspec_pin_sha(manifest), expected)
+                with self.assertRaises(consumer.Refused) as caught:
+                    consumer.app_asset_free_pubspec(manifest)
+                self.assertEqual(caught.exception.code, 'pubspec_source_pin_changed')
+
     def test_unapproved_dependency_changes_remain_refused_after_manifest_repin(self):
         manifest = (SCRIPT.parent.parent / 'pubspec.yaml').read_bytes()
         sdk_test = b'  integration_test:\n    sdk: flutter\n'
         self.assertIn(sdk_test, manifest.split(b'dev_dependencies:', 1)[1])
-        before_media_search = manifest.replace(b'  unorm_dart: 0.3.2\n', b'', 1)
-        self.assertNotEqual(before_media_search, manifest)
-        runtime, dev = before_media_search.split(b'dev_dependencies:', 1)
-        http_dependency = b'  http: ^1.4.0\n'
-        old_http = (
-            b'  # Test-only: MockClient (package:http/testing.dart) drives RecallApi against\n'
-            b'  # a fake REST transport so query-building tests can assert on the PostgREST\n'
-            b'  # query string. Already resolved transitively via supabase_flutter.\n'
-            + http_dependency
-        )
-        self.assertEqual(runtime.count(http_dependency), 1)
-        previous = (runtime.replace(http_dependency, b'', 1) + b'dev_dependencies:'
-                    + dev.replace(b'  flutter_lints: ^6.0.0\n', b'  flutter_lints: ^6.0.0\n' + old_http, 1))
-        self.assertNotEqual(previous, before_media_search)
-        superseded = previous.replace(sdk_test, b'', 1)
-        self.assertNotEqual(superseded, previous)
         changed_dev = manifest.replace(sdk_test,
             sdk_test + b'  unapproved_fixture_dependency: 1.0.0\n', 1)
         changed_runtime = manifest.replace(b'  shared_preferences: ^2.5.4\n',
@@ -77,8 +79,7 @@ class TechnicalAssetManifestTests(unittest.TestCase):
             b'      ref: 08aa9eaa89a09012cb9ea1f12c31b99c3f73caf1\n',
             b'      ref: main\n', 1)
         self.assertNotEqual(changed_kit_ref, manifest)
-        for unapproved in (before_media_search, previous, superseded, changed_dev,
-                           changed_runtime, changed_kit_ref):
+        for unapproved in (changed_dev, changed_runtime, changed_kit_ref):
             with self.subTest(pin=consumer.pubspec_pin_sha(unapproved)):
                 with self.assertRaises(consumer.Refused) as caught:
                     consumer.app_asset_free_pubspec(unapproved)
