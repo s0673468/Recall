@@ -2,18 +2,12 @@ import 'package:flutter/material.dart';
 import 'package:house_style/house_style.dart';
 import 'package:fsrs/fsrs.dart' show Rating;
 
-/// The four recall ratings and their next intervals, when available.
+/// The four recall ratings.
 class RatingBar extends StatelessWidget {
   final ValueChanged<Rating> onRate;
   final bool enabled;
-  final Map<Rating, Duration> intervals;
 
-  const RatingBar({
-    super.key,
-    required this.onRate,
-    this.enabled = true,
-    this.intervals = const {},
-  });
+  const RatingBar({super.key, required this.onRate, this.enabled = true});
 
   static const List<(Rating, String, Color)> _defs = [
     (Rating.again, 'Again', HsStatus.danger),
@@ -32,7 +26,7 @@ class RatingBar extends StatelessWidget {
           return Row(
             children: [
               for (final (rating, label, color) in _defs) ...[
-                Expanded(child: _button(context, rating, label, color)),
+                Expanded(child: _button(rating, label, color)),
                 if (rating != Rating.easy)
                   const SizedBox(width: (3 * HsSpace.grid)),
               ],
@@ -48,7 +42,7 @@ class RatingBar extends StatelessWidget {
             for (final (rating, label, color) in _defs)
               SizedBox(
                 width: buttonWidth,
-                child: _button(context, rating, label, color),
+                child: _button(rating, label, color),
               ),
           ],
         );
@@ -56,18 +50,11 @@ class RatingBar extends StatelessWidget {
     );
   }
 
-  Widget _button(
-    BuildContext context,
-    Rating rating,
-    String label,
-    Color color,
-  ) {
+  Widget _button(Rating rating, String label, Color color) {
     final primary = rating == Rating.good;
-    final interval = intervals[rating];
     final labelColor = !enabled
         ? HsColors.textDisabled
         : (primary ? HsColors.onAccent : color);
-    final intervalColor = !enabled || primary ? labelColor : HsColors.textMuted;
     return FilledButton(
       onPressed: enabled ? () => onRate(rating) : null,
       style: FilledButton.styleFrom(
@@ -82,52 +69,11 @@ class RatingBar extends StatelessWidget {
           ),
         ),
       ),
-      child: Semantics(
-        label: interval == null
-            ? label
-            : '$label, next in ${_spoken(interval)}',
-        excludeSemantics: true,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              label,
-              textAlign: TextAlign.center,
-              style: HsType.label.copyWith(color: labelColor),
-            ),
-            if (interval != null)
-              Text(
-                HouseFormat.duration(interval),
-                softWrap: false,
-                style: HsType.caption.copyWith(color: intervalColor),
-              )
-            else
-              // Keep the card in place when an interval becomes available.
-              SizedBox(
-                height:
-                    MediaQuery.textScalerOf(
-                      context,
-                    ).scale(HsType.caption.fontSize!) *
-                    HsType.caption.height!,
-              ),
-          ],
-        ),
+      child: Text(
+        label,
+        textAlign: TextAlign.center,
+        style: HsType.label.copyWith(color: labelColor),
       ),
     );
-  }
-
-  static String _spoken(Duration interval) {
-    String unit(int count, String name) =>
-        '$count $name${count == 1 ? '' : 's'}';
-    final days = interval.inDays;
-    if (days > 0) return unit(days, 'day');
-    final hours = interval.inHours;
-    final minutes = interval.inMinutes.remainder(60);
-    final seconds = interval.inSeconds.remainder(60);
-    return [
-      if (hours > 0) unit(hours, 'hour'),
-      if (minutes > 0) unit(minutes, 'minute'),
-      if (seconds > 0 || interval.inMinutes == 0) unit(seconds, 'second'),
-    ].join(' ');
   }
 }

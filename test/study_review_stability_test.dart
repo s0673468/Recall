@@ -48,9 +48,6 @@ class _Controller extends ChangeNotifier implements ReviewController {
   }
 
   @override
-  Map<Rating, Duration> previewCurrentIntervals() => const {};
-
-  @override
   Future<void> rate(Rating rating) async {
     currentLiked = false;
     flagNotice = null;

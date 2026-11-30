@@ -251,7 +251,7 @@ void main() {
   );
 
   test(
-    'preview caches within an elapsed day and rating uses the tap instant',
+    'controller preview freezes its own clock and rating uses the tap instant',
     () async {
       SharedPreferences.setMockInitialValues({});
       var wallClock = now;

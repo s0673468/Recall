@@ -325,9 +325,6 @@ class StudyScreen extends StatelessWidget {
                 onRate: (rating) =>
                     unawaited(_absorbRefusedSave(controller.rate(rating))),
                 enabled: !controller.rateInFlight,
-                intervals: s.showBack
-                    ? controller.previewCurrentIntervals()
-                    : const {},
               ),
             ),
           ],
