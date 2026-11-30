@@ -37,6 +37,9 @@ ROOT = os.path.expanduser(
 # importer holds them today — add further locations here if that changes.
 CLOUD_ENV_CANDIDATES = ("~/Code/_runtime/recall-anki-sync/.env",)
 
+# Established owner for sync setups that omit SUPABASE_USER_ID.
+DEFAULT_SUPABASE_OWNER = "a0000000-0000-4000-8000-000000000001"
+
 # Field separator Anki uses between fields inside notes.flds, and the separator
 # inside decks.name for nested decks ("Parent\x1fChild" renders as "Parent::Child").
 FSEP = "\x1f"
