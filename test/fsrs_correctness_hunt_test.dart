@@ -8,13 +8,9 @@ import 'package:fsrs/fsrs.dart'
         defaultParameters,
         lowerBoundsParameters,
         upperBoundsParameters;
-import 'package:http/http.dart' as http;
-import 'package:http/testing.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'package:health_anki_flutter/features/review/application/fsrs_engine.dart';
 import 'package:health_anki_flutter/features/review/data/models.dart';
-import 'package:health_anki_flutter/features/review/data/recall_api.dart';
 
 import 'support/fsrs6_synthetic_logs.dart';
 
@@ -180,41 +176,13 @@ void main() {
     }
   });
 
-  test(
-    'out-of-bounds optimizer vectors are rejected before any transport',
-    () async {
-      var requests = 0;
-      final client = SupabaseClient(
-        'https://fsrs-golden.invalid',
-        '',
-        authOptions: const AuthClientOptions(autoRefreshToken: false),
-        httpClient: MockClient((request) async {
-          requests++;
-          return http.Response('[]', 200);
-        }),
-      );
-      addTearDown(client.dispose);
-      for (final (index, value) in [
-        (0, 0.0),
-        (4, 11.0),
-        (20, 0.0),
-        (20, 0.9),
-      ]) {
-        final report = {
-          'parameters': [...defaultParameters]..[index] = value,
-          'desired_retention': 0.9,
-        };
-        expect(FsrsOptimizerResult.tryParse(report), isNull);
-        await expectLater(
-          RecallApi(client).applyFsrsOptimizerResult(
-            report,
-            approved: true,
-            confirmation: RecallApi.fsrsApplyConfirmation,
-          ),
-          throwsA(isA<FsrsOptimizerApplyException>()),
-        );
-      }
-      expect(requests, 0);
-    },
-  );
+  test('optimizer rejects out-of-bounds vectors', () {
+    for (final (index, value) in [(0, 0.0), (4, 11.0), (20, 0.0), (20, 0.9)]) {
+      final report = {
+        'parameters': [...defaultParameters]..[index] = value,
+        'desired_retention': 0.9,
+      };
+      expect(FsrsOptimizerResult.tryParse(report), isNull);
+    }
+  });
 }

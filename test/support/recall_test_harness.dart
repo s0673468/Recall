@@ -387,14 +387,6 @@ class FakeRecallApi implements RecallApi {
   Future<FsrsSettings?> fetchFsrsSettings() async => fsrsSettings;
 
   @override
-  Future<FsrsSettings> applyFsrsOptimizerResult(
-    Object result, {
-    bool approved = false,
-    String? confirmation,
-    DateTime? appliedAt,
-  }) => throw UnimplementedError();
-
-  @override
   Future<Map<String, dynamic>?> fetchRecallPrefs() async => recallPrefsRow;
 
   @override
@@ -701,18 +693,12 @@ User testUser(String id) => User(
 );
 
 Future<void> loadVisualFonts() async {
-  final outfit = FontLoader('Outfit')
-    ..addFont(rootBundle.load('assets/fonts/Outfit-Regular.ttf'))
-    ..addFont(rootBundle.load('assets/fonts/Outfit-Medium.ttf'))
-    ..addFont(rootBundle.load('assets/fonts/Outfit-SemiBold.ttf'))
-    ..addFont(rootBundle.load('assets/fonts/Outfit-Bold.ttf'));
-  final dmSans = FontLoader('DM Sans')
-    ..addFont(rootBundle.load('assets/fonts/DMSans-Regular.ttf'))
-    ..addFont(rootBundle.load('assets/fonts/DMSans-Medium.ttf'))
-    ..addFont(rootBundle.load('assets/fonts/DMSans-SemiBold.ttf'))
-    ..addFont(rootBundle.load('assets/fonts/DMSans-Bold.ttf'));
-  final readingSerif = FontLoader('Georgia')
-    ..addFont(rootBundle.load('assets/fonts/DMSans-Regular.ttf'));
+  final dmSans = FontLoader('packages/house_style/DM Sans');
+  for (final weight in ['Regular', 'Medium', 'SemiBold']) {
+    dmSans.addFont(
+      rootBundle.load('packages/house_style/fonts/DMSans-$weight.ttf'),
+    );
+  }
   FontLoader katex(String family, List<String> files) {
     final loader = FontLoader(family);
     for (final file in files) {
@@ -740,12 +726,7 @@ Future<void> loadVisualFonts() async {
     for (var size = 1; size <= 4; size++)
       katex('KaTeX_Size$size', ['KaTeX_Size$size-Regular.ttf']),
   ];
-  await Future.wait([
-    outfit.load(),
-    dmSans.load(),
-    readingSerif.load(),
-    for (final font in mathFonts) font.load(),
-  ]);
+  await Future.wait([dmSans.load(), for (final font in mathFonts) font.load()]);
 }
 
 Future<bool> captureVisual(WidgetTester tester, String name) async {

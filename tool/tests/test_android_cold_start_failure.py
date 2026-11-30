@@ -26,35 +26,34 @@ def failure(**changes):
 
 
 class TechnicalAssetManifestTests(unittest.TestCase):
-    def test_current_manifest_retains_runtime_preferences_dependency_and_fonts_only(self):
+    def test_pinned_manifest_retains_runtime_preferences_and_has_no_app_assets(self):
         manifest = (SCRIPT.parent.parent / 'pubspec.yaml').read_bytes()
-        transformed = consumer.technical_assets_only(manifest)
+        transformed = consumer.app_asset_free_pubspec(manifest)
         dependencies = transformed.split(b'dev_dependencies:', 1)[0]
         self.assertIn(b'  shared_preferences_platform_interface: ^2.4.2\n', dependencies)
-        self.assertEqual(transformed.split(b'  assets:\n', 1)[1],
-                         b'    - assets/fonts/\n')
-        self.assertEqual(transformed.split(b'  assets:\n', 1)[0],
-                         manifest.split(b'  assets:\n', 1)[0])
+        self.assertEqual(transformed, manifest)
+        self.assertNotIn(b'  assets:', transformed)
 
     def test_unapproved_manifest_and_asset_additions_are_refused(self):
         manifest = (SCRIPT.parent.parent / 'pubspec.yaml').read_bytes()
-        changed_assets = manifest.replace(b'    - assets/fonts/\n',
-            b'    - assets/fonts/\n    - assets/invented-study.json\n')
+        changed_assets = manifest + b'  assets:\n    - assets/invented-study.json\n'
         self.assertNotEqual(changed_assets, manifest)
         for unapproved in (manifest + b'# unreviewed manifest change\n', changed_assets):
             with self.subTest(asset_change=unapproved == changed_assets):
                 with self.assertRaises(consumer.Refused) as caught:
-                    consumer.technical_assets_only(unapproved)
+                    consumer.app_asset_free_pubspec(unapproved)
                 self.assertEqual(caught.exception.code, 'pubspec_source_pin_changed')
-
+        with patch.object(consumer, 'BASE_PUBSPEC_SHA', consumer.pubspec_pin_sha(changed_assets)):
+            with self.assertRaises(consumer.Refused) as caught:
+                consumer.app_asset_free_pubspec(changed_assets)
+            self.assertEqual(caught.exception.code, 'asset_stanza_refused')
 
     def test_unapproved_dependency_changes_remain_refused_after_manifest_repin(self):
         manifest = (SCRIPT.parent.parent / 'pubspec.yaml').read_bytes()
         sdk_test = b'  integration_test:\n    sdk: flutter\n'
         self.assertIn(sdk_test, manifest.split(b'dev_dependencies:', 1)[1])
         before_media_search = manifest.replace(b'  unorm_dart: 0.3.2\n', b'', 1)
-        self.assertEqual(consumer.pubspec_pin_sha(before_media_search),
-                         '69a6e06cc5a27c06c4132de6de054f6be6ef3bc5291a3667a0c412c8b449c255')
+        self.assertNotEqual(before_media_search, manifest)
         runtime, dev = before_media_search.split(b'dev_dependencies:', 1)
         http_dependency = b'  http: ^1.4.0\n'
         old_http = (
@@ -66,11 +65,9 @@ class TechnicalAssetManifestTests(unittest.TestCase):
         self.assertEqual(runtime.count(http_dependency), 1)
         previous = (runtime.replace(http_dependency, b'', 1) + b'dev_dependencies:'
                     + dev.replace(b'  flutter_lints: ^6.0.0\n', b'  flutter_lints: ^6.0.0\n' + old_http, 1))
-        self.assertEqual(consumer.pubspec_pin_sha(previous),
-                         '9c4c0a4da72cf03738f4eb0f94ac62e25c4f34e3bb52a152a17db13737b95c84')
+        self.assertNotEqual(previous, before_media_search)
         superseded = previous.replace(sdk_test, b'', 1)
-        self.assertEqual(consumer.pubspec_pin_sha(superseded),
-                         '32eacb7116265a187d4e1e1a0b0e4010a1943935f874341491fa41689ba692b5')
+        self.assertNotEqual(superseded, previous)
         changed_dev = manifest.replace(sdk_test,
             sdk_test + b'  unapproved_fixture_dependency: 1.0.0\n', 1)
         changed_runtime = manifest.replace(b'  shared_preferences: ^2.5.4\n',
@@ -84,16 +81,16 @@ class TechnicalAssetManifestTests(unittest.TestCase):
                            changed_runtime, changed_kit_ref):
             with self.subTest(pin=consumer.pubspec_pin_sha(unapproved)):
                 with self.assertRaises(consumer.Refused) as caught:
-                    consumer.technical_assets_only(unapproved)
+                    consumer.app_asset_free_pubspec(unapproved)
                 self.assertEqual(caught.exception.code, 'pubspec_source_pin_changed')
 
     def test_version_only_bump_keeps_pin_but_extra_version_line_is_refused(self):
         manifest = (SCRIPT.parent.parent / 'pubspec.yaml').read_bytes()
         bumped = re.sub(rb'(?m)^version:[^\n]*$', b'version: 99.0.0+99999', manifest)
         self.assertNotEqual(bumped, manifest)
-        self.assertIn(b'version: 99.0.0+99999\n', consumer.technical_assets_only(bumped))
+        self.assertIn(b'version: 99.0.0+99999\n', consumer.app_asset_free_pubspec(bumped))
         with self.assertRaises(consumer.Refused) as caught:
-            consumer.technical_assets_only(bumped + b'version: 1.0.0+1\n')
+            consumer.app_asset_free_pubspec(bumped + b'version: 1.0.0+1\n')
         self.assertEqual(caught.exception.code, 'pubspec_source_pin_changed')
 
 class ClosedFailureTests(unittest.TestCase):

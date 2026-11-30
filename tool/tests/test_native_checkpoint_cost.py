@@ -58,7 +58,7 @@ def source_proof(variant='baseline'):
         'technical_source_manifest_sha256':H(json.dumps(manifest,sort_keys=True,separators=(',',':')).encode()),'technical_source_files':len(manifest),'technical_source_manifest':manifest,
         'cold_provenance':{'source_commit':contract.SOURCE,'package':contract.PACKAGE,'normal_source_unchanged':True,
             'namespace_and_signing_policy_unchanged':True,'test_only_transform':True,'actual_cards_articles_media_copied':False,
-            'asset_scope':'technical-fonts-only','application_id_changes':1}}
+            'asset_scope':'no-app-assets','application_id_changes':1}}
 
 
 def packet(value):
@@ -247,7 +247,7 @@ class PreparerTests(unittest.TestCase):
     STORE = b"// Invented isolated Store unit fixture.\n"
     FIXTURE = b"// Invented isolated entrypoint.\nvoid main() {}\n"
     GRADLE = b'android {\n  namespace = "invented.fixture"\n  defaultConfig {\n    applicationId = "com.german.health_anki_flutter"\n  }\n}\n'
-    PUBSPEC = b'name: invented_unit_fixture\nversion: 0.0.1+1\nflutter:\n  uses-material-design: true\n  assets:\n    - assets/private/\n'
+    PUBSPEC = b'name: invented_unit_fixture\nversion: 0.0.1+1\nflutter:\n  uses-material-design: true\n'
     PATCH = ("--- a/"+prepare.CONTROLLER+"\n+++ b/"+prepare.CONTROLLER+
              "\n@@ -2,1 +2,1 @@\n-  int a = 1;\n+  int a = 11;\n"
              "@@ -4,1 +4,1 @@\n-  int b = 2;\n+  int b = 22;\n"
@@ -308,9 +308,9 @@ class PreparerTests(unittest.TestCase):
                 self.assertEqual(proof['variant'],variant)
                 self.assertEqual((args.destination/prepare.CONTROLLER).read_bytes(),self.BASE if variant=='baseline' else self.RESULT)
                 self.assertEqual((args.destination/prepare.STORE).read_bytes(),self.STORE)
-                forbidden={source/'assets/private/never-read.txt',source/'config/secret.env',source/'android/key.properties'}
+                forbidden={source/'assets/private/never-read.txt',source/'assets/fonts/invented.ttf',source/'config/secret.env',source/'android/key.properties'}
                 self.assertFalse(any(call.args[0] in forbidden for call in reads.call_args_list))
-                self.assertFalse((args.destination/'assets/private').exists());self.assertFalse((args.destination/'config').exists());self.assertFalse((args.destination/'android/key.properties').exists())
+                self.assertFalse((args.destination/'assets').exists());self.assertFalse((args.destination/'config').exists());self.assertFalse((args.destination/'android/key.properties').exists())
                 self.assertIn(cold.PACKAGE,(args.destination/'android/app/build.gradle.kts').read_text().split('applicationId')[1].splitlines()[0])
                 self.assertNotIn('assets/private/',(args.destination/'pubspec.yaml').read_text())
                 self.assertTrue(all((source/rel).read_bytes()==data for rel,data in before.items()))

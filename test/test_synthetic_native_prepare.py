@@ -26,7 +26,8 @@ class NativePrepareTest(unittest.TestCase):
 
             write('android/app/build.gradle.kts',
                   b'applicationId = "com.german.health_anki_flutter"\n')
-            write('pubspec.yaml', b'flutter:\n  assets:\n    - assets/private/\n')
+            pubspec = b'name: invented_fixture\nversion: 1.0.0\nflutter:\n  uses-material-design: true\n'
+            write('pubspec.yaml', pubspec)
             write('tool/fixtures/synthetic_android_main.dart', b'void main() {}\n')
             write('tool/fixtures/synthetic_recall_flow.dart', b'// invented flow\n')
             write('tool/fixtures/synthetic_study_frame.dart', b'// invented paint probe\n')
@@ -47,8 +48,8 @@ class NativePrepareTest(unittest.TestCase):
                 side_effect=lambda data: data.replace(
                     b'com.german.health_anki_flutter',
                     b'com.german.recall.syntheticbenchmark')),
-                 patch.object(preparer, 'technical_assets_only',
-                              return_value=b'flutter:\n  assets:\n    - assets/fonts/\n'), patch.dict(
+                 patch.object(preparer, 'BASE_PUBSPEC_SHA',
+                              preparer.pubspec_pin_sha(pubspec)), patch.dict(
                 os.environ, {'RUNNER_TEMP': str(root)}, clear=False
             )):
                 receipt = preparer.prepare(argparse.Namespace(
@@ -67,7 +68,9 @@ class NativePrepareTest(unittest.TestCase):
             self.assertFalse((destination / 'tool/run_synthetic_native_offline_restart.py').exists())
             self.assertFalse((destination / 'tool/native_offline_receipt_contract.py').exists())
             self.assertFalse((destination / 'android/key.properties').exists())
-            self.assertTrue((destination / 'assets/fonts/Invented-Regular.ttf').is_file())
+            self.assertFalse((destination / 'assets').exists())
+            self.assertEqual((destination / 'pubspec.yaml').read_bytes(), pubspec)
+            self.assertEqual(receipt['asset_scope'], 'no-app-assets')
 
     def test_allowed_extension_does_not_make_symlink_safe(self):
         with tempfile.TemporaryDirectory() as temporary:

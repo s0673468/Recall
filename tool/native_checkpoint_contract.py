@@ -6,8 +6,8 @@ from pathlib import PurePosixPath
 
 SCHEMA='recall-native-outbox-cost/v1'
 PACKAGE='com.german.recall.syntheticbenchmark'
-FIXTURE_SHA='e44ce52bf7314d2cbd98fc2c08f3f60495caf8a7da3df6c02a76ac1745b24363'
-SOURCE='4eac9a9b397ba6509ab87fd66c61d3c1d9f6a37a'
+FIXTURE_SHA='e9a091c2d30a0d1cb9d2503b60c4603c1242b04785dbc7ab79fcbdd4b0302997'
+SOURCE='b468dbac7f99baf87544af1249819905e1357489'
 BASE_CONTROLLER='72aa7e8f9ff0e40a4291e5a1d2fd8f7d68919f17302f0a24f18242989bc0ed6a'
 CHECKPOINT_CONTROLLER='cebf3ed305c01ce1f7da7f58057681b48f353df0840c557b4ebcabcedd0c2b51'
 STORE_SHA='59ec9bd265eae9816278c23673a27598594d93e083c0f21666025a35c98edc12'
@@ -65,7 +65,7 @@ def validate_provenance(value,variant,source_commit=SOURCE):
     by_path={row['path']:row['sha256'] for row in manifest}
     require(by_path.get('lib/features/review/application/review_controller.dart')==value['controller_sha256'] and by_path.get('lib/features/review/data/local_review_store.dart')==STORE_SHA and by_path.get('tool/fixtures/synthetic_native_outbox_cost_main.dart')==FIXTURE_SHA,'technical_manifest_binding_invalid')
     cold=value['cold_provenance']
-    require(type(cold) is dict and cold.get('source_commit')==source_commit and cold.get('package')==PACKAGE and cold.get('normal_source_unchanged') is True and cold.get('namespace_and_signing_policy_unchanged') is True and cold.get('test_only_transform') is True and cold.get('actual_cards_articles_media_copied') is False and cold.get('asset_scope')=='technical-fonts-only' and cold.get('application_id_changes')==1,'technical_copy_proof_invalid')
+    require(type(cold) is dict and cold.get('source_commit')==source_commit and cold.get('package')==PACKAGE and cold.get('normal_source_unchanged') is True and cold.get('namespace_and_signing_policy_unchanged') is True and cold.get('test_only_transform') is True and cold.get('actual_cards_articles_media_copied') is False and cold.get('asset_scope')=='no-app-assets' and cold.get('application_id_changes')==1,'technical_copy_proof_invalid')
     return value
 
 # Fixed labels only; never expose an arbitrary exception code as telemetry.
@@ -87,7 +87,7 @@ FAILURE_CODES = {
  'isolated_hosted_ci_required','nonregular_input','gradle_source_pin_changed',
  'application_id_transform_refused','pubspec_source_pin_changed','asset_stanza_refused',
  'owned_temporary_copy_required','new_source_copy_required','source_commit_required',
- 'fixture_helper_missing','technical_fonts_missing','owned_emulator_required',
+ 'fixture_helper_missing','owned_emulator_required',
  'adb_unavailable_or_timeout','adb_command_failed','cold_launch_failed','launch_metrics_missing',
  'aapt_required','apk_inspection_failed','activity_identity_invalid','previous_process_not_gone',
  'airplane_state_invalid_or_unsupported','airplane_target_invalid',
