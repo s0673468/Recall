@@ -24,7 +24,7 @@ authenticated user keep the established sync owner as their fallback.
 | `concept_nodes` | `node_id`, title, module, difficulty, update time | service-role concept sync |
 | `concept_pages` | title, HTML primer, optional SVG hero figure, `extra_figures` (JSON array of at most 3 `{svg, after_paragraph}` inline figures, default `[]`), update time | service-role primer authoring |
 | `deck_counts()` | due/new counts excluding deleted notes/cards and suspended cards | database RPC |
-| `apply_review(...)` | atomic newest-review-wins merge with accumulated counters; a review for a deleted card or one outside the signed-in account is acknowledged with `0` and no log row | database RPC |
+| `apply_review(...)` | atomic newest-review-wins merge with accumulated counters; a review for a deleted card or one outside the resolved owner's account is acknowledged with `0` and no log row | database RPC |
 | `daily_review_stats(p_from date, p_to date)` | authenticated owner’s review counts, new cards, study seconds, and true retention per São Paulo study day | read-only database RPC |
 
 User-owned tables have row-level security. `concept_nodes` and `concept_pages`
@@ -78,7 +78,8 @@ base migration, and keep the private runtime’s `SUPABASE_USER_ID` equal to the
 checked-in importer/schema owner. The importer supplies `user_id` explicitly.
 `apply_review` writes the caller's owner ID explicitly, and signed-in flag
 inserts can use the table default. Row-level security still requires the row
-owner to equal `auth.uid()`.
+owner to equal `auth.uid()`. Review and flag rows must also match the card's
+owner, including writes made by maintenance tools without a signed-in user.
 
 ### Existing production project
 
@@ -96,6 +97,9 @@ Before an approved apply:
    every reported gap; do not treat a failure as permission to apply everything.
 3. Review only the migration files needed to close those gaps, in order.
 4. Apply one file at a time and stop on the first error.
+
+`013` validates existing review and flag links. If any link has a different
+owner from its card, the migration rolls back and preserves the rows.
 
 ## Verification
 
@@ -153,9 +157,9 @@ The safe rollback is intentionally asymmetric:
 - Roll back `013` with
   [`rollback/013_restore_owner_defaults.sql`](rollback/013_restore_owner_defaults.sql).
   It restores the deployed fixed defaults on all six owner columns and the
-  pre-013 review function. Historical fresh installs had fixed defaults only
-  on `review_log` and `note_flags`; the rollback targets the deployed schema.
-  The schema verifier reports the old defaults until `013` is re-applied.
+  pre-013 review function and card links. Historical fresh installs had fixed
+  defaults only on `review_log` and `note_flags`; the rollback targets the
+  deployed schema. The verifier reports the old defaults until `013` is re-applied.
 
 - Roll back `012` with
   [`rollback/012_drop_daily_review_stats.sql`](rollback/012_drop_daily_review_stats.sql).

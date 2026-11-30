@@ -14,6 +14,16 @@ alter table public.note_flags
 alter table public.user_settings
   alter column user_id set default 'a0000000-0000-4000-8000-000000000001'::uuid;
 
+alter table public.review_log
+  drop constraint if exists review_log_card_id_fkey,
+  add constraint review_log_card_id_fkey foreign key (card_id)
+    references public.cards (id) on delete cascade;
+alter table public.note_flags
+  drop constraint if exists note_flags_card_id_fkey,
+  add constraint note_flags_card_id_fkey foreign key (card_id)
+    references public.cards (id) on delete cascade;
+drop index if exists public.cards_id_user_id_key;
+
 create or replace function public.apply_review(
   p_card_id bigint,
   p_guid text,

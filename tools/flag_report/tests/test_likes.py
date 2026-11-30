@@ -21,5 +21,5 @@ class LikeReportTest(unittest.TestCase):
 
     def test_report_fetches_only_open_preferences(self):
         with mock.patch.object(report, '_request', return_value=[]) as request:
-            self.assertEqual(report.fetch_flags('fixture', 'fixture'), [])
+            self.assertEqual(report.fetch_flags('fixture', 'fixture', 'b0000000-0000-4000-8000-000000000002'), [])
         self.assertEqual(request.call_args.kwargs['params']['status'], 'eq.open')

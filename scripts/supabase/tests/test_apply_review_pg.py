@@ -251,6 +251,32 @@ class ApplyReviewPostgresTests(unittest.TestCase):
         self.assertEqual(self.card(2), "0|0|0|f")
         self.assertEqual(self.card(3), "0|0|0|f")
 
+    def test_review_and_flag_writes_require_the_card_owner(self):
+        for owner, other_card in ((OWNER, 3), (OTHER, 2)):
+            statements = (
+                ("review_log", "rating, rating_at", "3, now()"),
+                ("note_flags", "reason, flagged_at", "'wrong', now()"),
+            )
+            for table, columns, values in statements:
+                with self.subTest(owner=owner, table=table):
+                    with self.assertRaisesRegex(SqlError, "23503"):
+                        self.psql(self.db,
+                                  f"insert into public.{table} (card_id, guid, {columns}) "
+                                  f"values ({other_card}, 'invented', {values})", as_user=owner)
+                    self.assertEqual(self.scalar(f"select count(*) from public.{table}"), "0")
+
+    def test_no_jwt_reviews_leave_cards_outside_the_sync_owner_untouched(self):
+        self.scalar(
+            "grant select, insert, update on all tables in schema public to service_role; "
+            "grant usage on all sequences in schema public to service_role")
+        for role in ("postgres", "service_role"):
+            with self.subTest(role=role):
+                for card_id in (3, -1):
+                    self.assertEqual(self.scalar(
+                        f"begin; set local role {role}; {review(card_id, role)}; commit"), "0")
+                self.assertEqual(self.card(3), "0|0|0|f")
+                self.assertEqual(self.scalar("select count(*) from public.review_log"), "0")
+
     def test_service_role_without_jwt_keeps_sync_owner_defaults(self):
         self.scalar(
             "grant select, insert, update on all tables in schema public to service_role; "
@@ -289,14 +315,21 @@ class ApplyReviewPostgresTests(unittest.TestCase):
             "and column_name = 'user_id' order by table_name"
         )
         definition = f"select pg_get_functiondef('{SIGNATURE}'::regprocedure)"
+        card_links = (
+            "select pg_get_constraintdef(oid) from pg_constraint "
+            "where conname in ('review_log_card_id_fkey', 'note_flags_card_id_fkey') "
+            "order by conname"
+        )
         previous_defaults = self.psql(db, defaults)
         previous_definition = self.psql(db, definition)
+        previous_links = self.psql(db, card_links)
         self.psql(db, file=OWNER_DEFAULTS)
         log_id = self.psql(db, review(3, "survives-rollback"), as_user=OTHER)
         self.assertGreater(int(log_id), 0)
         self.psql(db, file=SUPABASE / "rollback" / "013_restore_owner_defaults.sql")
         self.assertEqual(self.psql(db, defaults), previous_defaults)
         self.assertEqual(self.psql(db, definition), previous_definition)
+        self.assertEqual(self.psql(db, card_links), previous_links)
         self.assertEqual(self.psql(db, "select user_id from public.review_log"), OTHER)
         verifier = SUPABASE / "verify" / "verify_schema.sql"
         with self.assertRaisesRegex(SqlError, r"public.decks.user_id.*apply 013"):
@@ -331,9 +364,12 @@ class ApplyReviewPostgresTests(unittest.TestCase):
     def test_repository_verify_scripts_pass(self):
         self.assertIn("VERIFY OK: Recall schema contract",
                       self.psql(self.db, file=SUPABASE / "verify" / "verify_schema.sql"))
+        # The first available card is now outside the SQL editor's fallback owner.
+        self.scalar("update public.cards set deleted = true where id in (1, 2); "
+                    "insert into public.cards (id, note_id, guid) values (4, 2, 'c4')")
         with self.assertRaises(SqlError) as raised:
             self.psql(self.db, file=SUPABASE / "verify" / "verify_apply_review.sql")
-        self.assertIn("VERIFY OK (rolled back; card", str(raised.exception))
+        self.assertIn("VERIFY OK (rolled back; card 4 untouched)", str(raised.exception))
         self.assertEqual(self.scalar("select count(*) from public.review_log"), "0")
 
     def test_verify_scripts_report_a_project_without_008(self):

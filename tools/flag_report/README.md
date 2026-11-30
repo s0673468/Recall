@@ -30,9 +30,10 @@ python -m pip install -r tools/flag_report/requirements.txt
 python tools/flag_report/flag_report.py > /tmp/recall-flag-authoring-queue.md
 ```
 
-The script reads `SUPABASE_URL` and `SUPABASE_SERVICE_KEY`. It also loads an
-optional private `tools/flag_report/.env`; that file is not part of the
-repository.
+The script requires `SUPABASE_URL`, `SUPABASE_SERVICE_KEY`, and `SUPABASE_USER_ID`
+from the environment or a private `tools/flag_report/.env`. It scopes flags,
+notes, and decks to that owner UUID, even when the same note or deck exists in
+another account.
 
 Use `--output PATH` to write the completed report to a local file, or
 `--dry-run` to print the required schema without contacting Supabase.
@@ -44,9 +45,9 @@ for each required projection:
 
 | Table | Required columns |
 | --- | --- |
-| `note_flags` | `card_id`, `guid`, `reason`, `flagged_at` |
-| `notes` | `guid`, `front`, `deck_id` |
-| `decks` | `deck_id`, `name` |
+| `note_flags` | `card_id`, `guid`, `reason`, `flagged_at`, `user_id` |
+| `notes` | `guid`, `front`, `deck_id`, `user_id` |
+| `decks` | `deck_id`, `name`, `user_id` |
 
 Missing tables/columns, malformed rows, a reason outside the fixed live set,
 or missing note/deck context abort the run before any Markdown is written.

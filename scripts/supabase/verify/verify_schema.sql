@@ -341,7 +341,7 @@ begin
     select 1
       from pg_catalog.pg_proc
      where oid = 'public.apply_review(bigint,text,smallint,timestamp with time zone,real,real,timestamp with time zone,smallint,boolean,integer,text,text)'::regprocedure
-       and prosrc like '%foreign_key_violation%'
+       and (prosrc like '%foreign_key_violation%' or prosrc like '%if not found then%return 0;%')
   ) then
     raise exception 'VERIFY FAILED: apply_review predates 008 (a hard-deleted card blocks the outbox)';
   end if;
@@ -359,6 +359,21 @@ begin
          and column_default = v_owner_default
     ) then
       raise exception 'VERIFY FAILED: public.%.user_id must default to the signed-in or sync owner (apply 013)', v_table;
+    end if;
+  end loop;
+
+  foreach v_table in array array['review_log', 'note_flags'] loop
+    if not exists (
+      select 1
+        from pg_catalog.pg_constraint
+       where conrelid = format('public.%I', v_table)::regclass
+         and conname = v_table || '_card_id_fkey'
+         and confrelid = 'public.cards'::regclass
+         and convalidated
+         and pg_get_constraintdef(oid) like
+           'FOREIGN KEY (card_id, user_id) REFERENCES %cards(id, user_id) ON DELETE CASCADE'
+    ) then
+      raise exception 'VERIFY FAILED: public.% must link to a card with the same owner (apply 013)', v_table;
     end if;
   end loop;
 

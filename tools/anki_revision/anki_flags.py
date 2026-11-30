@@ -12,7 +12,7 @@ This script is the ONLY way revision jobs touch that table:
   resolve   mark a flag resolved with a one-line resolution (what the pass did)
   dismiss   mark a flag dismissed (flag was wrong / card already fine)
 
-Reads creds (SUPABASE_URL / SUPABASE_SERVICE_KEY) from the first .env found in
+Reads SUPABASE_URL, SUPABASE_SERVICE_KEY and SUPABASE_USER_ID from the first .env found in
 anki_common.CLOUD_ENV_CANDIDATES — normally ~/Code/_runtime/recall-anki-sync/.env
 — overridable with $ANKI_CLOUD_ENV. Exits with a clear error if none is found.
 Never writes the Anki DB; never writes any Supabase table except note_flags.status,
@@ -31,6 +31,7 @@ import os
 import sys
 import urllib.parse
 import urllib.request
+from uuid import UUID
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import anki_common as ac  # noqa: E402
@@ -41,7 +42,7 @@ LIVE_DB = os.path.expanduser(
 
 
 def creds():
-    """(url, key) from the resolved .env, or the environment. Never silent.
+    """(url, key, owner) from the resolved .env, or the environment. Never silent.
 
     A missing .env used to fall through to whatever SUPABASE_* happened to be
     exported, so a wrong-project or half-set environment looked like success.
@@ -56,9 +57,13 @@ def creds():
     key = conf.get("SUPABASE_SERVICE_KEY") or os.environ.get("SUPABASE_SERVICE_KEY", "")
     if not url or not key:
         sys.exit(f"FATAL: {ac.cloud_env_help()}")
+    try:
+        owner = str(UUID(conf.get("SUPABASE_USER_ID") or os.environ.get("SUPABASE_USER_ID", "")))
+    except ValueError:
+        sys.exit("FATAL: SUPABASE_USER_ID must be a valid owner UUID")
     source = env_path if env_path and conf.get("SUPABASE_URL") else "the environment"
     print(f"[anki_flags] Supabase creds from {source}", file=sys.stderr)
-    return url.rstrip("/"), key
+    return url.rstrip("/"), key, owner
 
 
 def req(url, key, method="GET", path="", params=None, body=None):
@@ -74,12 +79,13 @@ def req(url, key, method="GET", path="", params=None, body=None):
 
 
 def cmd_list(args):
-    url, key = creds()
+    url, key, owner = creds()
     flags = req(
         url,
         key,
         path="note_flags",
         params={
+            "user_id": f"eq.{owner}",
             "status": "eq.open",
             **({"reason": f"eq.{args.reason}"} if getattr(args, "reason", None) else {}),
             "order": "flagged_at.asc",
@@ -126,13 +132,18 @@ def cmd_list(args):
 
 
 def cmd_close(args, status):
-    url, key = creds()
+    url, key, owner = creds()
     rows = req(
         url,
         key,
         method="PATCH",
         path="note_flags",
-        params={"id": f"eq.{args.flag_id}", "status": "eq.open", "reason": "neq.like"},
+        params={
+            "user_id": f"eq.{owner}",
+            "id": f"eq.{args.flag_id}",
+            "status": "eq.open",
+            "reason": "neq.like",
+        },
         body={
             "status": status,
             "resolved_at": dt.datetime.now(dt.timezone.utc).isoformat(),
