@@ -132,7 +132,7 @@ void main() {
     expect(find.text('3 of 4 scheduled reviews remembered.'), findsOneWidget);
     expect(find.byKey(const Key('recall_stats_history_strip')), findsOneWidget);
     expect(find.byKey(const Key('recall_stats_session_strip')), findsNothing);
-    expect(find.byType(ReviewHeatmap), findsNothing);
+    expect(find.byType(ReviewHeatmap), findsOneWidget);
     await tester.tap(
       find.descendant(
         of: find.byKey(const Key('recall_retention_window')),
@@ -170,7 +170,6 @@ void main() {
       expect(find.text('Could not load forecast.'), findsOneWidget);
       await expand(tester, 'Concepts to reinforce');
       expect(find.text('Could not load concepts.'), findsOneWidget);
-      await expand(tester, 'Activity');
       expect(find.byType(ReviewHeatmap), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
@@ -184,9 +183,9 @@ void main() {
         for (var i = 0; i < 40; i++) api.now.add(Duration(days: i % 14)),
       ]);
       await pumpStats(tester, api, width: 320, textScale: 2);
+      expect(find.byType(ReviewHeatmap), findsOneWidget);
       for (final title in [
         'Young and mature cards',
-        'Activity',
         'Work ahead',
         'Concepts to reinforce',
         'Current session',

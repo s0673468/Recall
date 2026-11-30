@@ -67,17 +67,39 @@ void main() {
       semantics.dispose();
     }
   });
+
+  testWidgets('ratings fit at 320 dp and double text size', (tester) async {
+    tester.view.physicalSize = const Size(320, 740);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await _pumpRatingBar(tester, [], textScale: 2);
+
+    for (final (_, label) in _ratings) {
+      final button = tester.getRect(find.widgetWithText(FilledButton, label));
+      final text = tester.getRect(find.text(label));
+      expect(button.width, greaterThanOrEqualTo(48));
+      expect(button.height, greaterThanOrEqualTo(48));
+      expect(button.contains(text.topLeft), isTrue);
+      expect(button.contains(text.bottomRight), isTrue);
+    }
+    expect(tester.takeException(), isNull);
+  });
 }
 
 Future<void> _pumpRatingBar(
   WidgetTester tester,
   List<Rating> events, {
   bool enabled = true,
+  double textScale = 1,
 }) => tester.pumpWidget(
   MaterialApp(
     theme: buildHouseTheme(),
-    home: Scaffold(
-      body: RatingBar(onRate: events.add, enabled: enabled),
+    home: MediaQuery(
+      data: MediaQueryData(textScaler: TextScaler.linear(textScale)),
+      child: Scaffold(
+        body: RatingBar(onRate: events.add, enabled: enabled),
+      ),
     ),
   ),
 );
