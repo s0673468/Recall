@@ -7,6 +7,8 @@ declare
   v_missing text;
   v_table text;
   v_function_def text;
+  v_owner_default constant text :=
+    'COALESCE(auth.uid(), ''a0000000-0000-4000-8000-000000000001''::uuid)';
   v_daily_stats regprocedure := to_regprocedure('public.daily_review_stats(date,date)');
 begin
   with required(table_name, column_name, sql_type) as (
@@ -166,28 +168,6 @@ begin
       raise exception 'VERIFY FAILED: public.% read-only policy is absent or drifted', v_table;
     end if;
   end loop;
-
-  if not exists (
-    select 1 from information_schema.columns
-     where table_schema = 'public'
-       and table_name = 'review_log'
-       and column_name = 'user_id'
-       and is_nullable = 'NO'
-       and column_default is not null
-  ) then
-    raise exception 'VERIFY FAILED: review_log.user_id needs a non-null owner default';
-  end if;
-
-  if not exists (
-    select 1 from information_schema.columns
-     where table_schema = 'public'
-       and table_name = 'note_flags'
-       and column_name = 'user_id'
-       and is_nullable = 'NO'
-       and column_default is not null
-  ) then
-    raise exception 'VERIFY FAILED: note_flags.user_id needs a non-null owner default';
-  end if;
 
   if to_regclass('public.review_log_card_client_event_uidx') is null
      or to_regclass('public.note_flags_card_client_event_uidx') is null then
@@ -365,6 +345,22 @@ begin
   ) then
     raise exception 'VERIFY FAILED: apply_review predates 008 (a hard-deleted card blocks the outbox)';
   end if;
+
+  foreach v_table in array array[
+    'decks', 'notes', 'cards', 'review_log', 'user_settings', 'note_flags'
+  ] loop
+    if not exists (
+      select 1
+        from information_schema.columns
+       where table_schema = 'public'
+         and table_name = v_table
+         and column_name = 'user_id'
+         and is_nullable = 'NO'
+         and column_default = v_owner_default
+    ) then
+      raise exception 'VERIFY FAILED: public.%.user_id must default to the signed-in or sync owner (apply 013)', v_table;
+    end if;
+  end loop;
 
   if not has_function_privilege('authenticated', 'public.deck_counts()', 'EXECUTE')
      or not has_function_privilege(
