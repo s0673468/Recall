@@ -10,6 +10,7 @@ import '../core/platform/recall_platform.dart';
 import '../features/review/application/review_controller.dart';
 import '../features/reminders/application/study_reminder_controller.dart';
 import '../features/review/data/recall_api.dart';
+import '../features/review/presentation/screens/card_search_screen.dart';
 import '../features/review/presentation/screens/decks_screen.dart';
 import '../features/review/presentation/screens/read_screen.dart';
 import '../features/review/presentation/screens/stats_screen.dart';
@@ -112,13 +113,33 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
 
   void _reconcileStudyReminder({bool force = false}) {
     final reminder = widget.reminder;
-    if (reminder == null || widget.controller.currentUser == null) return;
+    final ownerId = widget.controller.currentUser?.id;
+    if (reminder == null || ownerId == null) return;
+    final localOwner = widget.controller.store.isActiveOwner(ownerId);
+    final state = widget.controller.state;
     unawaited(
       reminder.reconcile(
-        dueCount: widget.controller.state.globalDueCount,
-        lastReviewedAt: widget.controller.state.lastReviewedAt,
-        reviewActivityKnown: widget.controller.state.reviewActivityKnown,
+        ownerId: ownerId,
+        dueCount: localOwner && state.globalDueUpdatedAt != null
+            ? state.globalDueCount
+            : null,
+        dueCountUpdatedAt: localOwner ? state.globalDueUpdatedAt : null,
+        lastReviewedAt: localOwner ? state.lastReviewedAt : null,
+        reviewActivityKnown: localOwner && state.reviewActivityKnown,
         force: force,
+      ),
+    );
+  }
+
+  void _openCardSearch() {
+    final controller = widget.controller;
+    final ownerId = controller.currentUser?.id;
+    if (ownerId == null) return;
+    Navigator.of(context).push(
+      buildRecallPageRoute<void>(
+        nativeIos: _nativeIos,
+        builder: (_) =>
+            CardSearchScreen(controller: controller, ownerId: ownerId),
       ),
     );
   }
@@ -152,6 +173,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
       ),
     ),
     DecksScreen(
+      onSearchCards: _openCardSearch,
       key: _decksKey,
       store: widget.controller.store,
       controller: widget.controller,

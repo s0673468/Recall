@@ -1,15 +1,18 @@
 import 'dart:async';
+import 'dart:math';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:health_anki_flutter/features/reminders/application/study_reminder_controller.dart';
+import 'package:health_anki_flutter/features/review/data/local_review_store.dart';
 
 class _FakeStudyReminderPlatform implements StudyReminderPlatform {
   bool permissionGranted = true;
   var permissionRequests = 0;
   final applied = <StudyReminderSettings>[];
   final appliedContexts = <({int? dueCount, bool studiedToday})>[];
+  DateTime? appliedCountTime;
   var cancellations = 0;
   var settingsOpens = 0;
   Object? cancelError;
@@ -32,8 +35,10 @@ class _FakeStudyReminderPlatform implements StudyReminderPlatform {
     StudyReminderSettings settings, {
     required int? dueCount,
     required bool studiedToday,
+    DateTime? dueCountUpdatedAt,
   }) async {
     applied.add(settings);
+    appliedCountTime = dueCountUpdatedAt;
     appliedContexts.add((dueCount: dueCount, studiedToday: studiedToday));
     await beforeApply?.call();
   }
@@ -264,7 +269,7 @@ void main() {
     },
   );
 
-  test('unknown due work cancels a previously active reminder', () async {
+  test('unknown due work drops the count from an active reminder', () async {
     final platform = _FakeStudyReminderPlatform();
     final controller = StudyReminderController(platform: platform);
     addTearDown(controller.dispose);
@@ -282,8 +287,72 @@ void main() {
       lastReviewedAt: null,
       reviewActivityKnown: true,
     );
-    expect(platform.cancellations, cancellations + 1);
+    expect(platform.cancellations, cancellations);
+    expect(platform.appliedContexts.last, (
+      dueCount: null,
+      studiedToday: false,
+    ));
   });
+
+  test(
+    'the latest owner snapshot supplies the reminder count, even with a short queue',
+    () async {
+      final platform = _FakeStudyReminderPlatform();
+      var now = DateTime.utc(2026, 10, 23, 16);
+      final updatedAt = now.subtract(const Duration(minutes: 10));
+      final controller = StudyReminderController(
+        platform: platform,
+        clock: () => now,
+      );
+      addTearDown(controller.dispose);
+      final store = LocalReviewStore(androidLocks: false);
+      const owner = 'sample-a';
+      await store.activateOwner(owner);
+      await controller.initialize(ownerId: owner);
+      await controller.setEnabled(true);
+
+      final random = Random(12);
+      for (var i = 0; i < 40; i++) {
+        final due = random.nextInt(20000) + 1;
+        await store.saveSnapshot(
+          decks: const [],
+          queue: const [],
+          globalDueCount: due,
+          globalDueUpdatedAt: updatedAt,
+        );
+        final snapshot = (await store.loadSnapshot())!;
+        await controller.reconcile(
+          ownerId: owner,
+          dueCount: snapshot.globalDueCount,
+          dueCountUpdatedAt: snapshot.globalDueUpdatedAt,
+          lastReviewedAt: null,
+          reviewActivityKnown: true,
+        );
+        expect(platform.appliedContexts.last.dueCount, due);
+        expect(platform.appliedCountTime, updatedAt);
+      }
+
+      await controller.reconcile(
+        ownerId: 'sample-b',
+        dueCount: 4,
+        dueCountUpdatedAt: updatedAt,
+        lastReviewedAt: null,
+        reviewActivityKnown: true,
+      );
+      expect(platform.appliedContexts.last.dueCount, isNot(4));
+
+      now = now.add(const Duration(days: 1));
+      await controller.reconcile(
+        ownerId: owner,
+        dueCount: 0,
+        dueCountUpdatedAt: updatedAt,
+        lastReviewedAt: null,
+        reviewActivityKnown: true,
+      );
+      expect(platform.appliedContexts.last.dueCount, isNull);
+      expect(platform.appliedCountTime, isNull);
+    },
+  );
 
   test('disabling forwards cancellation despite remaining work', () async {
     final platform = _FakeStudyReminderPlatform();

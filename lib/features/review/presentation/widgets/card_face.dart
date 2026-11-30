@@ -1,12 +1,15 @@
 import 'dart:math' as math;
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_math_fork/flutter_math.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:house_style/house_style.dart';
 
+import '../../data/card_image_cache.dart';
 import '../../domain/cloze.dart';
 import '../../domain/inline_html.dart';
+import 'card_image_scope.dart';
 
 /// Renders a note field. Anki content is light HTML, optionally with cloze
 /// deletions and inline LaTeX delimited by `\( … \)`. The pipeline is:
@@ -699,9 +702,8 @@ class _ClozePill extends StatelessWidget {
   }
 }
 
-/// A note image. Absolute `https` sources render via [Image.network] with a
-/// broken-image fallback; anything relative (Anki `collection.media` that was
-/// never uploaded) shows a small "media not synced" chip.
+/// A note image. Relative Anki media shows the existing "media not synced"
+/// chip. Remote media loads independently of the rest of the card.
 class _ImageFragment extends StatelessWidget {
   final HtmlImage node;
   final TextStyle style;
@@ -712,15 +714,28 @@ class _ImageFragment extends StatelessWidget {
   Widget build(BuildContext context) {
     final Widget image;
     if (node.synced) {
-      image = Image.network(
-        node.url!,
-        fit: BoxFit.contain,
-        excludeFromSemantics: true,
-        errorBuilder: (context, error, stack) => _chip(
-          icon: Icons.broken_image_outlined,
-          label: 'image unavailable',
-        ),
+      final placeholder = _chip(
+        icon: Icons.broken_image_outlined,
+        label: 'image unavailable',
       );
+      final scope = CardImageScope.maybeOf(context);
+      final owner = scope?.owner;
+      image = scope == null
+          ? Image.network(
+              node.url!,
+              fit: BoxFit.contain,
+              excludeFromSemantics: true,
+              errorBuilder: (_, _, _) => placeholder,
+            )
+          : owner == null
+          ? placeholder
+          : _CachedCardImage(
+              key: ValueKey((scope.cache, owner, node.url)),
+              cache: scope.cache,
+              owner: owner,
+              url: node.url!,
+              placeholder: placeholder,
+            );
     } else {
       image = _chip(
         icon: Icons.image_not_supported_outlined,
@@ -760,6 +775,45 @@ class _ImageFragment extends StatelessWidget {
       ),
     );
   }
+}
+
+class _CachedCardImage extends StatefulWidget {
+  const _CachedCardImage({
+    super.key,
+    required this.cache,
+    required this.owner,
+    required this.url,
+    required this.placeholder,
+  });
+
+  final CardImageCache cache;
+  final String owner;
+  final String url;
+  final Widget placeholder;
+
+  @override
+  State<_CachedCardImage> createState() => _CachedCardImageState();
+}
+
+class _CachedCardImageState extends State<_CachedCardImage> {
+  late final _bytes = widget.cache.load(widget.owner, widget.url);
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder<Uint8List?>(
+    future: _bytes,
+    builder: (context, snapshot) {
+      final bytes = snapshot.data;
+      if (bytes == null) return widget.placeholder;
+      return Image.memory(
+        bytes,
+        fit: BoxFit.contain,
+        excludeFromSemantics: true,
+        frameBuilder: (_, child, frame, _) =>
+            frame == null ? widget.placeholder : child,
+        errorBuilder: (_, _, _) => widget.placeholder,
+      );
+    },
+  );
 }
 
 /// Renders the server-side display-math SVG, tinted to the face colour (Anki

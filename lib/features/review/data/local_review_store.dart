@@ -3,10 +3,12 @@ import 'dart:convert';
 import 'dart:math';
 
 import 'package:crypto/crypto.dart';
+import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../domain/daily_review_event.dart';
 import '../domain/study_day.dart';
+import 'card_image_cache.dart';
 import 'catch_up_state.dart';
 import 'deck_count_snapshot.dart';
 import 'local_review_preferences.dart';
@@ -35,6 +37,10 @@ class LocalReviewStore {
     : _androidLocks = androidLocks ?? usesAndroidReviewLocks;
 
   final bool _androidLocks;
+  final cardImages = CardImageCache();
+  final _snapshotRevision = ValueNotifier<int>(0);
+
+  ValueListenable<int> get snapshotRevision => _snapshotRevision;
 
   static const _snapshotKey = 'recall_snapshot_v1';
   static const _deckCountsKey = 'recall_deck_counts_v1';
@@ -262,14 +268,19 @@ class LocalReviewStore {
         }
         _ownerAware = true;
         _activeOwnerScope = scope;
+        cardImages.activate(scope);
       }),
     );
   }
 
-  Future<void> releaseOwner() => _withOutboxLock(() async {
-    _ownerAware = true;
-    _activeOwnerScope = null;
-  });
+  Future<void> releaseOwner() async {
+    final imageRelease = await _withOutboxLock(() async {
+      _ownerAware = true;
+      _activeOwnerScope = null;
+      return (finished: cardImages.release());
+    });
+    await imageRelease.finished;
+  }
 
   String _storageKey(String base, {String? ownerScope}) {
     final scope = ownerScope ?? _activeOwnerScope;
@@ -299,7 +310,7 @@ class LocalReviewStore {
       // before; an empty allowList keeps the old snapshot off the channel.
       final prefs = await _prefsFor(const []);
       if (canWrite != null && !canWrite()) return;
-      await prefs.setString(
+      final stored = await prefs.setString(
         snapshotKey,
         jsonEncode({
           'savedAt': DateTime.now().toUtc().toIso8601String(),
@@ -309,7 +320,23 @@ class LocalReviewStore {
           'queue': [for (final c in queue) c.toJson()],
         }),
       );
+      if (stored) _snapshotRevision.value++;
     });
+  }
+
+  /// Read only snapshot values for the currently active authenticated owner.
+  /// The local writer knows every snapshot key created by this process.
+  Future<List<String>> searchSnapshots(String ownerId) async {
+    if (!isActiveOwner(ownerId)) return const [];
+    final prefix = _snapshotStorageKey(null);
+    final writer = await _writerPrefs;
+    final keys = {
+      prefix,
+      ...writer.getKeys().where((key) => key.startsWith('$prefix:deck:')),
+    };
+    final prefs = await _prefsFor(keys);
+    if (!isActiveOwner(ownerId)) return const [];
+    return [for (final key in keys) ?prefs.getString(key)];
   }
 
   Future<

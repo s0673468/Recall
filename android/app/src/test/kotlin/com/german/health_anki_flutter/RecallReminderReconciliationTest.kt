@@ -4,6 +4,7 @@ import android.app.AlarmManager
 import android.content.Context
 import java.util.Calendar
 import java.util.TimeZone
+import kotlin.random.Random
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -129,6 +130,39 @@ class RecallReminderReconciliationTest {
             assertEquals(0, shadowOf(manager).scheduledAlarms.size)
             assertFalse(RecallReminderScheduler.consume(context, at(19, 0)))
         }
+    }
+
+    @Test
+    fun notificationReadsTheLatestCountAndNeverPrintsAnUnknownOrStaleCount() {
+        val random = Random(53)
+        val generic = "A short review now keeps tomorrow’s queue lighter."
+        fun body(at: Long): String = RecallReminderNotifications.body(
+            RecallReminderScheduler.currentDueCount(context, at),
+            generic = { generic },
+            counted = { if (it == 1) "1 card due" else "$it cards due" },
+        )
+        val delivery = at(19, 0)
+        for (dueCount in listOf(1, 12) + List(32) { random.nextInt(2, 20_001) }) {
+            apply(settings.copy(dueCount = dueCount, dueCountUpdatedAt = nowMillis))
+            assertEquals(dueCount, RecallReminderScheduler.currentDueCount(context, delivery))
+            val unit = if (dueCount == 1) "card" else "cards"
+            assertEquals("$dueCount $unit due", body(delivery))
+            assertEquals(generic, body(at(19, 0, day = 24)))
+        }
+
+        for (unknown in listOf(
+            settings.copy(dueCount = null),
+            settings.copy(dueCountUpdatedAt = null),
+            settings.copy(dueCountUpdatedAt = at(20, 0)),
+        )) {
+            apply(unknown)
+            assertEquals(generic, body(delivery))
+        }
+
+        apply(settings.copy(dueCount = 12, dueCountUpdatedAt = nowMillis))
+        println("Reminder sample: ${body(delivery)}")
+        RecallReminderScheduler.cancel(context)
+        assertEquals(generic, body(delivery))
     }
 
     private fun apply(value: RecallReminderSettings) =

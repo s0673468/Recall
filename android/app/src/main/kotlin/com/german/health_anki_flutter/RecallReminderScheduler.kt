@@ -18,6 +18,8 @@ object RecallReminderScheduler {
     private const val activeKey = "active"
     private const val hourKey = "hour"
     private const val minuteKey = "minute"
+    private const val dueCountKey = "due_count"
+    private const val dueCountUpdatedAtKey = "due_count_updated_at_ms"
     private const val triggerAtKey = "trigger_at_ms"
     private const val suppressedDayKey = "suppressed_study_day_ms"
     private const val requestCode = 5103
@@ -27,9 +29,7 @@ object RecallReminderScheduler {
         settings: RecallReminderSettings,
         nowMillis: Long = System.currentTimeMillis(),
     ) {
-        // A positive last-known workload permits future neutral nudges. Never
-        // persist/repeat a count, infer work from unknown data, or fetch cards here.
-        if (!settings.enabled || (settings.dueCount ?: 0) <= 0) {
+        if (!settings.enabled || settings.dueCount == 0) {
             cancel(context)
             return
         }
@@ -44,6 +44,15 @@ object RecallReminderScheduler {
             .putBoolean(activeKey, true)
             .putInt(hourKey, settings.hour)
             .putInt(minuteKey, settings.minute)
+            .remove(dueCountKey)
+            .remove(dueCountUpdatedAtKey)
+        // Persist only the aggregate from the active owner's latest local
+        // review snapshot. Owner release cancels and removes this record.
+        val dueCount = settings.dueCount
+        val updatedAt = settings.dueCountUpdatedAt
+        if (dueCount != null && dueCount > 0 && updatedAt != null) {
+            edit.putInt(dueCountKey, dueCount).putLong(dueCountUpdatedAtKey, updatedAt)
+        }
         if (settings.studiedToday) {
             RecallReminderNotifications.dismiss(context)
             edit.putLong(
@@ -89,6 +98,18 @@ object RecallReminderScheduler {
         // Keep the recurrence and time so native delivery can rearm without Dart.
         val recordCommitted = prefs.edit().putLong(suppressedDayKey, day).commit()
         return RecallReminderDeliveryEligibility.canDeliver(wasActive, recordCommitted)
+    }
+
+    internal fun currentDueCount(context: Context, nowMillis: Long): Int? {
+        val prefs = preferences(context)
+        if (!prefs.getBoolean(activeKey, false)) return null
+        val dueCount = prefs.getInt(dueCountKey, 0)
+        val updatedAt = prefs.getLong(dueCountUpdatedAtKey, 0L)
+        return dueCount.takeIf {
+            it > 0 && updatedAt in 1..nowMillis &&
+                !RecallWidgetFreshness.isStale(true, updatedAt, nowMillis) &&
+                RecallReminderTime.studyDay(updatedAt) == RecallReminderTime.studyDay(nowMillis)
+        }
     }
 
     private fun suppressedDay(context: Context): Long =

@@ -642,6 +642,7 @@ class AcceptanceReminderPlatform implements StudyReminderPlatform {
     StudyReminderSettings settings, {
     required int? dueCount,
     required bool studiedToday,
+    DateTime? dueCountUpdatedAt,
   }) async {
     applied = settings;
   }

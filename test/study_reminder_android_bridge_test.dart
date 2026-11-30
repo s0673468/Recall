@@ -49,10 +49,12 @@ void main() {
   test(
     'Android receives the exact eligibility and local reminder time',
     () async {
+      final updatedAt = DateTime.utc(2026, 10, 23, 18);
       await platform.apply(
         const StudyReminderSettings(enabled: true, hour: 23, minute: 59),
         dueCount: 7,
         studiedToday: false,
+        dueCountUpdatedAt: updatedAt,
       );
       await platform.apply(
         const StudyReminderSettings(enabled: false, hour: 0, minute: 0),
@@ -67,6 +69,7 @@ void main() {
           'minute': 59,
           'dueCount': 7,
           'studiedToday': false,
+          'dueCountUpdatedAt': updatedAt.millisecondsSinceEpoch,
         },
         {
           'enabled': false,

@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import '../core/widgets/recall_widget_bridge.dart';
 import '../features/auth/presentation/recall_sign_in_screen.dart';
 import '../core/widgets/recall_surfaces.dart';
+import '../features/review/presentation/widgets/card_image_scope.dart';
 import '../navigation/app_shell.dart';
 import '../theme/ui_tokens.dart';
 import 'recall_dependencies.dart';
@@ -75,10 +76,19 @@ class RecallApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    String? owner() => dependencies.reviewController.currentUser?.id;
-    return ListenableSelector<String?>(
-      listenable: dependencies.reviewController,
-      select: owner,
+    final controller = dependencies.reviewController;
+    final store = controller.store;
+    String? owner() => controller.currentUser?.id;
+    String? imageOwner() {
+      final id = owner();
+      return id != null && store.isActiveOwner(id)
+          ? store.activeOwnerScope
+          : null;
+    }
+
+    return ListenableSelector<({String? owner, String? imageOwner})>(
+      listenable: controller,
+      select: () => (owner: owner(), imageOwner: imageOwner()),
       builder: (context) => MaterialApp(
         // Drop all mounted account data, including pushed primer/settings
         // routes, on a direct account switch.
@@ -87,6 +97,11 @@ class RecallApp extends StatelessWidget {
         debugShowCheckedModeBanner: false,
         theme: buildHouseTheme(),
         scrollBehavior: const AppScrollBehavior(),
+        builder: (context, child) => CardImageScope(
+          cache: store.cardImages,
+          owner: imageOwner(),
+          child: child!,
+        ),
         home: _RecallRoot(dependencies: dependencies),
       ),
     );

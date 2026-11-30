@@ -69,9 +69,9 @@ class RecallReminderRecurrenceTest {
     }
 
     @Test
-    fun zeroUnknownOrDisabledWorkCannotDeliverOrRestore() {
+    fun zeroOrDisabledWorkCannotDeliverOrRestore() {
         for (ineligible in listOf(
-            settings.copy(dueCount = 0), settings.copy(dueCount = null), settings.copy(enabled = false),
+            settings.copy(dueCount = 0), settings.copy(enabled = false),
         )) {
             RecallReminderScheduler.apply(context, settings, at(23, 10))
             RecallReminderScheduler.apply(context, ineligible, at(23, 12))

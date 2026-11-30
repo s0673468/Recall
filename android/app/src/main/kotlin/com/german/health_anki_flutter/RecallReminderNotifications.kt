@@ -47,6 +47,15 @@ internal object RecallReminderNotifications {
     const val channelId = "recall_study_reminders"
     const val notificationId = 5104
 
+    fun body(context: Context, nowMillis: Long): String = body(
+        RecallReminderScheduler.currentDueCount(context, nowMillis),
+        generic = { context.getString(R.string.reminder_body) },
+        counted = { context.resources.getQuantityString(R.plurals.reminder_due_count, it, it) },
+    )
+
+    internal fun body(count: Int?, generic: () -> String, counted: (Int) -> String): String =
+        if (count == null) generic() else counted(count)
+
     fun dismiss(context: Context) {
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         manager.cancel(notificationId)
