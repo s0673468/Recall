@@ -129,6 +129,111 @@ void main() {
     }),
   );
 
+  test(
+    'an expired restored owner can edit reminders through offline refresh',
+    () async {
+      Session session(String owner, DateTime expiry) {
+        final payload = base64Url.encode(
+          utf8.encode(
+            jsonEncode({'exp': expiry.millisecondsSinceEpoch ~/ 1000}),
+          ),
+        );
+        return Session(
+          accessToken: 'fixture.$payload.synthetic',
+          tokenType: 'bearer',
+          refreshToken: 'fixture-refresh',
+          user: _session(owner).user,
+        );
+      }
+
+      SharedPreferences.setMockInitialValues({
+        'recall_study_reminder_enabled:$a': true,
+        'recall_study_reminder_hour:$a': 6,
+        'recall_study_reminder_hour:$b': 9,
+      });
+      final alarm = _Alarm();
+      final reminder = StudyReminderController(
+        platform: alarm,
+        clock: () => now,
+      );
+      addTearDown(reminder.dispose);
+      final expired = session(a, DateTime.utc(2000));
+      Session? current = expired;
+      final auth = RecallReminderAuth(
+        reminder: reminder,
+        readSession: () => current,
+      );
+      var offline = true;
+      final client = RecallReminderAuthClient(
+        MockClient((_) async {
+          if (offline) throw http.ClientException('synthetic offline');
+          return http.Response('{}', 200);
+        }),
+        auth,
+      );
+      addTearDown(client.close);
+      final endpoint = Uri.parse(
+        'https://fixture.invalid/auth/v1/token?grant_type=refresh_token',
+      );
+
+      await reminder.invalidateOwner();
+      await expectLater(
+        client.post(endpoint),
+        throwsA(isA<http.ClientException>()),
+      );
+      await auth.activateOwner(b);
+      expect(reminder.value.enabled, isFalse);
+      await auth.activateOwner(a);
+      expect(reminder.value.enabled, isTrue);
+      expect(reminder.value.hour, 6);
+      expect(await reminder.setEnabled(false), isTrue);
+      expect(await reminder.setEnabled(true), isTrue);
+      await reminder.setTime(hour: 7, minute: 15);
+
+      await expectLater(
+        client.post(endpoint),
+        throwsA(isA<http.ClientException>()),
+      );
+      expect(reminder.value.formattedTime, '07:15');
+      await reminder.reconcile(
+        ownerId: a,
+        dueCount: 12,
+        dueCountUpdatedAt: now,
+        lastReviewedAt: null,
+        reviewActivityKnown: true,
+      );
+      expect(alarm.storedOwner, isNot(reminderSessionKey(expired)));
+      expect(auth.canVerify(a), isFalse);
+      expect(auth.verifyDelivery(alarm.candidate), isFalse);
+
+      offline = false;
+      await client.post(endpoint);
+      await auth.activateOwner(a);
+      expect(reminder.value.formattedTime, '19:00');
+      final future = DateTime.now().add(const Duration(days: 1));
+      final refreshed = session(a, future);
+      current = refreshed;
+      await auth.activateOwner(a);
+      expect(reminder.value.formattedTime, '07:15');
+      expect(alarm.storedOwner, reminderSessionKey(refreshed));
+      expect(auth.canVerify(a), isTrue);
+
+      await client.post(endpoint);
+      current = session(b, future);
+      await auth.activateOwner(a);
+      expect(reminder.value.formattedTime, '19:00');
+      await auth.activateOwner(b);
+      expect(reminder.value.formattedTime, '09:00');
+      expect(reminder.value.enabled, isFalse);
+
+      await auth.withAuthChange(() async => current = null);
+      await reminder.releaseOwner();
+      await auth.activateOwner(a);
+      expect(reminder.value.formattedTime, '19:00');
+      expect(reminder.value.enabled, isFalse);
+    },
+  );
+
   test('the saved alarm follows refreshes throughout account setup', () async {
     const config = RecallConfig(
       url: 'https://fixture.invalid',

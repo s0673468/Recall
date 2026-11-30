@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -250,6 +251,56 @@ void main() {
       expect(platform.appliedCountTime, stamp == now ? now : null);
     }
     expect(platform.cancellations, cancellations);
+  });
+
+  testWidgets('only Android drops a stale positive reminder count', (
+    tester,
+  ) async {
+    for (final target in [TargetPlatform.android, TargetPlatform.linux]) {
+      debugDefaultTargetPlatformOverride = target;
+      var now = DateTime.utc(2027, 1, 1, 2, 59, 59);
+      final platform = _FakeStudyReminderPlatform();
+      final controller = StudyReminderController(
+        platform: platform,
+        clock: () => now,
+      );
+      try {
+        const owner = 'synthetic-owner';
+        const count = 7;
+        final staleCount = target == TargetPlatform.android ? null : count;
+        await controller.activateOwner(owner);
+        await controller.setEnabled(true);
+        final beforeMidnight = now;
+
+        Future<void> reconcile(DateTime? updatedAt) => controller.reconcile(
+          ownerId: owner,
+          dueCount: count,
+          dueCountUpdatedAt: updatedAt,
+          lastReviewedAt: beforeMidnight,
+          reviewActivityKnown: true,
+        );
+
+        for (final stamp in [
+          null,
+          now.subtract(const Duration(hours: 13)),
+          now.subtract(const Duration(days: 1)),
+        ]) {
+          await reconcile(stamp);
+          expect(platform.appliedContexts.last.dueCount, staleCount);
+        }
+        await reconcile(now);
+        expect(platform.appliedContexts.last.dueCount, count);
+        expect(platform.appliedContexts.last.studiedToday, isTrue);
+
+        now = DateTime.utc(2027, 1, 1, 3);
+        await tester.pump(const Duration(seconds: 1, milliseconds: 1));
+        expect(platform.appliedContexts.last.dueCount, staleCount);
+        expect(platform.appliedContexts.last.studiedToday, isFalse);
+      } finally {
+        controller.dispose();
+        debugDefaultTargetPlatformOverride = null;
+      }
+    }
   });
 
   test(

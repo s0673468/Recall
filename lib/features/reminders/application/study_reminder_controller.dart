@@ -485,9 +485,16 @@ class StudyReminderController extends ChangeNotifier {
     final now = clock().toLocal();
     final studiedToday = _studiedToday(now);
     final updatedAt = _dueCountUpdatedAt;
-    final dueCount = _isFresh(updatedAt, now) && _dueChanges == 0
-        ? _dueCount
-        : null;
+    final int? dueCount;
+    if (recallRunsAsNativeAndroid()) {
+      dueCount = _isFresh(updatedAt, now) && _dueChanges == 0
+          ? _dueCount
+          : null;
+    } else {
+      dueCount = _reviewActivityKnown && (_dueCount ?? 0) > 0
+          ? _dueCount
+          : null;
+    }
     final signature = [
       next.enabled,
       next.hour,

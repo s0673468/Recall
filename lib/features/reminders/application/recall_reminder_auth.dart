@@ -18,6 +18,8 @@ String reminderSessionKey(Session session) => sha256
     .toString()
     .substring(0, 32);
 
+enum _LocalReminderOwner { available, active }
+
 /// A native reminder must forget its owner before GoTrue can change its
 /// session. The auth stream alone arrives after that change.
 class RecallReminderAuth {
@@ -27,6 +29,7 @@ class RecallReminderAuth {
   int _interactiveChanges = 0;
   Completer<void>? _interactiveSettled;
   Session? _unverifiedSession;
+  _LocalReminderOwner? _localOwner;
   bool _authMutationStarted = false;
 
   RecallReminderAuth({required this.reminder, required this.readSession});
@@ -54,10 +57,30 @@ class RecallReminderAuth {
   }
 
   Future<void> activateOwner(String ownerId) {
-    if (!canVerify(ownerId)) return Future<void>.value();
-    // Preferences may have loaded across a refresh. Bind the current token
-    // before initialize can select an owner with a random marker.
-    recordOwner(ownerId).ignore();
+    final session = readSession();
+    if (_interactiveChanges != 0 ||
+        session == null ||
+        session.user.id != ownerId) {
+      return Future<void>.value();
+    }
+    if (canVerify(ownerId)) {
+      // Preferences may have loaded across a refresh. Bind the current token
+      // before initialize can select an owner with a random marker.
+      recordOwner(ownerId).ignore();
+    } else {
+      final unverified = identical(session, _unverifiedSession);
+      final canUseLocalSettings = unverified
+          ? _localOwner != null
+          : session.isExpired;
+      if (!canUseLocalSettings) return Future<void>.value();
+      if (!unverified || _localOwner != _LocalReminderOwner.active) {
+        // Load only this account's local settings. The controller generates
+        // a marker that cannot match the saved session's delivery proof.
+        reminder.invalidateOwner().ignore();
+        _unverifiedSession = session;
+        _localOwner = _LocalReminderOwner.active;
+      }
+    }
     return reminder.activateOwner(ownerId);
   }
 
@@ -107,7 +130,30 @@ class RecallReminderAuth {
   void _invalidate() {
     _authMutationStarted = true;
     _unverifiedSession = readSession();
+    _localOwner = null;
     reminder.invalidateOwner().ignore();
+  }
+
+  void _startRefresh(Session? session) {
+    _authMutationStarted = true;
+    if (identical(session, _unverifiedSession) &&
+        _localOwner == _LocalReminderOwner.active) {
+      return;
+    }
+    _invalidate();
+    if (session != null && _interactiveChanges == 0) {
+      _localOwner = _LocalReminderOwner.available;
+    }
+  }
+
+  void _finishRefresh(Session? session) {
+    if (!identical(session, _unverifiedSession) ||
+        !identical(session, readSession())) {
+      return;
+    }
+    final localOwnerActive = _localOwner == _LocalReminderOwner.active;
+    _localOwner = null;
+    if (localOwnerActive) reminder.invalidateOwner().ignore();
   }
 }
 
@@ -122,11 +168,19 @@ class RecallReminderAuthClient extends http.BaseClient {
   @override
   Future<http.StreamedResponse> send(http.BaseRequest request) async {
     final url = request.url;
-    if (url.path.endsWith('/auth/v1/token') &&
-        url.queryParameters['grant_type'] == 'refresh_token') {
-      _auth._invalidate();
+    if (!url.path.endsWith('/auth/v1/token') ||
+        url.queryParameters['grant_type'] != 'refresh_token') {
+      return _client.send(request);
     }
-    return _client.send(request);
+
+    final session = _auth.readSession();
+    _auth._startRefresh(session);
+    final response = await _client.send(request);
+    // GoTrue retries transport errors and 5xx responses without changing the
+    // session. Other responses can replace or revoke it, so clear the local
+    // owner before GoTrue receives them.
+    if (response.statusCode < 500) _auth._finishRefresh(session);
+    return response;
   }
 
   @override
