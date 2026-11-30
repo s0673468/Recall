@@ -14,6 +14,7 @@ object RecallContracts {
     const val backgroundSyncChannel = "com.german.ankiReview/backgroundSync"
     const val studyReminderChannel = "com.german.ankiReview/studyReminder"
     const val widgetChannel = "com.german.ankiReview/widget"
+    const val cardImageCacheChannel = "com.german.ankiReview/cardImageCache"
     const val operationalDiagnosticsChannel =
         "com.german.ankiReview/operationalDiagnostics"
     const val studyUri = "recall://study"

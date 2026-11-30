@@ -1,14 +1,20 @@
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:path_provider/path_provider.dart';
+import 'package:flutter/services.dart' show MethodChannel;
 
 import 'card_image_disk.dart';
 
 CardImageDisk createCardImageDisk() => FileCardImageDisk(
-  directory: () async => Directory(
-    '${(await getTemporaryDirectory()).path}/recall-card-images-v1',
-  ),
+  directory: () async {
+    // Recall's Android engine leaves the path_provider JNI plugins unregistered.
+    const channel = MethodChannel('com.german.ankiReview/cardImageCache');
+    final path = await channel.invokeMethod<String>('cacheDirectory');
+    if (path == null || path.isEmpty) {
+      throw const FileSystemException('App cache directory unavailable');
+    }
+    return Directory('$path/recall-card-images-v1');
+  },
 );
 
 class FileCardImageDisk implements CardImageDisk {

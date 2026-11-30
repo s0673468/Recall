@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show MethodChannel;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:health_anki_flutter/features/review/data/card_image_cache.dart';
 import 'package:health_anki_flutter/features/review/data/card_image_disk_io.dart';
@@ -10,6 +11,7 @@ import 'package:health_anki_flutter/features/review/presentation/widgets/card_fa
 import 'package:health_anki_flutter/features/review/presentation/widgets/card_image_scope.dart';
 
 void main() {
+  final binding = TestWidgetsFlutterBinding.ensureInitialized();
   const image = 'https://sample.invalid/figures/one.png';
   const ownerA = 'aaaaaaaaaaaaaaaaaaaaaaaa';
   const ownerB = 'bbbbbbbbbbbbbbbbbbbbbbbb';
@@ -56,13 +58,28 @@ void main() {
   });
 
   test('only the same owner can reopen a cached file offline', () async {
-    final online = CardImageCache(disk: disk, fetch: (_) async => sample)
-      ..activate(ownerA);
+    const channel = MethodChannel('com.german.ankiReview/cardImageCache');
+    binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (
+      call,
+    ) async {
+      expect(call.method, 'cacheDirectory');
+      return directory.path;
+    });
+    addTearDown(
+      () => binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        channel,
+        null,
+      ),
+    );
+    final online = CardImageCache(fetch: (_) async => sample)..activate(ownerA);
     expect(await online.load(ownerA, image), sample);
+    final ownerDirectory = Directory(
+      '${directory.path}/recall-card-images-v1/$ownerA',
+    );
+    expect(await ownerDirectory.exists(), isTrue);
 
     int requests = 0;
     final offline = CardImageCache(
-      disk: disk,
       fetch: (_) async {
         requests++;
         throw StateError('Synthetic offline');
@@ -76,7 +93,7 @@ void main() {
     expect(requests, 1);
 
     await offline.release();
-    expect(await Directory('${directory.path}/$ownerA').exists(), isFalse);
+    expect(await ownerDirectory.exists(), isFalse);
     offline.activate(ownerA);
     expect(await offline.load(ownerA, image), isNull);
   });

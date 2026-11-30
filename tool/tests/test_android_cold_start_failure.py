@@ -52,8 +52,7 @@ class TechnicalAssetManifestTests(unittest.TestCase):
         manifest = (SCRIPT.parent.parent / 'pubspec.yaml').read_bytes()
         sdk_test = b'  integration_test:\n    sdk: flutter\n'
         self.assertIn(sdk_test, manifest.split(b'dev_dependencies:', 1)[1])
-        before_media_search = manifest.replace(
-            b'  path_provider: 2.1.6\n  unorm_dart: 0.3.2\n', b'', 1)
+        before_media_search = manifest.replace(b'  unorm_dart: 0.3.2\n', b'', 1)
         self.assertEqual(consumer.pubspec_pin_sha(before_media_search),
                          '69a6e06cc5a27c06c4132de6de054f6be6ef3bc5291a3667a0c412c8b449c255')
         runtime, dev = before_media_search.split(b'dev_dependencies:', 1)
