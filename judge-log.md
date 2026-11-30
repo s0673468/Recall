@@ -44,3 +44,27 @@ Try on the phone:
 3. Tap "..." at the top right. Check the sheet lists Session options, Flag card and Settings, then tap Cancel.
 4. Tap Stats. Check the big percentage and the Activity grid are both visible without opening anything.
 5. Turn on airplane mode. Tap Decks, then "Search cards", type a word from a card you know. Check results appear and a card opens; if it has a picture, check the picture shows. Turn airplane mode off.
+
+## 2026-11-30 13:04 UTC | moment 2 (phone note, build 2, 1.1.0+2021) | judges: claude-opus-5.5-medium
+
+hold: No
+
+Direction: a quiet follow-up to this morning's 2020. Recall looks the same; the work this time is underneath and in how it talks to Track.
+
+Element by element:
+- Track link: tapping "Track" on the Stats screen used to do nothing when Track could not open. Now it says "Could not open Track." instead of failing silently.
+- Inside: unused code and an unused package were removed, so the app is a little lighter. Nothing you can see changes.
+- Everything else (Study, Stats, Decks, Read, Settings, offline search and pictures) is unchanged from 2020.
+
+Proposals (not in this build):
+1. Fable's build-1 ideas are still open: like/dislike into the "..." menu, "11,113" with a comma, Settings in everyday words, a little air above card pictures.
+2. Build 3 (tomorrow) brings back the "N cards due" reminder.
+
+Cut from this build: the "N cards due" reminder is still the general line; it returns in build 3.
+
+Try on the phone:
+1. Open Recall, tap Stats, then the "Track" pill under the counts. Check Track opens.
+2. From Track's Today screen, tap the Recall row. Check Recall opens on Study.
+3. Review two cards, then close and reopen Recall. Check your counts carried over.
+
+Checked before sending: emulator run on the M3: installs over 2020 with the same signing key and keeps its files, starts with no crash, and the real server answers sign-in. Steps that need your account were not run there.
