@@ -30,10 +30,11 @@ python -m pip install -r tools/flag_report/requirements.txt
 python tools/flag_report/flag_report.py > /tmp/recall-flag-authoring-queue.md
 ```
 
-The script requires `SUPABASE_URL`, `SUPABASE_SERVICE_KEY`, and `SUPABASE_USER_ID`
-from the environment or a private `tools/flag_report/.env`. It scopes flags,
-notes, and decks to that owner UUID, even when the same note or deck exists in
-another account.
+The script requires `SUPABASE_URL` and `SUPABASE_SERVICE_KEY` from the environment
+or a private `tools/flag_report/.env`. Set `SUPABASE_USER_ID` to use a specific
+owner UUID, or omit it to use the importer's default owner. The report scopes
+flags, notes, and decks to that owner, even when the same note or deck exists
+in another account.
 
 Use `--output PATH` to write the completed report to a local file, or
 `--dry-run` to print the required schema without contacting Supabase.

@@ -201,10 +201,20 @@ class CollectionTests(unittest.TestCase):
         self.assertNotIn("client_event_id", output)
 
     def test_report_uses_only_the_configured_owner_for_shared_note_and_deck_ids(self) -> None:
+        for setting, owner in (
+            ({}, "a0000000-0000-4000-8000-000000000001"),
+            ({"SUPABASE_USER_ID": OWNER.upper()}, OWNER),
+            ({"SUPABASE_USER_ID": "invalid"}, None),
+            ({"SUPABASE_USER_ID": ""}, None),
+        ):
+            with self.subTest(setting=setting):
+                self.check_report_owner(setting, owner)
+
+    def check_report_owner(self, setting, owner) -> None:
         owner_rows = {
-            "note_flags": [{**FIXED_FLAGS[2], "user_id": OWNER}],
-            "notes": [{**FIXED_NOTES[3], "user_id": OWNER}],
-            "decks": [{**FIXED_DECKS[0], "user_id": OWNER}],
+            "note_flags": [{**FIXED_FLAGS[2], "user_id": owner}],
+            "notes": [{**FIXED_NOTES[3], "user_id": owner}],
+            "decks": [{**FIXED_DECKS[0], "user_id": owner}],
         }
         other_owner = "c0000000-0000-4000-8000-000000000003"
         other_rows = {
@@ -227,18 +237,26 @@ class CollectionTests(unittest.TestCase):
         env = {
             "SUPABASE_URL": "https://example.invalid",
             "SUPABASE_SERVICE_KEY": "fixture",
-            "SUPABASE_USER_ID": OWNER,
+            **setting,
         }
         stdout = io.StringIO()
+        stderr = io.StringIO()
         with (
             mock.patch.dict(os.environ, env, clear=True),
             mock.patch.object(report, "_load_local_env"),
-            mock.patch.object(report, "_request", side_effect=request),
+            mock.patch.object(report, "_request", side_effect=request) as requested,
             contextlib.redirect_stdout(stdout),
-            contextlib.redirect_stderr(io.StringIO()),
+            contextlib.redirect_stderr(stderr),
         ):
-            self.assertEqual(report.main([]), 0)
+            result = report.main([])
 
+        if owner is None:
+            self.assertEqual(result, 2)
+            self.assertIn("SUPABASE_USER_ID must be a valid owner UUID", stderr.getvalue())
+            requested.assert_not_called()
+            return
+
+        self.assertEqual(result, 0)
         self.assertIn("Wrong front", stdout.getvalue())
         self.assertIn("Portuguese", stdout.getvalue())
         self.assertNotIn("Other account", stdout.getvalue())

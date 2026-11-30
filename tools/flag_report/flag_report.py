@@ -24,6 +24,9 @@ import urllib.request
 from typing import Iterable, Mapping, Sequence
 from uuid import UUID
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "anki_revision"))
+
+from anki_common import DEFAULT_SUPABASE_OWNER
 
 FLAG_REASONS = ("wrong", "confusing", "too_long", "duplicate", "dislike", "delete", "like")
 REQUIRED_SCHEMA = {
@@ -482,7 +485,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         )
         return 2
     try:
-        owner = str(UUID(os.environ.get("SUPABASE_USER_ID", "")))
+        owner = str(UUID(os.environ.get("SUPABASE_USER_ID", DEFAULT_SUPABASE_OWNER)))
     except ValueError:
         print("flag_report: SUPABASE_USER_ID must be a valid owner UUID", file=sys.stderr)
         return 2

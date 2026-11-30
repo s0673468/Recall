@@ -12,9 +12,9 @@ This script is the ONLY way revision jobs touch that table:
   resolve   mark a flag resolved with a one-line resolution (what the pass did)
   dismiss   mark a flag dismissed (flag was wrong / card already fine)
 
-Reads SUPABASE_URL, SUPABASE_SERVICE_KEY and SUPABASE_USER_ID from the first .env found in
-anki_common.CLOUD_ENV_CANDIDATES — normally ~/Code/_runtime/recall-anki-sync/.env
-— overridable with $ANKI_CLOUD_ENV. Exits with a clear error if none is found.
+Reads SUPABASE_URL, SUPABASE_SERVICE_KEY and optional SUPABASE_USER_ID from the
+resolved .env or the environment. The .env path is overridable with $ANKI_CLOUD_ENV.
+When the owner setting is absent, it uses the same default owner as the importer.
 Never writes the Anki DB; never writes any Supabase table except note_flags.status,
 resolved_at, resolution.
 
@@ -57,8 +57,11 @@ def creds():
     key = conf.get("SUPABASE_SERVICE_KEY") or os.environ.get("SUPABASE_SERVICE_KEY", "")
     if not url or not key:
         sys.exit(f"FATAL: {ac.cloud_env_help()}")
+    owner_setting = conf.get(
+        "SUPABASE_USER_ID", os.environ.get("SUPABASE_USER_ID", ac.DEFAULT_SUPABASE_OWNER)
+    )
     try:
-        owner = str(UUID(conf.get("SUPABASE_USER_ID") or os.environ.get("SUPABASE_USER_ID", "")))
+        owner = str(UUID(owner_setting))
     except ValueError:
         sys.exit("FATAL: SUPABASE_USER_ID must be a valid owner UUID")
     source = env_path if env_path and conf.get("SUPABASE_URL") else "the environment"

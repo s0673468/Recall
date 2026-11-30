@@ -83,13 +83,25 @@ class LikePreferencesTest(unittest.TestCase):
             self.assertEqual(request.call_args.kwargs['body']['status'], status)
 
     def test_flag_list_and_close_use_the_configured_owner(self):
+        for setting, owner in (
+            ({}, 'a0000000-0000-4000-8000-000000000001'),
+            ({'SUPABASE_USER_ID': OWNER.upper()}, OWNER),
+            ({'SUPABASE_USER_ID': 'invalid'}, None),
+            ({'SUPABASE_USER_ID': ''}, None),
+        ):
+            with self.subTest(setting=setting):
+                self.check_flag_owner(setting, owner)
+
+    def check_flag_owner(self, setting, owner):
         env = {
             'SUPABASE_URL': 'https://fixture.invalid',
             'SUPABASE_SERVICE_KEY': 'fixture',
-            'SUPABASE_USER_ID': OWNER,
+            **setting,
         }
+        flag_list = Namespace(reason=None, json=True, nids_file=None)
+        flag_close = Namespace(flag_id=2, resolution='Synthetic correction')
         with (
-            mock.patch.dict(os.environ, {}, clear=True),
+            mock.patch.dict(os.environ, {'SUPABASE_USER_ID': OWNER} if setting else {}, clear=True),
             mock.patch.object(anki_flags.ac, 'resolve_cloud_env', return_value=Path('fixture.env')),
             mock.patch.object(anki_flags.ac, 'parse_env_file', return_value=env),
             mock.patch.object(anki_flags, 'req', return_value=self.flags()) as request,
@@ -97,11 +109,19 @@ class LikePreferencesTest(unittest.TestCase):
             contextlib.redirect_stdout(io.StringIO()),
             contextlib.redirect_stderr(io.StringIO()),
         ):
-            anki_flags.cmd_list(Namespace(reason=None, json=True, nids_file=None))
-            anki_flags.cmd_close(Namespace(flag_id=2, resolution='Synthetic correction'), 'resolved')
+            if owner is None:
+                with self.assertRaisesRegex(SystemExit, 'SUPABASE_USER_ID must be a valid owner UUID'):
+                    anki_flags.cmd_list(flag_list)
+                with self.assertRaisesRegex(SystemExit, 'SUPABASE_USER_ID must be a valid owner UUID'):
+                    anki_flags.cmd_close(flag_close, 'resolved')
+                request.assert_not_called()
+                return
+
+            anki_flags.cmd_list(flag_list)
+            anki_flags.cmd_close(flag_close, 'resolved')
             self.assertEqual(
                 [call.kwargs['params'].get('user_id') for call in request.call_args_list],
-                [f'eq.{OWNER}', f'eq.{OWNER}'],
+                [f'eq.{owner}', f'eq.{owner}'],
             )
 
 
