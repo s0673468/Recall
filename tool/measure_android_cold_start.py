@@ -19,7 +19,10 @@ import subprocess
 import sys
 import time
 
-from fixture_lifecycle_diagnostic import describe_fixture_lifecycle
+if __package__:
+    from .fixture_lifecycle_diagnostic import describe_fixture_lifecycle
+else:
+    from fixture_lifecycle_diagnostic import describe_fixture_lifecycle
 
 PACKAGE = 'com.german.recall.syntheticbenchmark'
 ORIGINAL_PACKAGE = 'com.german.health_anki_flutter'
