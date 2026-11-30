@@ -452,7 +452,7 @@ void main() {
           expect(controller.state.current, same(card));
           expect(controller.state.current!.toJson(), cardData);
           expect(await store.outbox(), reviews);
-          producerGate!.complete();
+          producerGate.complete();
           await tester.pumpAndSettle();
 
           final outbox = await store.outbox();
