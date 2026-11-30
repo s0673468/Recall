@@ -48,6 +48,9 @@ class _Controller extends ChangeNotifier implements ReviewController {
   }
 
   @override
+  Map<Rating, Duration> previewCurrentIntervals() => const {};
+
+  @override
   Future<void> rate(Rating rating) async {
     currentLiked = false;
     flagNotice = null;
@@ -149,6 +152,14 @@ void main() {
         final undo = find.byKey(const Key('recall_study_undo'));
         expect(undo, findsOneWidget);
         expect(tester.widget<IconButton>(undo).onPressed, isNull);
+        expect(like, findsNothing);
+        expect(dislike, findsNothing);
+        await _capture(tester, '${size.width.toInt()}-${scale}x-front');
+
+        controller.flip();
+        await tester.pump();
+        expect(find.text('First answer'), findsOneWidget);
+        expect(tester.getRect(card), frame);
         expect(like.hitTestable(), findsOneWidget);
         expect(dislike.hitTestable(), findsOneWidget);
         expect(
@@ -156,8 +167,6 @@ void main() {
           lessThanOrEqualTo(tester.getRect(dislike).left),
         );
         expect(tester.getSize(like).shortestSide, greaterThanOrEqualTo(48));
-        await _capture(tester, '${size.width.toInt()}-${scale}x-front');
-
         await tester.tap(like);
         await tester.pump();
         expect(find.byIcon(Icons.thumb_up), findsOneWidget);
@@ -173,10 +182,6 @@ void main() {
           expect(tester.getRect(card), frame);
         }
         controller.showNotice(null);
-        controller.flip();
-        await tester.pump();
-        expect(find.text('First answer'), findsOneWidget);
-        expect(tester.getRect(card), frame);
         await controller.rate(Rating.good);
         for (final elapsed in [0, 16, 50, 120, 250]) {
           await tester.pump(Duration(milliseconds: elapsed));

@@ -232,14 +232,13 @@ void main() {
         find.byKey(const Key('recall_stats_history_strip')),
         findsOneWidget,
       );
+      expect(find.byType(ReviewHeatmap), findsOneWidget);
       expect(tester.takeException(), isNull);
       await _openStatsDetails(tester, 'session');
       expect(
         find.byKey(const Key('recall_stats_session_strip')),
         findsOneWidget,
       );
-      await _openStatsDetails(tester, 'activity');
-      expect(find.byType(ReviewHeatmap), findsOneWidget);
       await _openStatsDetails(tester, 'forecast');
       expect(find.text('Could not load forecast.'), findsOneWidget);
       expect(tester.takeException(), isNull);

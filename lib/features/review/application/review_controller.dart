@@ -198,7 +198,7 @@ class ReviewController extends ChangeNotifier {
     _appliedPrefs = next;
 
     engine.setDesiredRetention(next.desiredRetention);
-    _previewForCardId = null; // rating-button intervals must re-price
+    _previewForCard = null; // rating-button intervals must re-price
     _previewAt = null;
 
     // Only reload once a session-driven load has happened. On the initial
@@ -795,7 +795,7 @@ class ReviewController extends ChangeNotifier {
         aheadExhausted: false,
       ),
     );
-    _previewForCardId = null;
+    _previewForCard = null;
     _previewAt = null;
 
     // Cold start: paint the cached snapshot immediately (a card in hand beats
@@ -1069,7 +1069,7 @@ class ReviewController extends ChangeNotifier {
           ),
         );
       }
-      _previewForCardId = null;
+      _previewForCard = null;
       _previewAt = null;
       // Persist off the critical path — the UI shouldn't wait on storage.
       unawaited(
@@ -1706,7 +1706,7 @@ class ReviewController extends ChangeNotifier {
         .clear(); // the finished queue's positions stop meaning anything
     _hideUndo = null;
     _set(_state.copyWith(loading: true, error: null));
-    _previewForCardId = null;
+    _previewForCard = null;
     _previewAt = null;
 
     try {
@@ -1746,7 +1746,7 @@ class ReviewController extends ChangeNotifier {
           aheadExhausted: queue.isEmpty,
         ),
       );
-      _previewForCardId = null;
+      _previewForCard = null;
       _previewAt = null;
     } catch (error) {
       debugPrint('Recall: keep-going fetch failed (offline?)');
@@ -1810,6 +1810,8 @@ class ReviewController extends ChangeNotifier {
   void flip() {
     if (_state.current != null && !_state.showBack) {
       _interactionGeneration++;
+      _previewForCard = null;
+      _previewAt = null;
       _set(_state.copyWith(showBack: true));
       haptics.reveal();
     }
@@ -1817,7 +1819,7 @@ class ReviewController extends ChangeNotifier {
 
   /// FSRS interval preview for the four rating buttons, cached per card so a
   /// rebuild (e.g. a pending-sync tick) doesn't re-run the scheduler 4×.
-  int? _previewForCardId;
+  ReviewCard? _previewForCard;
   Map<Rating, DateTime> _preview = const {};
   DateTime? _previewAt;
 
@@ -1826,12 +1828,35 @@ class ReviewController extends ChangeNotifier {
   Map<Rating, DateTime> previewCurrent() {
     final card = _state.current;
     if (card == null) return const {};
-    if (_previewForCardId != card.id) {
-      _previewAt = clock().toUtc();
-      _preview = engine.preview(card, now: _previewAt);
-      _previewForCardId = card.id;
+    if (_unconfirmedReview case final retry?
+        when retry.cardId == card.id &&
+            retry.ownerScope == store.activeOwnerScope) {
+      // A retry settles the original rating, so the other choices have no
+      // reliable next interval until that save is resolved.
+      return const {};
+    }
+    if (!identical(_previewForCard, card)) {
+      final at = clock().toUtc();
+      _previewForCard = card;
+      _previewAt = at;
+      try {
+        _preview = Map.unmodifiable(engine.preview(card, now: at));
+      } catch (_) {
+        // Incomplete scheduling data can make a preview unavailable. Keep
+        // the answer usable and omit the interval instead of guessing.
+        _preview = const {};
+      }
     }
     return _preview;
+  }
+
+  Map<Rating, Duration> previewCurrentIntervals() {
+    final due = previewCurrent();
+    final at = _previewAt;
+    if (at == null) return const {};
+    return {
+      for (final entry in due.entries) entry.key: entry.value.difference(at),
+    };
   }
 
   // --- Elapsed time (time-on-card) ---

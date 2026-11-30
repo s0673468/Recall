@@ -257,6 +257,7 @@ class StudyScreen extends StatelessWidget {
           syncErrors: s.syncErrors,
           onUndo: undoable ? controller.undo : null,
           notice: controller.flagNotice,
+          showBack: s.showBack,
           liked: controller.currentLiked,
           onLike: controller.rateInFlight || controller.likeInFlight
               ? null
@@ -265,11 +266,6 @@ class StudyScreen extends StatelessWidget {
               ? null
               : () => unawaited(
                   _absorbRefusedSave(controller.hideCurrent('dislike')),
-                ),
-          onDelete: controller.rateInFlight
-              ? null
-              : () => unawaited(
-                  _absorbRefusedSave(controller.hideCurrent('delete')),
                 ),
           onMore: () => _showStudyOptions(
             context,
@@ -329,6 +325,9 @@ class StudyScreen extends StatelessWidget {
                 onRate: (rating) =>
                     unawaited(_absorbRefusedSave(controller.rate(rating))),
                 enabled: !controller.rateInFlight,
+                intervals: s.showBack
+                    ? controller.previewCurrentIntervals()
+                    : const {},
               ),
             ),
           ],
@@ -418,10 +417,10 @@ class _Header extends StatelessWidget {
   final int pendingSync;
   final int syncErrors;
   final VoidCallback? onUndo;
+  final bool showBack;
   final VoidCallback? onDislike;
   final VoidCallback? onLike;
   final bool liked;
-  final VoidCallback? onDelete;
   final String? notice;
   final VoidCallback onMore;
   final VoidCallback onSession;
@@ -437,11 +436,11 @@ class _Header extends StatelessWidget {
     this.syncErrors = 0,
     this.serverError = false,
     required this.onSession,
+    required this.showBack,
     this.onUndo,
     this.onDislike,
     this.onLike,
     this.liked = false,
-    this.onDelete,
     this.notice,
   });
 
@@ -464,7 +463,7 @@ class _Header extends StatelessWidget {
       LayoutBuilder(
         builder: (context, constraints) {
           final stackActions =
-              constraints.maxWidth < 300 ||
+              constraints.maxWidth < 340 ||
               MediaQuery.textScalerOf(context).scale(1) > 1.3;
           final heading = Text(
             key: const Key('recall_study_title'),
@@ -472,7 +471,7 @@ class _Header extends StatelessWidget {
             style: HsType.pageTitle,
           );
           const undoOrder = NumericFocusOrder(0);
-          const menuOrder = NumericFocusOrder(4);
+          const menuOrder = NumericFocusOrder(3);
           final undo = FocusTraversalOrder(
             order: undoOrder,
             child: IconButton(
@@ -515,42 +514,36 @@ class _Header extends StatelessWidget {
               ),
               onPressed: onDislike,
             ),
-            IconButton(
-              key: const Key('recall_flag_delete'),
-              tooltip: 'Flag for deletion',
-              icon: const Icon(Icons.delete_outline, size: HsHeader.iconSize),
-              onPressed: onDelete,
-            ),
+          ];
+          final actions = [
+            if (showBack)
+              for (final (index, flag) in flagActions.indexed)
+                FocusTraversalOrder(
+                  order: NumericFocusOrder(index + 1.0),
+                  child: flag,
+                ),
+            undo,
+            menu,
           ];
           return FocusTraversalGroup(
             policy: OrderedTraversalPolicy(),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                if (stackActions)
-                  heading
-                else
-                  Row(
+            child: stackActions
+                ? Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      heading,
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.end,
+                        children: actions,
+                      ),
+                    ],
+                  )
+                : Row(
                     children: [
                       Expanded(child: heading),
-                      undo,
-                      menu,
+                      ...actions,
                     ],
                   ),
-                Wrap(
-                  alignment: WrapAlignment.end,
-                  children: [
-                    if (stackActions) undo,
-                    for (final (index, flag) in flagActions.indexed)
-                      FocusTraversalOrder(
-                        order: NumericFocusOrder(index + 1.0),
-                        child: flag,
-                      ),
-                    if (stackActions) menu,
-                  ],
-                ),
-              ],
-            ),
           );
         },
       ),
@@ -731,6 +724,7 @@ Future<String?> _studySheet(
                 for (final action in actions)
                   ListTile(
                     contentPadding: EdgeInsets.zero,
+                    minTileHeight: HsLayout.touchTarget,
                     leading: Icon(
                       action.icon,
                       size: HsHeader.iconSize,
@@ -758,13 +752,14 @@ Future<void> _showStudyOptions(
   required bool nativeIos,
   VoidCallback? onOpenSettings,
 }) async {
+  final cardId = controller.state.current?.id;
   final choice = await _studySheet(
     context,
     nativeIos: nativeIos,
     title: 'Options',
     actions: [
       (value: 'session', label: 'Session options', icon: Icons.tune),
-      if (controller.state.current != null)
+      if (cardId != null)
         (value: 'flag', label: 'Flag card', icon: Icons.flag_outlined),
       if (onOpenSettings != null)
         (value: 'settings', label: 'Settings', icon: Icons.settings_outlined),
@@ -775,7 +770,9 @@ Future<void> _showStudyOptions(
     case 'session':
       await _showSessionOptions(context, controller, nativeIos: nativeIos);
     case 'flag':
-      _showFlagSheet(context, controller, nativeIos: nativeIos);
+      if (cardId != null && controller.state.current?.id == cardId) {
+        _showFlagSheet(context, controller, cardId, nativeIos: nativeIos);
+      }
     case 'settings':
       onOpenSettings?.call();
   }
@@ -944,6 +941,7 @@ const List<({String reason, String label})> _flagOptions = [
   (reason: 'confusing', label: 'Confusing'),
   (reason: 'too_long', label: 'Too long'),
   (reason: 'duplicate', label: 'Duplicate'),
+  (reason: 'delete', label: 'Flag for deletion'),
 ];
 
 /// The controller reports an unsaved action through the header notice and
@@ -966,11 +964,12 @@ Future<void> _absorbRefusedSave(Future<void> action) async {
 /// A platform-appropriate sheet listing the flag reasons: Cupertino actions on
 /// native iOS, the existing Material bottom sheet on web. Selecting one
 /// enqueues the flag (durable, offline-safe), dismisses the sheet, and shows a
-/// brief inline confirmation in the header. The review flow is left completely untouched —
-/// flagging never rates, skips, or advances the card. Cancel enqueues nothing.
+/// brief inline confirmation in the header. The deletion flag also hides the
+/// card until weekly review and can be undone. Cancel enqueues nothing.
 void _showFlagSheet(
   BuildContext context,
-  ReviewController controller, {
+  ReviewController controller,
+  int cardId, {
   required bool nativeIos,
 }) {
   var submitting = false;
@@ -983,7 +982,13 @@ void _showFlagSheet(
     final navigator = Navigator.of(sheetContext);
     final route = ModalRoute.of(sheetContext);
     try {
-      await _absorbRefusedSave(controller.flag(reason));
+      if (controller.state.current?.id == cardId) {
+        await _absorbRefusedSave(
+          reason == 'delete'
+              ? controller.hideCurrent(reason)
+              : controller.flag(reason),
+        );
+      }
       // Cancel, Back or a swipe may already have dismissed this sheet while
       // storage was busy. Never pop the study route underneath it.
       if (route?.isCurrent == true) navigator.pop();

@@ -373,10 +373,13 @@ void main() {
         ),
       );
       final button = find.byKey(const Key('recall_flag_like'));
+      expect(button, findsNothing);
+      await tester.tap(find.text('Show answer'));
+      await tester.pumpAndSettle();
       expect(find.byIcon(Icons.thumb_up_outlined), findsOneWidget);
       expect(tester.getRect(button).left, greaterThanOrEqualTo(0));
       expect(
-        tester.getRect(find.byKey(const Key('recall_flag_delete'))).right,
+        tester.getRect(find.byKey(const Key('recall_flag_dislike'))).right,
         lessThanOrEqualTo(width),
       );
       await tester.tap(button);

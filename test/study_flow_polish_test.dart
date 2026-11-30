@@ -206,6 +206,9 @@ void main() {
         await tester.ensureVisible(find.text('Good'));
         await tester.tap(find.text('Good'));
         await tester.pumpAndSettle();
+        await tester.ensureVisible(find.text('Show answer'));
+        await tester.tap(find.text('Show answer'));
+        await tester.pumpAndSettle();
         await tester.ensureVisible(
           find.byKey(const Key('recall_flag_dislike')),
         );
