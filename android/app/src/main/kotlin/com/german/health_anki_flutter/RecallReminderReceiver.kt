@@ -16,7 +16,7 @@ class RecallReminderReceiver : BroadcastReceiver() {
 
     internal fun onReceiveAt(context: Context, nowMillis: Long) {
         deliver(context, nowMillis, RecallReminderNotifications.readiness(context)) {
-            postNotification(context, nowMillis)
+            postNotification(context)
         }
     }
 
@@ -40,7 +40,7 @@ class RecallReminderReceiver : BroadcastReceiver() {
         }
     }
 
-    private fun postNotification(context: Context, nowMillis: Long) {
+    private fun postNotification(context: Context) {
         val manager = RecallReminderNotifications.ensureChannel(context)
         val openStudy = Intent(Intent.ACTION_VIEW, Uri.parse(RecallContracts.studyUri), context, MainActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
@@ -59,8 +59,7 @@ class RecallReminderReceiver : BroadcastReceiver() {
         val notification = builder
             .setSmallIcon(R.drawable.ic_study)
             .setContentTitle(context.getString(R.string.reminder_title))
-            .setContentText(RecallReminderNotifications.body(context, nowMillis))
-            .setVisibility(Notification.VISIBILITY_PRIVATE)
+            .setContentText(context.getString(R.string.reminder_body))
             .setContentIntent(contentIntent)
             .setAutoCancel(true)
             .setCategory(Notification.CATEGORY_REMINDER)

@@ -39,11 +39,8 @@ class RecallReminderDismissalTest {
     @Test
     fun completingDueWorkWithdrawsPostedReminder() {
         postReminder()
-        RecallReminderScheduler.apply(context, settings.copy(dueCount = 0, dueCountUpdatedAt = now), now)
-        assertNull(shadowOf(manager).getNotification(RecallReminderNotifications.notificationId))
-        assertNotNull(shadowOf(manager).getNotification(9999))
-        val alarms = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
-        assertEquals(1, shadowOf(alarms).scheduledAlarms.size)
+        RecallReminderScheduler.apply(context, settings.copy(dueCount = 0), now)
+        assertDismissed()
     }
 
     @Test

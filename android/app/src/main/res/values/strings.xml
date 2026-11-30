@@ -16,8 +16,4 @@
     <string name="shortcut_study_short">Study</string>
     <string name="shortcut_study_long">Start Recall study</string>
     <string name="shortcut_study_disabled">Recall is unavailable</string>
-    <plurals name="reminder_due_count">
-        <item quantity="one">%d card due</item>
-        <item quantity="other">%d cards due</item>
-    </plurals>
 </resources>

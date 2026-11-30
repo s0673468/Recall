@@ -113,19 +113,12 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
 
   void _reconcileStudyReminder({bool force = false}) {
     final reminder = widget.reminder;
-    final ownerId = widget.controller.currentUser?.id;
-    if (reminder == null || ownerId == null) return;
-    final localOwner = widget.controller.store.isActiveOwner(ownerId);
-    final state = widget.controller.state;
+    if (reminder == null || widget.controller.currentUser == null) return;
     unawaited(
       reminder.reconcile(
-        ownerId: ownerId,
-        dueCount: localOwner && state.globalDueUpdatedAt != null
-            ? state.globalDueCount
-            : null,
-        dueCountUpdatedAt: localOwner ? state.globalDueUpdatedAt : null,
-        lastReviewedAt: localOwner ? state.lastReviewedAt : null,
-        reviewActivityKnown: localOwner && state.reviewActivityKnown,
+        dueCount: widget.controller.state.globalDueCount,
+        lastReviewedAt: widget.controller.state.lastReviewedAt,
+        reviewActivityKnown: widget.controller.state.reviewActivityKnown,
         force: force,
       ),
     );

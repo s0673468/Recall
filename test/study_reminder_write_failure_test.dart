@@ -26,9 +26,8 @@ class _ReminderPlatform implements StudyReminderPlatform {
     StudyReminderSettings settings, {
     required int? dueCount,
     required bool studiedToday,
-    DateTime? dueCountUpdatedAt,
   }) async {
-    scheduled = settings.enabled;
+    scheduled = settings.enabled && (dueCount ?? 0) > 0 && !studiedToday;
   }
 
   @override

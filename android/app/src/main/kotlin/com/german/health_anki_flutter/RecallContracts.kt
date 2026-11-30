@@ -6,7 +6,6 @@ data class RecallReminderSettings(
     val minute: Int,
     val dueCount: Int?,
     val studiedToday: Boolean,
-    val dueCountUpdatedAt: Long? = null,
 )
 
 data class RecallWidgetSnapshot(val dueCount: Int, val updatedAtEpochMs: Long)
@@ -21,8 +20,7 @@ object RecallContracts {
 
     fun reminderSettings(arguments: Any?): RecallReminderSettings? {
         val values = arguments as? Map<*, *> ?: return null
-        val requiredKeys = setOf("enabled", "hour", "minute", "dueCount", "studiedToday")
-        if (values.keys != requiredKeys && values.keys != requiredKeys + "dueCountUpdatedAt") {
+        if (values.keys != setOf("enabled", "hour", "minute", "dueCount", "studiedToday")) {
             return null
         }
         val enabled = values["enabled"] as? Boolean ?: return null
@@ -34,9 +32,7 @@ object RecallContracts {
         if (hour !in 0..23 || minute !in 0..59 || (dueCount != null && dueCount < 0)) {
             return null
         }
-        val updatedAt = values["dueCountUpdatedAt"]?.let(::exactLong)
-        if ("dueCountUpdatedAt" in values && (updatedAt == null || updatedAt <= 0)) return null
-        return RecallReminderSettings(enabled, hour, minute, dueCount, studiedToday, updatedAt)
+        return RecallReminderSettings(enabled, hour, minute, dueCount, studiedToday)
     }
 
     fun widgetSnapshot(arguments: Any?): RecallWidgetSnapshot? {

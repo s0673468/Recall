@@ -36,7 +36,6 @@ abstract class StudyReminderPlatform {
     StudyReminderSettings settings, {
     required int? dueCount,
     required bool studiedToday,
-    DateTime? dueCountUpdatedAt,
   });
   Future<void> cancel();
 }
@@ -65,7 +64,6 @@ class MethodChannelStudyReminderPlatform implements StudyReminderPlatform {
     StudyReminderSettings settings, {
     required int? dueCount,
     required bool studiedToday,
-    DateTime? dueCountUpdatedAt,
   }) async {
     if (!_isNativeMobile) return;
     await _channel.invokeMethod<void>('apply', {
@@ -74,8 +72,6 @@ class MethodChannelStudyReminderPlatform implements StudyReminderPlatform {
       'minute': settings.minute,
       'dueCount': dueCount,
       'studiedToday': studiedToday,
-      if (recallRunsAsNativeAndroid() && dueCountUpdatedAt != null)
-        'dueCountUpdatedAt': dueCountUpdatedAt.millisecondsSinceEpoch,
     });
   }
 
@@ -98,7 +94,6 @@ class StudyReminderController extends ChangeNotifier {
   final DateTime Function() clock;
   String? _ownerId;
   int? _dueCount;
-  DateTime? _dueCountUpdatedAt;
   DateTime? _lastReviewedAt;
   bool _reviewActivityKnown = false;
   bool _initialized = false;
@@ -152,18 +147,15 @@ class StudyReminderController extends ChangeNotifier {
       hour: (hour is int ? hour : defaultHour).clamp(0, 23),
       minute: (minute is int ? minute : defaultMinute).clamp(0, 59),
     );
-    if (apply && _value.enabled) await _applyEligibility(force: true);
     _initialized = true;
     notifyListeners();
   }
 
   void _resetOwnerState() {
-    _initialized = false;
     _dayBoundaryTimer?.cancel();
     _dayBoundaryTimer = null;
     _ownerId = null;
     _dueCount = null;
-    _dueCountUpdatedAt = null;
     _lastReviewedAt = null;
     _reviewActivityKnown = false;
     _lastAppliedSignature = null;
@@ -182,8 +174,19 @@ class StudyReminderController extends ChangeNotifier {
     try {
       await platform.cancel();
     } finally {
-      _resetOwnerState();
+      _dayBoundaryTimer?.cancel();
+      _dayBoundaryTimer = null;
+      _ownerId = null;
+      _dueCount = null;
+      _lastReviewedAt = null;
+      _reviewActivityKnown = false;
+      _lastAppliedSignature = null;
       _initialized = true;
+      _value = const StudyReminderSettings(
+        enabled: false,
+        hour: defaultHour,
+        minute: defaultMinute,
+      );
       notifyListeners();
     }
   }
@@ -227,24 +230,17 @@ class StudyReminderController extends ChangeNotifier {
   });
 
   /// Reconciles the account's preference with the privacy-safe study signals.
-  /// Android keeps the alarm armed and checks count freshness at delivery.
-  /// Missing or stale data permits a generic nudge. Known study activity
-  /// suppresses today without removing tomorrow.
+  /// Unknown due count or review activity is treated as ineligible. A positive
+  /// workload allows native daily, count-free nudges until a new reconciliation
+  /// says otherwise. Studying suppresses today without removing tomorrow.
   Future<void> reconcile({
     required int? dueCount,
     required DateTime? lastReviewedAt,
     required bool reviewActivityKnown,
-    DateTime? dueCountUpdatedAt,
-    String? ownerId,
     bool force = false,
   }) => _enqueue(() async {
-    if (_disposed ||
-        _ownerId == null ||
-        (ownerId != null && ownerId != _ownerId)) {
-      return;
-    }
+    if (_disposed || _ownerId == null) return;
     _dueCount = dueCount;
-    _dueCountUpdatedAt = dueCountUpdatedAt;
     _lastReviewedAt = lastReviewedAt;
     _reviewActivityKnown = reviewActivityKnown;
     await _applyEligibility(force: force);
@@ -311,19 +307,11 @@ class StudyReminderController extends ChangeNotifier {
         _reviewActivityKnown &&
         _lastReviewedAt != null &&
         StudyDay.contains(_lastReviewedAt!, now);
-    final updatedAt = _dueCountUpdatedAt;
-    final fresh =
-        updatedAt != null &&
-        !updatedAt.isAfter(now) &&
-        now.difference(updatedAt) < const Duration(hours: 12) &&
-        StudyDay.contains(updatedAt, now);
-    final dueCount = fresh ? _dueCount : null;
     final signature = [
       next.enabled,
       next.hour,
       next.minute,
-      dueCount,
-      updatedAt,
+      _dueCount,
       _reviewActivityKnown,
       studiedToday,
       now.year,
@@ -334,18 +322,20 @@ class StudyReminderController extends ChangeNotifier {
     if (!force && signature == _lastAppliedSignature) return;
 
     try {
+      final dueCount = _dueCount;
       if (!next.enabled) {
         if (persistDisabled) {
           await platform.apply(next, dueCount: dueCount, studiedToday: true);
         } else {
           await platform.cancel();
         }
+      } else if (dueCount == null || dueCount <= 0 || !_reviewActivityKnown) {
+        await platform.cancel();
       } else {
         await platform.apply(
           next,
           dueCount: dueCount,
           studiedToday: studiedToday,
-          dueCountUpdatedAt: dueCount == null ? null : updatedAt,
         );
       }
       _lastAppliedSignature = signature;
@@ -367,8 +357,6 @@ class StudyReminderController extends ChangeNotifier {
       unawaited(
         reconcile(
           dueCount: _dueCount,
-          dueCountUpdatedAt: _dueCountUpdatedAt,
-          ownerId: _ownerId,
           lastReviewedAt: _lastReviewedAt,
           reviewActivityKnown: _reviewActivityKnown,
         ),
