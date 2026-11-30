@@ -710,8 +710,7 @@ Future<RecallDependencies> createSanitizedAcceptanceDependencies({
     beforeSessionLoad: () async {
       final owner = api.currentUser;
       if (owner != null) {
-        await reminder.recordOwner(owner.id);
-        if (api.currentUser?.id != owner.id) return;
+        reminder.recordOwner(owner.id).ignore();
         await store.activateOwner(owner.id);
         await prefs.activateOwner(owner.id);
         if (api.currentUser?.id != owner.id) return;
@@ -719,7 +718,7 @@ Future<RecallDependencies> createSanitizedAcceptanceDependencies({
       }
     },
     afterSignOut: () async {
-      await reminder.releaseOwner();
+      reminder.releaseOwner().ignore();
       await prefs.releaseOwner();
       await store.releaseOwner();
     },

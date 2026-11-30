@@ -189,6 +189,21 @@ class RecallReminderReconciliationTest {
     }
 
     @Test
+    fun missingLiveProofUsesGenericCopyEvenIfTheNativeClearNeverArrived() {
+        for (oldCount in listOf(0, 12)) {
+            resetReminder()
+            RecallReminderScheduler.setOwner(context, owner)
+            apply(settings.copy(dueCount = oldCount, dueCountUpdatedAt = nowMillis))
+            val delivery = at(19, 0)
+            assertEquals(oldCount, RecallReminderScheduler.currentDueCount(context, delivery))
+            val text = deliveredText(delivery, verifiedCount = null)
+            assertEquals(generic, text)
+            assertEquals(at(19, 0, day = 24), nextAlarm())
+            println("Reminder sample without current owner proof: $text")
+        }
+    }
+
+    @Test
     fun countOwnerMustMatchTheCurrentOwnerEvenIfAnOldRecordStillExists() {
         val prefs = context.getSharedPreferences("recall_reminder", Context.MODE_PRIVATE)
         apply(settings.copy(dueCount = 12, dueCountUpdatedAt = nowMillis))
@@ -357,19 +372,25 @@ class RecallReminderReconciliationTest {
     }
 
     private fun textAt(now: Long, schedule: RecallReminderSchedule = RecallReminderScheduler): String =
+        notificationText(schedule.currentDueCount(context, now))
+
+    private fun notificationText(count: Int?): String =
         RecallReminderNotifications.body(
-        schedule.currentDueCount(context, now),
-        generic = { generic },
-        counted = { if (it == 1) "1 card due" else "$it cards due" },
-    )
+            count,
+            generic = { generic },
+            counted = { if (it == 1) "1 card due" else "$it cards due" },
+        )
 
     private fun deliveredText(
         now: Long,
         schedule: RecallReminderSchedule = RecallReminderScheduler,
+        verifiedCount: Int? = schedule.currentDueCount(context, now),
     ): String? {
         var text: String? = null
-        RecallReminderReceiver().deliver(context, now, RecallNotificationReadiness.READY, schedule) {
-            text = textAt(now, schedule)
+        RecallReminderReceiver().deliver(
+            context, now, RecallNotificationReadiness.READY, schedule, verifiedCount,
+        ) { count ->
+            text = notificationText(count)
         }
         return text
     }

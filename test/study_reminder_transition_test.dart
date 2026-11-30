@@ -4,8 +4,6 @@ import 'dart:math';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fsrs/fsrs.dart' show Rating;
-import 'package:http/http.dart' as http;
-import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -22,6 +20,7 @@ class _Alarm implements StudyReminderPlatform {
   String? proof;
   int? storedCount;
   bool armed = false;
+  Map<String, Object?>? candidate;
   Future<void> Function()? beforeOwnerWrite;
   Future<void> Function()? beforeCountWrite;
 
@@ -32,6 +31,7 @@ class _Alarm implements StudyReminderPlatform {
     storedOwner = ownerKey;
     countOwner = null;
     storedCount = null;
+    candidate = null;
   }
 
   @override
@@ -39,12 +39,13 @@ class _Alarm implements StudyReminderPlatform {
     await beforeCountWrite?.call();
     countOwner = null;
     storedCount = null;
+    candidate = null;
   }
 
   void restart() => proof = null;
 
-  String? fire() {
-    final due = count;
+  String? fire({required bool approved}) {
+    final due = approved ? count : null;
     if (!armed || due == 0) return null;
     return due == null ? 'generic' : '$due cards due';
   }
@@ -65,6 +66,13 @@ class _Alarm implements StudyReminderPlatform {
     armed = settings.enabled;
     countOwner = proof == ownerKey ? proof : null;
     storedCount = countOwner == null ? null : dueCount;
+    candidate = storedCount == null
+        ? null
+        : {
+            'ownerKey': countOwner,
+            'dueCount': storedCount,
+            'dueCountUpdatedAt': dueCountUpdatedAt?.millisecondsSinceEpoch,
+          };
   }
 
   @override
@@ -158,14 +166,18 @@ void main() {
                 isTrue,
                 reason: 'step $step, restart $restart',
               );
+              final approved = auth.verifyDelivery(platform.candidate);
+              final delivered = approved ? platform.count : null;
               expect(
-                platform.count,
+                delivered,
                 expected,
                 reason: 'step $step, restart $restart',
               );
-              // Android delivers generic when its count is unknown. Only a
-              // verified zero may suppress this slot.
-              if (platform.count == 0) expect(snapshot, 0);
+              expect(platform.fire(approved: approved), switch (expected) {
+                null => 'generic',
+                0 => null,
+                _ => '$expected cards due',
+              });
               step++;
             }
 
@@ -188,13 +200,17 @@ void main() {
               if (newOwner != null) await reconcile();
               fire(countReady: true);
             } else {
+              final oldCandidate = platform.candidate;
               await reminder.withDueChange(() async {
+                expect(auth.verifyDelivery(oldCandidate), isFalse);
                 fire(countReady: false);
                 snapshot = newCount;
+                expect(auth.verifyDelivery(oldCandidate), isFalse);
                 fire(countReady: false);
                 await reconcile();
                 fire(countReady: false);
               });
+              await reconcile();
               fire(countReady: true);
             }
             expect(step, 5);
@@ -207,12 +223,16 @@ void main() {
   }
 
   test(
-    'review changes wait for the write and overlap without restoring an older count',
+    'overlapping changes deny old delivery proof while a native write hangs',
     () async {
       final platform = _Alarm();
       final reminder = StudyReminderController(
         platform: platform,
         clock: () => now,
+      );
+      final auth = RecallReminderAuth(
+        reminder: reminder,
+        readSession: () => _session(a),
       );
       addTearDown(reminder.dispose);
       await reminder.activateOwner(a);
@@ -225,83 +245,81 @@ void main() {
         reviewActivityKnown: true,
       );
       await reconcile(0);
-      final writeEntered = Completer<void>();
+      final oldCandidate = platform.candidate;
+      expect(auth.verifyDelivery(oldCandidate), isTrue);
+
       final releaseWrite = Completer<void>();
-      final syncEntered = Completer<void>();
       final endSync = Completer<void>();
-      platform.beforeCountWrite = () async {
-        if (!writeEntered.isCompleted) writeEntered.complete();
-        await releaseWrite.future;
-      };
-      final syncing = reminder.withDueChange(() async {
-        syncEntered.complete();
-        await reconcile(12);
-        await endSync.future;
-      });
-      await writeEntered.future;
-      expect(syncEntered.isCompleted, isFalse);
+      platform.beforeCountWrite = () => releaseWrite.future;
+      final syncing = reminder.withDueChange(() => endSync.future);
+      await reminder.withDueChange(() async {});
       expect(platform.count, 0);
+      expect(auth.verifyDelivery(oldCandidate), isFalse);
+
       releaseWrite.complete();
-      await syncEntered.future;
-      await reminder.withDueChange(() => reconcile(11));
-      expect(platform.count, isNull);
       endSync.complete();
       await syncing;
+      await reconcile(11);
       expect(platform.count, 11);
-      expect(platform.armed, isTrue);
+      expect(auth.verifyDelivery(oldCandidate), isFalse);
+      expect(auth.verifyDelivery(platform.candidate), isTrue);
     },
   );
 
   test(
-    'the real review load and rating wait before publishing due state',
+    'the real review load, sync, and rating survive failed or hung reminder I/O',
     () async {
-      final platform = _Alarm();
-      final dependencies = await createSanitizedAcceptanceDependencies(
-        scenario: AcceptanceScenario.rich,
-        now: now,
-        reminderPlatform: platform,
-      );
-      addTearDown(dependencies.dispose);
-      final reminder = dependencies.studyReminder;
-      final controller = dependencies.reviewController;
-      await reminder.setEnabled(true);
-      Future<void> captureReviewState() => reminder.reconcile(
-        ownerId: controller.currentUser!.id,
-        dueCount: controller.state.globalDueCount,
-        dueCountUpdatedAt: controller.state.globalDueUpdatedAt,
-        lastReviewedAt: null,
-        reviewActivityKnown: false,
-      );
-      controller.addListener(() => captureReviewState().ignore());
-
-      await captureReviewState();
-      expect(platform.count, isPositive);
-      for (final rating in [false, true]) {
-        if (rating) {
-          controller.flip();
+      for (final hangs in [false, true]) {
+        final platform = _Alarm();
+        final dependencies = await createSanitizedAcceptanceDependencies(
+          scenario: AcceptanceScenario.rich,
+          now: now,
+          reminderPlatform: platform,
+        );
+        try {
+          final reminder = dependencies.studyReminder;
+          final controller = dependencies.reviewController;
+          await reminder.setEnabled(true);
+          Future<void> captureReviewState() => reminder.reconcile(
+            ownerId: controller.currentUser!.id,
+            dueCount: controller.state.globalDueCount,
+            dueCountUpdatedAt: controller.state.globalDueUpdatedAt,
+            lastReviewedAt: null,
+            reviewActivityKnown: false,
+          );
+          controller.addListener(() => captureReviewState().ignore());
           await captureReviewState();
+          expect(platform.count, isPositive);
+
+          final writeEntered = Completer<void>();
+          final releaseWrite = Completer<void>();
+          platform.beforeCountWrite = () async {
+            if (!writeEntered.isCompleted) writeEntered.complete();
+            if (hangs) {
+              await releaseWrite.future;
+            } else {
+              throw StateError('synthetic reminder failure');
+            }
+          };
+          try {
+            final loading = controller.load();
+            await writeEntered.future;
+            await loading;
+            await controller.syncPending();
+            controller.flip();
+            final reviewsBefore = controller.state.reviewedThisSession;
+            await controller.rate(Rating.good);
+            expect(controller.state.reviewedThisSession, reviewsBefore + 1);
+            expect(releaseWrite.isCompleted, isFalse);
+          } finally {
+            releaseWrite.complete();
+          }
+          await captureReviewState();
+          expect(platform.count, controller.state.globalDueCount);
+          expect(platform.armed, isTrue);
+        } finally {
+          dependencies.dispose();
         }
-        final writeEntered = Completer<void>();
-        final writeReleased = Completer<void>();
-        platform.beforeCountWrite = () async {
-          writeEntered.complete();
-          await writeReleased.future;
-        };
-        final previous = controller.state.globalDueCount;
-        final reviewsBefore = controller.state.reviewedThisSession;
-        final changing = rating
-            ? controller.rate(Rating.good)
-            : controller.load();
-        await writeEntered.future;
-        expect(controller.state.globalDueCount, previous);
-        expect(platform.count, previous);
-        writeReleased.complete();
-        await changing;
-        if (rating) {
-          expect(controller.state.reviewedThisSession, reviewsBefore + 1);
-        }
-        expect(platform.count, controller.state.globalDueCount);
-        expect(platform.armed, isTrue);
       }
     },
   );
@@ -333,53 +351,4 @@ void main() {
     expect(auth.canVerify(a), isFalse);
     expect(platform.count, isNull);
   });
-
-  test(
-    'automatic refresh cannot return a result before owner invalidation',
-    () async {
-      final platform = _Alarm();
-      final reminder = StudyReminderController(
-        platform: platform,
-        clock: () => now,
-      );
-      addTearDown(reminder.dispose);
-      await reminder.activateOwner(a);
-      final before = _session(a);
-      Session? current = before;
-      final auth = RecallReminderAuth(
-        reminder: reminder,
-        readSession: () => current,
-      );
-      final writeEntered = Completer<void>();
-      final releaseWrite = Completer<void>();
-      platform.beforeOwnerWrite = () async {
-        writeEntered.complete();
-        await releaseWrite.future;
-      };
-      var requestSent = false;
-      final client = RecallReminderAuthClient(
-        MockClient((_) async {
-          requestSent = true;
-          expect(platform.storedOwner, isNull);
-          return http.Response('{}', 401);
-        }),
-        auth,
-      );
-      addTearDown(client.close);
-      final refresh = client.post(
-        Uri.parse(
-          'https://example.invalid/auth/v1/token?grant_type=refresh_token',
-        ),
-      );
-      await writeEntered.future;
-      expect(current, same(before));
-      expect(requestSent, isFalse);
-      expect(auth.canVerify(a), isFalse);
-      releaseWrite.complete();
-      await refresh;
-      current = null;
-      expect(auth.canVerify(a), isFalse);
-      expect(platform.armed, isTrue);
-    },
-  );
 }

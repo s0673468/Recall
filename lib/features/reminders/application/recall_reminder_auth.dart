@@ -28,6 +28,13 @@ class RecallReminderAuth {
         session.user.id == ownerId;
   }
 
+  bool verifyDelivery(Object? candidate) {
+    final ownerId = readSession()?.user.id;
+    return ownerId != null &&
+        canVerify(ownerId) &&
+        reminder.canDeliverCount(ownerId, candidate);
+  }
+
   Future<void> waitForInteractiveAuth() async {
     var settled = _interactiveSettled;
     while (settled != null) {
@@ -40,9 +47,9 @@ class RecallReminderAuth {
     _interactiveChanges++;
     _interactiveSettled ??= Completer<void>();
     try {
-      await _invalidate();
-      // Covers the native owner change, the network response and any strict
-      // local persistence or rollback performed by RecallApi.
+      _invalidate();
+      // Delivery stays unverified through the network response and any strict
+      // persistence or rollback performed by RecallApi.
       await change();
     } finally {
       if (--_interactiveChanges == 0) {
@@ -71,10 +78,10 @@ class RecallReminderAuth {
     }
   }
 
-  Future<void> _invalidate() {
+  void _invalidate() {
     _authMutationStarted = true;
     _unverifiedSession = readSession();
-    return reminder.invalidateOwner();
+    reminder.invalidateOwner().ignore();
   }
 }
 
@@ -91,7 +98,7 @@ class RecallReminderAuthClient extends http.BaseClient {
     final url = request.url;
     if (url.path.endsWith('/auth/v1/token') &&
         url.queryParameters['grant_type'] == 'refresh_token') {
-      await _auth._invalidate();
+      _auth._invalidate();
     }
     return _client.send(request);
   }

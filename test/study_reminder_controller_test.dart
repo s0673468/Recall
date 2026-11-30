@@ -557,7 +557,7 @@ void main() {
               lastReviewedAt: null,
               reviewActivityKnown: true,
             );
-            expect(timers.where((timer) => timer.isActive), hasLength(1));
+            final midnightTimer = timers.singleWhere((timer) => timer.isActive);
 
             final applyStarted = Completer<void>();
             final finishApply = Completer<void>();
@@ -593,7 +593,10 @@ void main() {
 
             controller.dispose();
             expect(controller.dispose, returnsNormally);
-            expect(timers.where((timer) => timer.isActive), isEmpty);
+            expect(midnightTimer.isActive, isFalse);
+            // The in-flight apply keeps its own deadline while disposal stops
+            // the midnight timer and discards queued reconciliation.
+            expect(timers.where((timer) => timer.isActive), hasLength(1));
             finishApply.complete();
             await Future.wait([inFlight, queuedCancellation, queuedApply]);
 

@@ -198,7 +198,10 @@ class RecallReminderRecurrenceTest {
     }
 
     private fun fire(now: Long, readiness: RecallNotificationReadiness = RecallNotificationReadiness.READY) {
-        RecallReminderReceiver().deliver(context, now, readiness) { deliveries++ }
+        RecallReminderReceiver().deliver(
+            context, now, readiness,
+            verifiedCount = RecallReminderScheduler.currentDueCount(context, now),
+        ) { deliveries++ }
     }
 
     private fun nextAlarm(): Long {

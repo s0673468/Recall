@@ -525,28 +525,13 @@ class ReviewController extends ChangeNotifier {
     _studyActionTasks[task] = sessionGeneration;
     // A body's synchronous notification can itself initiate sign-out. Record
     // admission before invoking it, including before that first notification.
-    final run = changesDue ? _fenceDueChange(action, sameCard: true) : action();
+    final run = changesDue ? _runWithDueChange(action) : action();
     run.then(completion.complete, onError: completion.completeError);
     return task;
   }
 
-  Future<void> _fenceDueChange(
-    Future<void> Function() action, {
-    bool sameCard = false,
-  }) {
-    final guard = withDueChange;
-    if (guard == null) return action();
-    final session = _sessionSetupGeneration;
-    final owner = api.currentUser?.id;
-    final card = _state.current;
-    return guard(() async {
-      if (session != _sessionSetupGeneration || api.currentUser?.id != owner) {
-        return;
-      }
-      if (sameCard && !identical(card, _state.current)) return;
-      await action();
-    });
-  }
+  Future<void> _runWithDueChange(Future<void> Function() action) =>
+      withDueChange?.call(action) ?? action();
 
   Future<void> signOut() {
     final existing = _signOutAttempt;
@@ -808,7 +793,7 @@ class ReviewController extends ChangeNotifier {
   }
 
   Future<void> _loadQueue({int? deckId, bool keepReviewed = true}) =>
-      _fenceDueChange(
+      _runWithDueChange(
         () => _loadQueueWithCurrentCount(
           deckId: deckId,
           keepReviewed: keepReviewed,
@@ -1821,7 +1806,7 @@ class ReviewController extends ChangeNotifier {
   /// on foreground/app-resume. The two loops run concurrently and each swallows
   /// its own failures, so a stuck flag flush can never delay the review flush.
   Future<void> syncPending({bool preserveUndo = false}) =>
-      _fenceDueChange(() => _syncPending(preserveUndo: preserveUndo));
+      _runWithDueChange(() => _syncPending(preserveUndo: preserveUndo));
 
   Future<void> _syncPending({required bool preserveUndo}) => Future.wait<void>([
     _flushOutbox(preserveUndo: preserveUndo),

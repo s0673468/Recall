@@ -16,6 +16,12 @@ internal object RecallReminderDeliveryEligibility {
 
 internal object RecallReminderScheduler : RecallReminderSchedule()
 
+internal data class RecallReminderCount(
+    val ownerKey: String,
+    val count: Int,
+    val updatedAt: Long,
+)
+
 /// Each Android process must get a new owner proof from the running auth
 /// client. A cold receiver can restore the alarm from disk but cannot use the
 /// previous process's account proof, even when both stored keys still match.
@@ -138,24 +144,30 @@ internal open class RecallReminderSchedule {
         )
     }
 
-    fun consume(context: Context, nowMillis: Long = System.currentTimeMillis()): Boolean {
+    fun canConsume(context: Context, nowMillis: Long): Boolean {
         val prefs = preferences(context)
-        val wasActive = prefs.getBoolean(activeKey, false)
         val triggerAt = prefs.getLong(triggerAtKey, 0L)
         val day = RecallReminderTime.studyDay(nowMillis)
-        if (!wasActive || triggerAt <= 0L || triggerAt > nowMillis ||
-            RecallReminderTime.studyDay(triggerAt) != day || suppressedDay(context) >= day
-        ) return false
-        // A fresh zero skips this slot without suppressing another owner's
-        // activity. The receiver still restores the next daily alarm.
-        if (currentDueCount(context, nowMillis) == 0) return false
-        // Record the day BEFORE posting. If persistence fails, fail closed.
-        // Keep the recurrence and time so native delivery can rearm without Dart.
-        val recordCommitted = prefs.edit().putLong(suppressedDayKey, day).commit()
-        return RecallReminderDeliveryEligibility.canDeliver(wasActive, recordCommitted)
+        return prefs.getBoolean(activeKey, false) && triggerAt in 1..nowMillis &&
+            RecallReminderTime.studyDay(triggerAt) == day && suppressedDay(context) < day
     }
 
-    internal fun currentDueCount(context: Context, nowMillis: Long): Int? {
+    fun consume(
+        context: Context,
+        nowMillis: Long = System.currentTimeMillis(),
+        verifiedCount: Int? = null,
+    ): Boolean {
+        if (!canConsume(context, nowMillis) || verifiedCount == 0) return false
+        // Record the day BEFORE posting. Keep recurrence armed without Dart.
+        val day = RecallReminderTime.studyDay(nowMillis)
+        val recordCommitted = preferences(context).edit().putLong(suppressedDayKey, day).commit()
+        return RecallReminderDeliveryEligibility.canDeliver(true, recordCommitted)
+    }
+
+    internal fun currentDueCount(context: Context, nowMillis: Long): Int? =
+        countCandidate(context, nowMillis)?.count
+
+    internal fun countCandidate(context: Context, nowMillis: Long): RecallReminderCount? {
         val prefs = preferences(context)
         if (!prefs.getBoolean(activeKey, false)) return null
         val signedInOwner = prefs.getString(ownerKey, null) ?: return null
@@ -164,11 +176,11 @@ internal open class RecallReminderSchedule {
         ) return null
         val dueCount = prefs.getInt(dueCountKey, -1)
         val updatedAt = prefs.getLong(dueCountUpdatedAtKey, 0L)
-        return dueCount.takeIf {
-            it >= 0 && updatedAt in 1..nowMillis &&
-                !RecallWidgetFreshness.isStale(true, updatedAt, nowMillis) &&
-                RecallReminderTime.studyDay(updatedAt) == RecallReminderTime.studyDay(nowMillis)
-        }
+        if (dueCount < 0 || updatedAt !in 1..nowMillis ||
+            RecallWidgetFreshness.isStale(true, updatedAt, nowMillis) ||
+            RecallReminderTime.studyDay(updatedAt) != RecallReminderTime.studyDay(nowMillis)
+        ) return null
+        return RecallReminderCount(signedInOwner, dueCount, updatedAt)
     }
 
     private fun suppressedDay(context: Context): Long =

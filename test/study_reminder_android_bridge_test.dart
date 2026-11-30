@@ -273,42 +273,127 @@ void main() {
     );
   }
 
+  test('replacement setup runs while Android owner clear is pending', () async {
+    final ownerSent = Completer<void>();
+    final ownerSaved = Completer<void>();
+    final now = DateTime.utc(2026, 10, 23, 18);
+    final controller = StudyReminderController(
+      platform: platform,
+      clock: () => now,
+    );
+    addTearDown(controller.dispose);
+    await controller.activateOwner('synthetic-owner');
+    final previousOwner = calls.first.arguments;
+    await controller.reconcile(
+      ownerId: 'synthetic-owner',
+      dueCount: 0,
+      dueCountUpdatedAt: now,
+      lastReviewedAt: null,
+      reviewActivityKnown: true,
+    );
+    final oldCandidate = calls.last.arguments;
+    expect(controller.canDeliverCount('synthetic-owner', oldCandidate), isTrue);
+    calls.clear();
+
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      calls.add(call);
+      if (call.method == 'setOwner') {
+        ownerSent.complete();
+        await ownerSaved.future;
+      }
+      return null;
+    });
+
+    var setupStarted = false;
+    Future<void> signInWithFailedSetup() async {
+      controller.recordOwner('synthetic-b').ignore();
+      setupStarted = true;
+      throw StateError('sample account preference setup failure');
+    }
+
+    final result = expectLater(signInWithFailedSetup(), throwsStateError);
+    await ownerSent.future;
+    await result;
+    expect(setupStarted, isTrue);
+    expect(calls.single.arguments, isNot(previousOwner));
+    expect(
+      controller.canDeliverCount('synthetic-owner', oldCandidate),
+      isFalse,
+    );
+    expect(controller.canDeliverCount('synthetic-b', oldCandidate), isFalse);
+    ownerSaved.complete();
+    expect(controller.value.enabled, isFalse);
+    expect(calls.map((call) => call.method), ['setOwner']);
+  });
+
   test(
-    'account setup waits for Android to record the replacement owner',
+    'Android delivery uses live owner, snapshot and freshness proof',
     () async {
-      final ownerSent = Completer<void>();
-      final ownerSaved = Completer<void>();
-      final controller = StudyReminderController(platform: platform);
-      addTearDown(controller.dispose);
-      await controller.activateOwner('synthetic-owner');
-      final previousOwner = calls.first.arguments;
-      calls.clear();
+      var now = DateTime.utc(2026, 10, 23, 18);
+      const owner = 'synthetic-owner';
+      final reminder = StudyReminderController(
+        platform: platform,
+        clock: () => now,
+      );
+      addTearDown(reminder.dispose);
+      MethodChannelStudyReminderPlatform.setDeliveryVerifier(
+        (candidate) => reminder.canDeliverCount(owner, candidate),
+      );
+      addTearDown(
+        () => MethodChannelStudyReminderPlatform.setDeliveryVerifier(null),
+      );
 
-      messenger.setMockMethodCallHandler(channel, (call) async {
-        calls.add(call);
-        if (call.method == 'setOwner') {
-          ownerSent.complete();
-          await ownerSaved.future;
-        }
-        return null;
-      });
-
-      var setupStarted = false;
-      Future<void> signInWithFailedSetup() async {
-        await controller.recordOwner('synthetic-b');
-        setupStarted = true;
-        throw StateError('sample account preference setup failure');
+      await reminder.activateOwner(owner);
+      await reminder.reconcile(
+        ownerId: owner,
+        dueCount: 12,
+        dueCountUpdatedAt: now,
+        lastReviewedAt: null,
+        reviewActivityKnown: true,
+      );
+      final candidate = calls.last.arguments as Map;
+      Future<Object?> ask(Object? value) async {
+        final reply = await messenger.handlePlatformMessage(
+          channel.name,
+          channel.codec.encodeMethodCall(MethodCall('verifyDelivery', value)),
+          null,
+        );
+        return channel.codec.decodeEnvelope(reply!);
       }
 
-      final result = expectLater(signInWithFailedSetup(), throwsStateError);
-      await ownerSent.future;
-      expect(setupStarted, isFalse);
-      expect(calls.single.arguments, isNot(previousOwner));
-      ownerSaved.complete();
-      await result;
-      expect(setupStarted, isTrue);
-      expect(controller.value.enabled, isFalse);
-      expect(calls.map((call) => call.method), ['setOwner']);
+      expect(await ask(candidate), isTrue);
+      expect(await ask({...candidate, 'dueCount': 0}), isFalse);
+      expect(
+        await ask({...candidate, 'ownerKey': 'different-session'}),
+        isFalse,
+      );
+      now = DateTime.utc(2026, 10, 24, 3);
+      expect(await ask(candidate), isFalse);
+    },
+  );
+
+  test(
+    'Android cancel has a deadline and does not park reminder setup',
+    () async {
+      final hungCancel = Completer<void>();
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        if (call.method == 'cancel') await hungCancel.future;
+        return null;
+      });
+      final reminder = StudyReminderController(
+        platform: platform,
+        nativeTimeout: const Duration(milliseconds: 25),
+      );
+      addTearDown(reminder.dispose);
+      addTearDown(hungCancel.complete);
+      await reminder.activateOwner('synthetic-owner');
+      await expectLater(
+        reminder.releaseOwner(),
+        throwsA(isA<TimeoutException>()),
+      );
+      expect(hungCancel.isCompleted, isFalse);
+      await reminder.activateOwner('synthetic-owner');
+      expect(reminder.value.enabled, isTrue);
     },
   );
 

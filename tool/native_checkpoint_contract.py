@@ -6,13 +6,13 @@ from pathlib import PurePosixPath
 
 SCHEMA='recall-native-outbox-cost/v1'
 PACKAGE='com.german.recall.syntheticbenchmark'
-FIXTURE_SHA='1563e08b5b7b68550257216d00a341eb472dce7fde96ba7f180d3b7a503c0d57'
-SOURCE='b468dbac7f99baf87544af1249819905e1357489'
-BASE_CONTROLLER='d3d228c7e75f1e191afdf5d7caa5442626a77422bd4bfae32cf8609b57743d1f'
-CHECKPOINT_CONTROLLER='2b5bf77795b5c4d7fa27093ff4a2b373e7317f03f6fb6811f20bedfa76b87523'
+FIXTURE_SHA='6addfb3d77ffed6541e8923c0c58b9f559faa545a31e064c1c85bc46154db10b'
+SOURCE='78657e17b8b868a6e5587e5c45fa61798b4ff140'
+BASE_CONTROLLER='5b63f74ac9ab3dde17f196b67d2d764af9e0546d36c4cc64ee561bd1928413d7'
+CHECKPOINT_CONTROLLER='3a50c56e183d810e36b676487ffddebf93693388f01f87b1cea5004c3900e10e'
 STORE_SHA='59ec9bd265eae9816278c23673a27598594d93e083c0f21666025a35c98edc12'
 STORE_BLOB='afed19667175511fe97b5860b7aff2308b0487d5'
-PATCH_SHA='c88ac210b01aaf71effb2ded258e92f477cd82dc9277aa914d24d7819d0f22bc'
+PATCH_SHA='f4797a07c2e3939a92f3401f222e048c5fbb4fba1867776b83e913a2821e22f9'
 TIMINGS={'sync_pending','mark_total','remove_total','native_ack_total','native_ack_max','api_apply_total'}
 COUNTS={'mark_calls','remove_calls','native_ack_writes','native_ack_chars','native_ack_utf8_bytes','apply_review_requests','accepted_unique','pending_after'}
 KEYS={'schema','phase','baseline_source_commit','source_commit','variant','controller_sha256','store_git_blob','fixture_sha256','patch_sha256','package','pid','pending_seeded','build_mode','environment','native_preferences','fake_http_only','power_loss_tested','physical_device_tested','real_provider_contacted','timing_us','counts'}

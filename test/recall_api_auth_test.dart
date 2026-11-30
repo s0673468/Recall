@@ -1,11 +1,15 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import 'package:health_anki_flutter/features/reminders/application/recall_reminder_auth.dart';
+import 'package:health_anki_flutter/features/reminders/application/study_reminder_controller.dart';
 import 'package:health_anki_flutter/features/review/data/recall_api.dart';
 
 class _BlockingSessionCallbacks {
@@ -29,43 +33,77 @@ class _BlockingSessionCallbacks {
 }
 
 void main() {
-  test(
-    'explicit auth cannot change the visible owner before the receipt',
-    () async {
-      final client = _authClient();
+  final binding = TestWidgetsFlutterBinding.ensureInitialized();
+  const channel = MethodChannel('com.german.ankiReview/studyReminder');
+
+  for (final hangs in [false, true]) {
+    test('sign-in and SDK refresh keep the session when reminder clear '
+        '${hangs ? 'hangs' : 'throws'}', () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+      final messenger = binding.defaultBinaryMessenger;
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      final release = Completer<void>();
+      addTearDown(release.complete);
+      final clears = <String>[];
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        if (call.method == 'setOwner' && call.arguments == null) {
+          clears.add(call.method);
+          if (hangs) await release.future;
+          throw PlatformException(code: 'synthetic_reminder_failure');
+        }
+        return null;
+      });
+      final reminder = StudyReminderController(
+        nativeTimeout: const Duration(seconds: 10),
+      );
+      addTearDown(reminder.dispose);
+      late final SupabaseClient client;
+      final auth = RecallReminderAuth(
+        reminder: reminder,
+        readSession: () => client.auth.currentSession,
+      );
+      final sent = <String?>[];
+      client = _authClient(
+        wrap: (transport) => RecallReminderAuthClient(transport, auth),
+        onToken: sent.add,
+      );
       addTearDown(client.dispose);
-      final entered = StreamController<Completer<void>>();
-      addTearDown(entered.close);
-      final writes = StreamIterator(entered.stream);
-      addTearDown(writes.cancel);
+      String? saved;
       final api = RecallApi(
         client,
-        withAuthChange: (change) async {
-          final receipt = Completer<void>();
-          entered.add(receipt);
-          await receipt.future;
-          await change();
-        },
+        withAuthChange: auth.withAuthChange,
+        persistSession: (session) async => saved = session,
       );
-      final signingIn = api.signIn(
-        email: 'person@example.invalid',
-        password: 'sample',
-      );
-      expect(await writes.moveNext(), isTrue);
-      expect(api.currentUser, isNull);
-      writes.current.complete();
-      await signingIn;
-      final previousOwner = api.currentUser?.id;
-      expect(previousOwner, isNotNull);
+      final events = StreamIterator(client.auth.onAuthStateChange);
+      addTearDown(events.cancel);
 
-      final signingOut = api.signOut();
-      expect(await writes.moveNext(), isTrue);
-      expect(api.currentUser?.id, previousOwner);
-      writes.current.complete();
-      await signingOut;
-      expect(api.currentUser, isNull);
-    },
-  );
+      await api
+          .signIn(email: 'person@example.invalid', password: 'sample')
+          .timeout(const Duration(seconds: 2));
+      final person = api.currentUser?.id;
+      expect(person, isNotNull);
+      expect(auth.canVerify(person!), isTrue);
+      expect(jsonDecode(saved!), containsPair('refresh_token', 'refresh'));
+      expect(await events.moveNext(), isTrue);
+      expect(events.current.event, AuthChangeEvent.signedIn);
+      expect(clears, ['setOwner']);
+
+      // A new owner proof puts refresh on its own clear call.
+      await reminder.recordOwner(person);
+      final refresh = await client.auth.refreshSession().timeout(
+        const Duration(seconds: 2),
+      );
+      expect(refresh.session?.refreshToken, 'refreshed');
+      expect(api.currentUser?.id, person);
+      expect(auth.canVerify(person), isTrue);
+      expect(await events.moveNext(), isTrue);
+      expect(events.current.event, AuthChangeEvent.tokenRefreshed);
+      expect(sent, ['password', 'refresh_token']);
+      expect(clears, ['setOwner', 'setOwner']);
+      expect(release.isCompleted, isFalse);
+    });
+  }
 
   test('native sign-in awaits explicit secure session persistence', () async {
     final storage = _BlockingSessionCallbacks();
@@ -157,43 +195,50 @@ void main() {
   });
 }
 
-SupabaseClient _authClient({bool failLogout = false}) {
+SupabaseClient _authClient({
+  bool failLogout = false,
+  http.Client Function(http.Client)? wrap,
+  void Function(String?)? onToken,
+}) {
+  final transport = MockClient((request) async {
+    if (request.url.path.endsWith('/token')) {
+      final grant = request.url.queryParameters['grant_type'];
+      onToken?.call(grant);
+      return http.Response(
+        jsonEncode({
+          'access_token': 'access',
+          'token_type': 'bearer',
+          'expires_in': 3600,
+          'refresh_token': grant == 'refresh_token' ? 'refreshed' : 'refresh',
+          'user': {
+            'id': '00000000-0000-0000-0000-000000000001',
+            'aud': 'authenticated',
+            'role': 'authenticated',
+            'email': 'person@example.com',
+            'app_metadata': <String, dynamic>{},
+            'user_metadata': <String, dynamic>{},
+            'created_at': '2026-07-14T10:00:00.000Z',
+            'updated_at': '2026-07-14T10:00:00.000Z',
+          },
+        }),
+        200,
+        request: request,
+        headers: {'content-type': 'application/json'},
+      );
+    }
+    if (request.url.path.endsWith('/logout')) {
+      return http.Response(
+        failLogout ? 'offline' : '',
+        failLogout ? 503 : 204,
+        request: request,
+      );
+    }
+    return http.Response('not found', 404, request: request);
+  });
   return SupabaseClient(
     'https://example.supabase.co',
     'anon-key',
-    httpClient: MockClient((request) async {
-      if (request.url.path.endsWith('/token')) {
-        return http.Response(
-          jsonEncode({
-            'access_token': 'access',
-            'token_type': 'bearer',
-            'expires_in': 3600,
-            'refresh_token': 'refresh',
-            'user': {
-              'id': '00000000-0000-0000-0000-000000000001',
-              'aud': 'authenticated',
-              'role': 'authenticated',
-              'email': 'person@example.com',
-              'app_metadata': <String, dynamic>{},
-              'user_metadata': <String, dynamic>{},
-              'created_at': '2026-07-14T10:00:00.000Z',
-              'updated_at': '2026-07-14T10:00:00.000Z',
-            },
-          }),
-          200,
-          request: request,
-          headers: {'content-type': 'application/json'},
-        );
-      }
-      if (request.url.path.endsWith('/logout')) {
-        return http.Response(
-          failLogout ? 'offline' : '',
-          failLogout ? 503 : 204,
-          request: request,
-        );
-      }
-      return http.Response('not found', 404, request: request);
-    }),
+    httpClient: wrap?.call(transport) ?? transport,
     authOptions: const AuthClientOptions(autoRefreshToken: false),
   );
 }

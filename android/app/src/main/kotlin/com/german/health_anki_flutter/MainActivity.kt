@@ -11,6 +11,7 @@ import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
     private var notificationPermissionResult: MethodChannel.Result? = null
+    private var reminderChannel: MethodChannel? = null
     private var backgroundSyncChannel: MethodChannel? = null
     private var connectivityManager: ConnectivityManager? = null
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
@@ -47,6 +48,10 @@ class MainActivity : FlutterActivity() {
             }
 
         MethodChannel(messenger, RecallContracts.studyReminderChannel)
+            .also {
+                reminderChannel = it
+                RecallReminderReceiver.attachDeliveryChannel(it)
+            }
             .setMethodCallHandler { call, result ->
                 when (call.method) {
                     "requestPermission" -> requestNotificationPermission(result)
@@ -298,6 +303,11 @@ class MainActivity : FlutterActivity() {
 
     override fun onDestroy() {
         ReviewUploadWorker.visibleActivities -= this
+        reminderChannel?.let {
+            RecallReminderReceiver.detachDeliveryChannel(it)
+            it.setMethodCallHandler(null)
+        }
+        reminderChannel = null
         notificationPermissionResult?.success(false)
         notificationPermissionResult = null
         val manager = connectivityManager

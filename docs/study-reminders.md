@@ -10,20 +10,23 @@ app, a network request, or another count refresh to schedule tomorrow.
   release and disabling reminders cancel the alarm.
 - Android rereads the most recent local count and its source timestamp when the
   alarm fires. A positive count is shown only within 12 hours of the snapshot
-  and on the same São Paulo study day, and only when the count's session marker
-  matches the signed-in owner's marker. An eligible reminder with an unknown,
-  stale or mismatched count uses the generic message. A fresh zero skips that delivery and
-  keeps the next day scheduled. The alarm never reads card content or
-  fetches server data. Before auth can sign in, switch, sign out, or revoke a
-  session during token refresh, the app waits for Android to clear its owner
-  marker and count. Review loads, syncs, ratings, hides and Undo wait for the
-  count to be cleared before running, then reconcile the latest state once
-  overlapping work settles. These writes leave future alarms scheduled.
+  and on the same São Paulo study day. The running app must also confirm that
+  the alarm still matches the signed-in owner's current local review state.
+  Android waits up to 500 ms for that confirmation. An eligible alarm with an
+  unknown, stale or mismatched count, or no live confirmation, uses the generic
+  message. A confirmed fresh zero skips that delivery and keeps the next day
+  scheduled. The alarm never reads card content or fetches server data.
+- Sign-in, sign-out, account switches and token refresh revoke the old owner's
+  confirmation before changing the session. Review loads, syncs, ratings, hides
+  and Undo revoke count confirmation while their local state changes. The native
+  clear and reschedule run alongside the app's work. A hung or failed channel
+  call cannot block auth or review, and an old Android count cannot deliver
+  without fresh confirmation.
 - A new Android process can restore the alarm from disk and uses generic text
-  until the running auth client verifies the current owner again. Setup failure
-  also leaves an existing alarm generic. A completed sign-out or an explicit
-  disable cancels the account's reminder. The reminder stores a random marker
-  and no account identifier.
+  until the app can confirm the current owner and count. Setup failure also
+  leaves an existing alarm generic. A completed sign-out or an explicit disable
+  tells Android to cancel the account's reminder. The reminder stores a random
+  marker and no account identifier.
 - Studying with work remaining dismisses a posted reminder and suppresses the
   rest of that study day. The next eligible day's alarm stays scheduled.
 - Study-day suppression resets at midnight America/Sao_Paulo, matching Recall's

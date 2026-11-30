@@ -63,10 +63,7 @@ class RecallDependencies {
               },
             )
           : null;
-      if (reminderAuth != null) {
-        startupStage = OperationalCauseCode.startupReminderFailed;
-        await studyReminder.invalidateOwner();
-      }
+      if (reminderAuth != null) studyReminder.invalidateOwner().ignore();
       final secureSessionStorage =
           supportsRecallSecureSession(
             isWeb: kIsWeb,
@@ -99,18 +96,22 @@ class RecallDependencies {
       final prefs = RecallPrefsController(api: api);
       final store = LocalReviewStore();
       final restoredOwner = api.currentUser;
-      startupStage = OperationalCauseCode.startupReminderFailed;
-      if (restoredOwner == null ||
-          reminderAuth?.canVerify(restoredOwner.id) != false) {
-        await studyReminder.initialize(ownerId: restoredOwner?.id);
-      }
       startupStage = OperationalCauseCode.startupPreferencesFailed;
       if (restoredOwner == null) {
+        studyReminder.releaseOwner().ignore();
         await prefs.releaseOwner();
       } else {
+        final ownerId = restoredOwner.id;
+        if (reminderAuth?.canVerify(ownerId) != false) {
+          studyReminder.recordOwner(ownerId).ignore();
+        }
         // Only the owner-scoped local mirror is on the startup critical path.
-        await store.activateOwner(restoredOwner.id);
-        await prefs.activateOwner(restoredOwner.id);
+        await store.activateOwner(ownerId);
+        await prefs.activateOwner(ownerId);
+        if (api.currentUser?.id == ownerId &&
+            reminderAuth?.canVerify(ownerId) != false) {
+          studyReminder.activateOwner(ownerId).ignore();
+        }
       }
       startupStage = OperationalCauseCode.startupControllerFailed;
       // The controller subscribes to auth changes in its constructor and loads
@@ -121,9 +122,8 @@ class RecallDependencies {
         await reminderAuth?.waitForInteractiveAuth();
         if (api.currentUser?.id != owner.id) return;
         if (reminderAuth?.canVerify(owner.id) != false) {
-          await studyReminder.recordOwner(owner.id);
+          studyReminder.recordOwner(owner.id).ignore();
         }
-        if (api.currentUser?.id != owner.id) return;
         await store.activateOwner(owner.id);
         await prefs.activateOwner(owner.id);
         if (api.currentUser?.id != owner.id) return;
@@ -134,14 +134,11 @@ class RecallDependencies {
       }
 
       Future<void> releaseOwner() async {
+        studyReminder.releaseOwner().ignore();
         try {
-          await studyReminder.releaseOwner();
+          await prefs.releaseOwner();
         } finally {
-          try {
-            await prefs.releaseOwner();
-          } finally {
-            await store.releaseOwner();
-          }
+          await store.releaseOwner();
         }
       }
 
@@ -174,6 +171,23 @@ class RecallDependencies {
         refreshIfIdle: () => controller.refreshIfIdle(maxAge: Duration.zero),
       )..start();
 
+      if (reminderAuth != null) {
+        MethodChannelStudyReminderPlatform.setDeliveryVerifier((candidate) {
+          final ownerId = api.currentUser?.id;
+          if (ownerId == null ||
+              !store.isActiveOwner(ownerId) ||
+              candidate is! Map) {
+            return false;
+          }
+          // The alarm and the reminder's queued reconciliation can both trail
+          // the live review state. Independently check the current snapshot.
+          final review = controller.state;
+          return candidate['dueCount'] == review.globalDueCount &&
+              candidate['dueCountUpdatedAt'] ==
+                  review.globalDueUpdatedAt?.millisecondsSinceEpoch &&
+              reminderAuth.verifyDelivery(candidate);
+        });
+      }
       return RecallDependencies(
         reviewController: controller,
         api: api,
@@ -232,6 +246,9 @@ class RecallDependencies {
     browserSync?.dispose();
     reviewController.dispose();
     recallPrefs.dispose();
+    if (recallRunsAsNativeAndroid()) {
+      MethodChannelStudyReminderPlatform.setDeliveryVerifier(null);
+    }
     studyReminder.dispose();
   }
 }
