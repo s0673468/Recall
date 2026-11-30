@@ -157,6 +157,12 @@ void main() {
       (tester) async {
         final (:controller, api: _) = await _pumpStudy(tester);
         final like = find.byKey(const Key('recall_flag_like'));
+        expect(like, findsNothing);
+        await _act(
+          tester,
+          controller,
+          () => tester.tap(find.text('Show answer')),
+        );
         await _act(tester, controller, () => tester.tap(like));
         expect(controller.currentLiked, isTrue);
         expect(find.text('Liked · keep this style'), findsOneWidget);
@@ -214,11 +220,25 @@ void main() {
               cards: 1,
               catchUp: catchUp,
             );
-            await _act(
-              tester,
-              controller,
-              () => tester.tap(find.byKey(Key('recall_flag_$reason'))),
-            );
+            if (reason == 'dislike') {
+              await tester.tap(find.text('Show answer'));
+              await tester.pumpAndSettle();
+              await _act(
+                tester,
+                controller,
+                () => tester.tap(find.byKey(const Key('recall_flag_dislike'))),
+              );
+            } else {
+              await tester.tap(find.byTooltip('More options'));
+              await tester.pumpAndSettle();
+              await tester.tap(find.text('Flag card'));
+              await tester.pumpAndSettle();
+              await _act(
+                tester,
+                controller,
+                () => tester.tap(find.text('Flag for deletion')),
+              );
+            }
             expect(controller.state.isDone, isTrue);
             expect(
               find.text(catchUp ? 'Session complete' : 'All caught up'),

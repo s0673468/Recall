@@ -205,6 +205,7 @@ class StatsScreenState extends State<StatsScreen> {
             _disclosure(
               id: 'activity',
               title: 'Activity',
+              initiallyExpanded: true,
               child: _asyncSection<List<ReviewLogEntry>>(
                 future: _reviewLog,
                 label: 'heatmap',
@@ -321,9 +322,11 @@ class StatsScreenState extends State<StatsScreen> {
     required String id,
     required String title,
     required Widget child,
+    bool initiallyExpanded = false,
   }) => ExpansionTile(
     key: PageStorageKey('recall_stats_disclosure_$id'),
     maintainState: true,
+    initiallyExpanded: initiallyExpanded,
     tilePadding: EdgeInsets.zero,
     childrenPadding: const EdgeInsets.only(bottom: (6 * HsSpace.grid)),
     title: Text(title),

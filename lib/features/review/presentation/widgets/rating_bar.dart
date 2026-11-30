@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:house_style/house_style.dart';
 import 'package:fsrs/fsrs.dart' show Rating;
 
-/// The four recall ratings, without scheduler details competing with the answer.
+/// The four recall ratings.
 class RatingBar extends StatelessWidget {
   final ValueChanged<Rating> onRate;
   final bool enabled;
@@ -52,13 +52,16 @@ class RatingBar extends StatelessWidget {
 
   Widget _button(Rating rating, String label, Color color) {
     final primary = rating == Rating.good;
+    final labelColor = !enabled
+        ? HsColors.textDisabled
+        : (primary ? HsColors.onAccent : color);
     return FilledButton(
       onPressed: enabled ? () => onRate(rating) : null,
       style: FilledButton.styleFrom(
         minimumSize: const Size(0, HsLayout.touchTarget),
         backgroundColor: primary ? HsColors.accent : Colors.transparent,
         foregroundColor: primary ? HsColors.canvas : color,
-        padding: const EdgeInsets.symmetric(vertical: HsSpace.titleToContent),
+        padding: const EdgeInsets.all(HsSpace.relatedLines),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(HsRadius.control),
           side: BorderSide(
@@ -66,7 +69,11 @@ class RatingBar extends StatelessWidget {
           ),
         ),
       ),
-      child: Text(label, style: const TextStyle(fontWeight: FontWeight.w600)),
+      child: Text(
+        label,
+        textAlign: TextAlign.center,
+        style: HsType.label.copyWith(color: labelColor),
+      ),
     );
   }
 }

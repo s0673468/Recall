@@ -541,7 +541,6 @@ void main() {
   });
 
   group('Flag UI', () {
-
     testWidgets('flagging a card from the sheet enqueues and confirms', (
       tester,
     ) async {
@@ -566,16 +565,25 @@ void main() {
         ),
       );
 
-      // Open the sheet from the header flag icon; all four reasons present.
+      // Open the overflow menu and check its flag action and reason sheet.
       await tester.tap(find.byTooltip('More options'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Flag card'));
-      await tester.pumpAndSettle();
+      final flag = find.widgetWithText(ListTile, 'Flag card');
+      expect(tester.getSize(flag).height, greaterThanOrEqualTo(48));
+      final semantics = tester.ensureSemantics();
+      try {
+        await tester.pump();
+        expect(find.bySemanticsLabel('Flag card'), findsOneWidget);
+      } finally {
+        semantics.dispose();
+      }
+      await tester.tap(flag);
       await tester.pumpAndSettle();
       expect(find.text('Wrong'), findsOneWidget);
       expect(find.text('Confusing'), findsOneWidget);
       expect(find.text('Too long'), findsOneWidget);
       expect(find.text('Duplicate'), findsOneWidget);
+      expect(find.text('Flag for deletion'), findsOneWidget);
 
       await tester.tap(find.text('Confusing'));
       await tester.pumpAndSettle();
@@ -595,7 +603,7 @@ void main() {
       expect(find.text('Flagged for the weekly review'), findsNothing);
     });
 
-    testWidgets('the header thumbs-down hides the card in one tap', (
+    testWidgets('dislike and a deletion flag both hide the card with Undo', (
       tester,
     ) async {
       SharedPreferences.setMockInitialValues({});
@@ -616,17 +624,18 @@ void main() {
           home: Scaffold(body: StudyScreen(controller: controller)),
         ),
       );
-      final dislikeBefore = tester.getCenter(
-        find.byKey(const Key('recall_flag_dislike')),
-      );
-      await tester.tap(find.byKey(const Key('recall_flag_dislike')));
+      final dislike = find.byKey(const Key('recall_flag_dislike'));
+      expect(dislike, findsNothing);
+      expect(find.byIcon(Icons.delete_outline), findsNothing);
+      final undo = find.byTooltip('Undo');
+      final undoCenter = tester.getCenter(undo);
+      await tester.tap(find.text('Show answer'));
+      await tester.pumpAndSettle();
+      await tester.tap(dislike);
       await tester.pumpAndSettle();
 
-      // Undo appearing must not shift the flag buttons under the finger.
-      expect(
-        tester.getCenter(find.byKey(const Key('recall_flag_dislike'))),
-        dislikeBefore,
-      );
+      expect(dislike, findsNothing);
+      expect(tester.getCenter(undo), undoCenter);
       expect(controller.state.current?.id, 712);
       expect(find.text('Hidden until Sunday review'), findsOneWidget);
       expect(find.byType(BottomSheet), findsNothing);
@@ -637,10 +646,20 @@ void main() {
       expect(controller.state.current?.id, 711);
       expect(await store.flagOutbox(), isEmpty);
 
-      await tester.tap(find.byKey(const Key('recall_flag_delete')));
+      await tester.tap(find.byTooltip('More options'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Flag card'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Flag for deletion'));
       await tester.pumpAndSettle();
       expect(find.text('Marked for deletion'), findsOneWidget);
       expect((await store.flagOutbox()).single['reason'], 'delete');
+      expect(controller.state.current?.id, 712);
+      await tester.tap(undo);
+      await tester.pumpAndSettle();
+      expect(controller.state.current?.id, 711);
+      expect(await store.flagOutbox(), isEmpty);
+      expect(await store.outbox(), isEmpty);
       await tester.pump(const Duration(seconds: 4));
       await tester.pumpAndSettle();
     });
