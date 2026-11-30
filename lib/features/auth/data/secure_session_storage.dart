@@ -125,6 +125,8 @@ class SecureRecallSupabaseLocalStorage
     extends MigratingSecureSupabaseLocalStorage {
   final LegacyRecallCredentialCleaner _legacyCredentials;
   Future<void>? _initialization;
+  final Future<String?> Function(Future<String?> Function())?
+  _readRestorableSession;
 
   SecureRecallSupabaseLocalStorage({
     SessionSecretStore secretStore = const KeychainSessionSecretStore(),
@@ -133,17 +135,31 @@ class SecureRecallSupabaseLocalStorage
     required super.secureKey,
     required super.legacyPreferencesKey,
     super.preferencesLoader,
-  }) : _legacyCredentials = LegacyRecallCredentialCleaner(
+    Future<String?> Function(Future<String?> Function())? readRestorableSession,
+  }) : _readRestorableSession = readRestorableSession,
+       _legacyCredentials = LegacyRecallCredentialCleaner(
          store: legacyCredentialStore,
        ),
        super(secretStore: secretStore);
 
-  factory SecureRecallSupabaseLocalStorage.forSupabaseUrl(String url) {
+  factory SecureRecallSupabaseLocalStorage.forSupabaseUrl(
+    String url, {
+    Future<String?> Function(Future<String?> Function())? readRestorableSession,
+  }) {
     final keys = recallSessionKeysForUrl(url);
     return SecureRecallSupabaseLocalStorage(
       secureKey: keys.secureKey,
       legacyPreferencesKey: keys.legacyPreferencesKey,
+      readRestorableSession: readRestorableSession,
     );
+  }
+
+  @override
+  Future<String?> accessToken() {
+    final readRestorableSession = _readRestorableSession;
+    return readRestorableSession == null
+        ? super.accessToken()
+        : readRestorableSession(super.accessToken);
   }
 
   @override

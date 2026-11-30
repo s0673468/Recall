@@ -25,6 +25,9 @@ class _ReminderPlatform implements StudyReminderPlatform {
   Future<void> setOwner(String? ownerKey) async {}
 
   @override
+  Future<void> invalidateCount() async {}
+
+  @override
   Future<void> apply(
     StudyReminderSettings settings, {
     required int? dueCount,

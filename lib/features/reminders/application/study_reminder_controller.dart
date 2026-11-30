@@ -34,6 +34,7 @@ abstract class StudyReminderPlatform {
   Future<bool> requestPermission();
   Future<void> openNotificationSettings();
   Future<void> setOwner(String? ownerKey);
+  Future<void> invalidateCount();
   Future<void> apply(
     StudyReminderSettings settings, {
     required int? dueCount,
@@ -67,6 +68,12 @@ class MethodChannelStudyReminderPlatform implements StudyReminderPlatform {
   Future<void> setOwner(String? ownerKey) async {
     if (!recallRunsAsNativeAndroid()) return;
     await _channel.invokeMethod<void>('setOwner', ownerKey);
+  }
+
+  @override
+  Future<void> invalidateCount() async {
+    if (!recallRunsAsNativeAndroid()) return;
+    await _channel.invokeMethod<void>('invalidateCount');
   }
 
   @override
@@ -112,6 +119,7 @@ class StudyReminderController extends ChangeNotifier {
   String? _ownerId;
   String? _ownerKey;
   int _ownerGeneration = 0;
+  int _dueChanges = 0;
   Future<void>? _nativeOwnerUpdate;
   int? _dueCount;
   DateTime? _dueCountUpdatedAt;
@@ -189,6 +197,47 @@ class StudyReminderController extends ChangeNotifier {
     return _recordNativeOwner();
   }
 
+  /// Auth callers await this before the SDK can publish a replacement session.
+  /// The existing alarm can still deliver generic copy while auth is uncertain.
+  Future<void> invalidateOwner() {
+    if (_disposed) return Future<void>.value();
+    _selectOwner(null);
+    return _recordNativeOwner();
+  }
+
+  /// Hold the persisted count unknown until all overlapping review changes
+  /// finish and their state notifications have passed through the queue.
+  Future<void> withDueChange(Future<void> Function() change) async {
+    _dueChanges++;
+    var completed = false;
+    try {
+      await _enqueue(() async {
+        _forgetCount();
+        await platform.invalidateCount();
+      });
+      await change();
+      completed = true;
+    } finally {
+      await _enqueue(() async {
+        if (!completed) _forgetCount();
+        _dueChanges--;
+        if (_dueChanges == 0 && completed && _initialized && !_disposed) {
+          // The review already committed. A failed replacement must leave the
+          // alarm generic without turning it into a failed rating or sync.
+          try {
+            await _applyEligibility(force: true);
+          } catch (_) {}
+        }
+      });
+    }
+  }
+
+  void _forgetCount() {
+    _dueCount = null;
+    _dueCountUpdatedAt = null;
+    _lastAppliedSignature = null;
+  }
+
   Future<void> _recordNativeOwner() async {
     final update = _nativeOwnerUpdate ??= platform.setOwner(_ownerKey);
     try {
@@ -216,11 +265,9 @@ class StudyReminderController extends ChangeNotifier {
             16,
             (_) => random.nextInt(256).toRadixString(16).padLeft(2, '0'),
           ).join();
-    _dueCount = null;
-    _dueCountUpdatedAt = null;
+    _forgetCount();
     _lastReviewedAt = null;
     _reviewActivityKnown = false;
-    _lastAppliedSignature = null;
     _value = const StudyReminderSettings(
       enabled: false,
       hour: defaultHour,
@@ -386,7 +433,7 @@ class StudyReminderController extends ChangeNotifier {
         !updatedAt.isAfter(now) &&
         now.difference(updatedAt) < const Duration(hours: 12) &&
         StudyDay.contains(updatedAt, now);
-    final dueCount = fresh ? _dueCount : null;
+    final dueCount = fresh && _dueChanges == 0 ? _dueCount : null;
     final signature = [
       next.enabled,
       next.hour,

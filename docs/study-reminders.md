@@ -14,10 +14,16 @@ app, a network request, or another count refresh to schedule tomorrow.
   matches the signed-in owner's marker. An eligible reminder with an unknown,
   stale or mismatched count uses the generic message. A fresh zero skips that delivery and
   keeps the next day scheduled. The alarm never reads card content or
-  fetches server data. On a switch the app replaces the random session marker
-  and clears the old count before loading account preferences. A pending alarm
-  can still deliver generic text during setup or if setup fails. Sign-out also
-  cancels the alarm. The reminder does not store an account identifier.
+  fetches server data. Before auth can sign in, switch, sign out, or revoke a
+  session during token refresh, the app waits for Android to clear its owner
+  marker and count. Review loads, syncs, ratings, hides and Undo wait for the
+  count to be cleared before running, then reconcile the latest state once
+  overlapping work settles. These writes leave future alarms scheduled.
+- A new Android process can restore the alarm from disk and uses generic text
+  until the running auth client verifies the current owner again. Setup failure
+  also leaves an existing alarm generic. A completed sign-out or an explicit
+  disable cancels the account's reminder. The reminder stores a random marker
+  and no account identifier.
 - Studying with work remaining dismisses a posted reminder and suppresses the
   rest of that study day. The next eligible day's alarm stays scheduled.
 - Study-day suppression resets at midnight America/Sao_Paulo, matching Recall's
@@ -56,7 +62,10 @@ The controller/bridge tests cover transfer of today's study suppression, the BRT
 boundary, settings, unknown state, permission denial and persistence failures.
 The reconciliation test also checks count freshness and the notification copy
 selected for known and unknown counts across synthetic sign-ins, sign-outs,
-switches, syncs, ratings, setup failures and deliveries. Instrumentation tests
+switches, syncs, ratings, setup failures and deliveries. Dart and Kotlin probe
+alarms at each transition boundary and after simulated process restarts. The
+Kotlin receiver tests retain the actual native preferences and alarm while
+replacing the in-memory owner proof. Instrumentation tests
 also cover actual notification posting when permitted, but require a device run.
 
 A real two-day delivery is not proven by clock-controlled tests. To prove it:

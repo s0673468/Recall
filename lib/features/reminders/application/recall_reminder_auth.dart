@@ -1,0 +1,101 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:http/http.dart' as http;
+import 'package:supabase_flutter/supabase_flutter.dart';
+
+import 'study_reminder_controller.dart';
+
+/// A native reminder must forget its owner before GoTrue can change its
+/// session. The auth stream alone arrives after that change.
+class RecallReminderAuth {
+  final StudyReminderController reminder;
+  final Session? Function() readSession;
+
+  int _interactiveChanges = 0;
+  Completer<void>? _interactiveSettled;
+  Session? _unverifiedSession;
+  bool _authMutationStarted = false;
+
+  RecallReminderAuth({required this.reminder, required this.readSession});
+
+  bool canVerify(String ownerId) {
+    final session = readSession();
+    return _interactiveChanges == 0 &&
+        session != null &&
+        !session.isExpired &&
+        !identical(session, _unverifiedSession) &&
+        session.user.id == ownerId;
+  }
+
+  Future<void> waitForInteractiveAuth() async {
+    var settled = _interactiveSettled;
+    while (settled != null) {
+      await settled.future;
+      settled = _interactiveSettled;
+    }
+  }
+
+  Future<void> withAuthChange(Future<void> Function() change) async {
+    _interactiveChanges++;
+    _interactiveSettled ??= Completer<void>();
+    try {
+      await _invalidate();
+      // Covers the native owner change, the network response and any strict
+      // local persistence or rollback performed by RecallApi.
+      await change();
+    } finally {
+      if (--_interactiveChanges == 0) {
+        _interactiveSettled!.complete();
+        _interactiveSettled = null;
+      }
+    }
+  }
+
+  /// The SDK performs a second startup read to recover an expired token.
+  /// Once interactive auth or token refresh starts, that read cannot restore
+  /// a session captured earlier or replace the session currently in use.
+  Future<String?> readRestorableSession(Future<String?> Function() read) async {
+    if (_authMutationStarted) return null;
+    final saved = await read();
+    if (_authMutationStarted || saved == null) return null;
+    final current = readSession();
+    if (current == null) return saved;
+    try {
+      final previous = Session.fromJson(
+        jsonDecode(saved) as Map<String, dynamic>,
+      );
+      return previous?.user.id == current.user.id ? saved : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> _invalidate() {
+    _authMutationStarted = true;
+    _unverifiedSession = readSession();
+    return reminder.invalidateOwner();
+  }
+}
+
+/// GoTrue can revoke the local session synchronously on a refresh failure.
+/// Invalidate before the request can provide either a replacement or an error.
+class RecallReminderAuthClient extends http.BaseClient {
+  final http.Client _client;
+  final RecallReminderAuth _auth;
+
+  RecallReminderAuthClient(this._client, this._auth);
+
+  @override
+  Future<http.StreamedResponse> send(http.BaseRequest request) async {
+    final url = request.url;
+    if (url.path.endsWith('/auth/v1/token') &&
+        url.queryParameters['grant_type'] == 'refresh_token') {
+      await _auth._invalidate();
+    }
+    return _client.send(request);
+  }
+
+  @override
+  void close() => _client.close();
+}

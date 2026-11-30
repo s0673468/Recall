@@ -70,6 +70,10 @@ class MainActivity : FlutterActivity() {
                             result.success(null)
                         }
                     }
+                    "invalidateCount" -> {
+                        RecallReminderScheduler.invalidateCount(applicationContext)
+                        result.success(null)
+                    }
                     "apply" -> {
                         val settings = RecallContracts.reminderSettings(call.arguments)
                         if (settings == null) {

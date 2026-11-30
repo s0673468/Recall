@@ -144,6 +144,7 @@ class ReviewController extends ChangeNotifier {
   final Future<void> Function()? beforeSessionLoad;
   final Future<void> Function()? afterSignOut;
   final Future<void> Function()? afterSignIn;
+  final Future<void> Function(Future<void> Function())? withDueChange;
   StreamSubscription<AuthState>? _authSub;
   String? _activeUserId;
   String? _sessionSetupOwner;
@@ -163,6 +164,7 @@ class ReviewController extends ChangeNotifier {
     this.beforeSessionLoad,
     this.afterSignOut,
     this.afterSignIn,
+    this.withDueChange,
     ReviewHaptics? haptics,
     OperationalEventRecorder? diagnostics,
     DateTime Function()? clock,
@@ -509,7 +511,10 @@ class ReviewController extends ChangeNotifier {
 
   /// Admit before the first producer await so sign-out can close ingress and
   /// join every action that could still append a review, flag, or withdrawal.
-  Future<void> _runStudyAction(Future<void> Function() action) {
+  Future<void> _runStudyAction(
+    Future<void> Function() action, {
+    bool changesDue = false,
+  }) {
     if (_signOutAttempt?.sessionGeneration == _sessionSetupGeneration) {
       return Future.value();
     }
@@ -520,8 +525,27 @@ class ReviewController extends ChangeNotifier {
     _studyActionTasks[task] = sessionGeneration;
     // A body's synchronous notification can itself initiate sign-out. Record
     // admission before invoking it, including before that first notification.
-    action().then(completion.complete, onError: completion.completeError);
+    final run = changesDue ? _fenceDueChange(action, sameCard: true) : action();
+    run.then(completion.complete, onError: completion.completeError);
     return task;
+  }
+
+  Future<void> _fenceDueChange(
+    Future<void> Function() action, {
+    bool sameCard = false,
+  }) {
+    final guard = withDueChange;
+    if (guard == null) return action();
+    final session = _sessionSetupGeneration;
+    final owner = api.currentUser?.id;
+    final card = _state.current;
+    return guard(() async {
+      if (session != _sessionSetupGeneration || api.currentUser?.id != owner) {
+        return;
+      }
+      if (sameCard && !identical(card, _state.current)) return;
+      await action();
+    });
   }
 
   Future<void> signOut() {
@@ -783,7 +807,18 @@ class ReviewController extends ChangeNotifier {
     }
   }
 
-  Future<void> _loadQueue({int? deckId, bool keepReviewed = true}) async {
+  Future<void> _loadQueue({int? deckId, bool keepReviewed = true}) =>
+      _fenceDueChange(
+        () => _loadQueueWithCurrentCount(
+          deckId: deckId,
+          keepReviewed: keepReviewed,
+        ),
+      );
+
+  Future<void> _loadQueueWithCurrentCount({
+    required int? deckId,
+    required bool keepReviewed,
+  }) async {
     _sessionLoaded = true;
     final loadToken = ++_loadSequence;
     // Reloading (refresh/deck switch) leaves the session the last rating was
@@ -1785,7 +1820,10 @@ class ReviewController extends ChangeNotifier {
   /// Flush queued reviews AND queued flags without reloading the queue — safe
   /// on foreground/app-resume. The two loops run concurrently and each swallows
   /// its own failures, so a stuck flag flush can never delay the review flush.
-  Future<void> syncPending({bool preserveUndo = false}) => Future.wait<void>([
+  Future<void> syncPending({bool preserveUndo = false}) =>
+      _fenceDueChange(() => _syncPending(preserveUndo: preserveUndo));
+
+  Future<void> _syncPending({required bool preserveUndo}) => Future.wait<void>([
     _flushOutbox(preserveUndo: preserveUndo),
     // The web timer and Android's reconnect are single-flight on this call,
     // so a hung flag send must not stop them retrying reviews.
@@ -1938,7 +1976,7 @@ class ReviewController extends ChangeNotifier {
   Future<void> rate(
     Rating rating, {
     ({ReviewCard card, Duration? interval})? presentation,
-  }) => _runStudyAction(() => _rate(rating, presentation));
+  }) => _runStudyAction(() => _rate(rating, presentation), changesDue: true);
 
   Future<void> _rate(
     Rating rating,
@@ -2687,7 +2725,7 @@ class ReviewController extends ChangeNotifier {
   /// until the weekly review resolves or dismisses the flag. The undo button
   /// brings it back.
   Future<void> hideCurrent(String reason) =>
-      _runStudyAction(() => _hideCurrent(reason));
+      _runStudyAction(() => _hideCurrent(reason), changesDue: true);
 
   Future<void> _hideCurrent(String reason) async {
     final card = _state.current;
@@ -3281,7 +3319,7 @@ class ReviewController extends ChangeNotifier {
   ///
   /// Exclusive: while it runs, [rate] no-ops — otherwise a rating landing
   /// during the awaits below would be rewound over by the queue restore.
-  Future<void> undo() => _runStudyAction(_undoCurrentAction);
+  Future<void> undo() => _runStudyAction(_undoCurrentAction, changesDue: true);
 
   Future<void> _undoCurrentAction() async {
     if (_rateInFlight) return;

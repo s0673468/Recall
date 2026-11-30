@@ -14,27 +14,46 @@ internal object RecallReminderDeliveryEligibility {
         wasActive && recordCommitted
 }
 
-object RecallReminderScheduler {
-    private const val preferencesName = "recall_reminder"
-    private const val activeKey = "active"
-    private const val hourKey = "hour"
-    private const val minuteKey = "minute"
-    private const val ownerKey = "owner_key"
-    private const val countOwnerKey = "count_owner_key"
-    private const val dueCountKey = "due_count"
-    private const val dueCountUpdatedAtKey = "due_count_updated_at_ms"
-    private const val triggerAtKey = "trigger_at_ms"
-    private const val suppressedDayKey = "suppressed_study_day_ms"
-    private const val requestCode = 5103
+internal object RecallReminderScheduler : RecallReminderSchedule()
+
+/// Each Android process must get a new owner proof from the running auth
+/// client. A cold receiver can restore the alarm from disk but cannot use the
+/// previous process's account proof, even when both stored keys still match.
+internal open class RecallReminderSchedule {
+    private var verifiedOwner: String? = null
+
+    private companion object {
+        private const val preferencesName = "recall_reminder"
+        private const val activeKey = "active"
+        private const val hourKey = "hour"
+        private const val minuteKey = "minute"
+        private const val ownerKey = "owner_key"
+        private const val countOwnerKey = "count_owner_key"
+        private const val dueCountKey = "due_count"
+        private const val dueCountUpdatedAtKey = "due_count_updated_at_ms"
+        private const val triggerAtKey = "trigger_at_ms"
+        private const val suppressedDayKey = "suppressed_study_day_ms"
+        private const val requestCode = 5103
+    }
 
     fun setOwner(context: Context, signedInOwner: String?) {
         val prefs = preferences(context)
-        if (prefs.getString(ownerKey, null) == signedInOwner) return
-        // Keep the existing alarm generic until the new owner's setup succeeds.
-        // Persist the owner and forget the old count in the same edit.
+        if (signedInOwner != null && verifiedOwner == signedInOwner &&
+            prefs.getString(ownerKey, null) == signedInOwner
+        ) return
+        verifiedOwner = null
+        // Invalidation preserves the alarm and atomically clears both of the
+        // durable count fields and the previous owner.
         val ownerSaved = prefs.edit().putString(ownerKey, signedInOwner).clearCount().commit()
         RecallReminderNotifications.dismiss(context)
         check(ownerSaved) { "Reminder owner was not saved" }
+        verifiedOwner = signedInOwner
+    }
+
+    fun invalidateCount(context: Context) {
+        check(preferences(context).edit().clearCount().commit()) {
+            "Reminder count invalidation was not saved"
+        }
     }
 
     fun apply(
@@ -73,12 +92,20 @@ object RecallReminderScheduler {
         schedule(context, settings.hour, settings.minute, nowMillis, pendingTriggerAt)
         val dueCount = settings.dueCount
         val updatedAt = settings.dueCountUpdatedAt
-        if (signedInOwner != null && dueCount != null && updatedAt != null) {
-            check(prefs.edit()
+        if (signedInOwner != null && signedInOwner == verifiedOwner &&
+            dueCount != null && updatedAt != null
+        ) {
+            val saved = prefs.edit()
                 .putString(countOwnerKey, signedInOwner)
                 .putInt(dueCountKey, dueCount)
                 .putLong(dueCountUpdatedAtKey, updatedAt)
-                .commit()) { "Reminder count was not saved" }
+                .commit()
+            if (!saved) {
+                // A failed commit can still have changed SharedPreferences in
+                // memory. The earlier durable edit already cleared this count.
+                prefs.edit().clearCount().apply()
+                error("Reminder count was not saved")
+            }
         }
         if (!settings.studiedToday && currentDueCount(context, nowMillis) == 0) {
             RecallReminderNotifications.dismiss(context)
@@ -132,7 +159,9 @@ object RecallReminderScheduler {
         val prefs = preferences(context)
         if (!prefs.getBoolean(activeKey, false)) return null
         val signedInOwner = prefs.getString(ownerKey, null) ?: return null
-        if (prefs.getString(countOwnerKey, null) != signedInOwner) return null
+        if (verifiedOwner != signedInOwner ||
+            prefs.getString(countOwnerKey, null) != signedInOwner
+        ) return null
         val dueCount = prefs.getInt(dueCountKey, -1)
         val updatedAt = prefs.getLong(dueCountUpdatedAtKey, 0L)
         return dueCount.takeIf {

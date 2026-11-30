@@ -29,6 +29,44 @@ class _BlockingSessionCallbacks {
 }
 
 void main() {
+  test(
+    'explicit auth cannot change the visible owner before the receipt',
+    () async {
+      final client = _authClient();
+      addTearDown(client.dispose);
+      final entered = StreamController<Completer<void>>();
+      addTearDown(entered.close);
+      final writes = StreamIterator(entered.stream);
+      addTearDown(writes.cancel);
+      final api = RecallApi(
+        client,
+        withAuthChange: (change) async {
+          final receipt = Completer<void>();
+          entered.add(receipt);
+          await receipt.future;
+          await change();
+        },
+      );
+      final signingIn = api.signIn(
+        email: 'person@example.invalid',
+        password: 'sample',
+      );
+      expect(await writes.moveNext(), isTrue);
+      expect(api.currentUser, isNull);
+      writes.current.complete();
+      await signingIn;
+      final previousOwner = api.currentUser?.id;
+      expect(previousOwner, isNotNull);
+
+      final signingOut = api.signOut();
+      expect(await writes.moveNext(), isTrue);
+      expect(api.currentUser?.id, previousOwner);
+      writes.current.complete();
+      await signingOut;
+      expect(api.currentUser, isNull);
+    },
+  );
+
   test('native sign-in awaits explicit secure session persistence', () async {
     final storage = _BlockingSessionCallbacks();
     final client = _authClient();

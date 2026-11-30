@@ -24,13 +24,14 @@ class RecallReminderReceiver : BroadcastReceiver() {
         context: Context,
         nowMillis: Long,
         readiness: RecallNotificationReadiness,
+        schedule: RecallReminderSchedule = RecallReminderScheduler,
         post: () -> Unit,
     ) {
         val deliver = RecallReminderDeliveryEligibility.canAttemptDelivery(readiness) &&
-            RecallReminderScheduler.consume(context, nowMillis)
+            schedule.consume(context, nowMillis)
         // Every one-shot attempt arms the next slot, including ignored nudges
         // and blocked permission/channel settings. No Flutter engine is needed.
-        RecallReminderScheduler.restore(context, nowMillis)
+        schedule.restore(context, nowMillis)
         if (!deliver) return
         try {
             post()
