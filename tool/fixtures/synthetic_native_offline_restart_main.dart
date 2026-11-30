@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:fsrs/fsrs.dart' show Rating;
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -24,6 +25,33 @@ const _package = 'com.german.recall.syntheticbenchmark';
 const _marker = 'recall.synthetic.native_offline.phase.v1';
 String _phase = 'fixture_guard';
 String? _assertionStage;
+
+enum _GuardStage {
+  processOpen,
+  processRead,
+  processIdentity,
+  processClose,
+  runApp,
+  preferencesOpen,
+  markerRead,
+  clientCreate,
+  ownerActivate,
+  controllerCreate,
+}
+
+var _guardStage = _GuardStage.processOpen;
+String _closedErrorType(Object error) => switch (error) {
+  FileSystemException() => 'FileSystemException',
+  MissingPluginException() => 'MissingPluginException',
+  PlatformException() => 'PlatformException',
+  FormatException() => 'FormatException',
+  StateError() => 'StateError',
+  ArgumentError() => 'ArgumentError',
+  AssertionError() => 'AssertionError',
+  TypeError() => 'TypeError',
+  TimeoutException() => 'TimeoutException',
+  _ => 'other',
+};
 String _hash(String value) => sha256.convert(utf8.encode(value)).toString();
 void _require(bool ok) {
   if (!ok) throw StateError('synthetic_contract_refused');
@@ -79,7 +107,11 @@ bool syntheticNativeProcessIdentity(List<int> bytes) {
 Future<void> _requireSyntheticNativeProcess() async {
   final ownProcess = await File('/proc/self/cmdline').open();
   try {
-    _require(syntheticNativeProcessIdentity(await ownProcess.read(128)));
+    _guardStage = _GuardStage.processRead;
+    final bytes = await ownProcess.read(128);
+    _guardStage = _GuardStage.processIdentity;
+    _require(syntheticNativeProcessIdentity(bytes));
+    _guardStage = _GuardStage.processClose;
   } finally {
     await ownProcess.close();
   }
@@ -204,6 +236,7 @@ class _NativeFlow {
   final ReviewController controller;
   bool disposed = false;
   static Future<_NativeFlow> create() async {
+    _guardStage = _GuardStage.clientCreate;
     final cards = List<ReviewCard>.generate(20, (i) => syntheticCard(i + 1));
     final transport = SyntheticNativeOfflineHttp(
       cards,
@@ -217,7 +250,9 @@ class _NativeFlow {
     );
     final api = SyntheticAuthRecallApi(client);
     final store = TimedLocalReviewStore();
+    _guardStage = _GuardStage.ownerActivate;
     await store.activateOwner(api.currentUser!.id);
+    _guardStage = _GuardStage.controllerCreate;
     final controller = ReviewController(
       api: api,
       engine: FsrsEngine(),
@@ -299,6 +334,7 @@ Future<void> syntheticNativePhaseOneRatingActions(
 }
 
 Future<Map<String, dynamic>> _run(SharedPreferences prefs) async {
+  _guardStage = _GuardStage.markerRead;
   final rawMarker = prefs.getString(_marker);
   final flow = await _NativeFlow.create();
   var phaseOneCompleted = false;
@@ -492,6 +528,7 @@ Future<void> main() async {
   }
   try {
     await _requireSyntheticNativeProcess();
+    _guardStage = _GuardStage.runApp;
     runApp(
       const MaterialApp(
         home: Scaffold(
@@ -499,10 +536,11 @@ Future<void> main() async {
         ),
       ),
     );
+    _guardStage = _GuardStage.preferencesOpen;
     final prefs = await SharedPreferences.getInstance();
     final receipt = await _run(prefs).timeout(const Duration(seconds: 40));
     _emit(receipt);
-  } catch (_) {
+  } catch (error) {
     _emit({
       'schema': _schema,
       'phase': 'failed',
@@ -510,6 +548,10 @@ Future<void> main() async {
       'pid': pid,
       'failure_code': 'synthetic_phase_failed',
       'failed_phase': _phase,
+      if (_phase == 'fixture_guard') ...{
+        'guard_stage': _guardStage.name,
+        'error_type': _closedErrorType(error),
+      },
       if (_phase == 'offline_recording' && _assertionStage != null)
         'failed_assertion_stage': _assertionStage,
     });

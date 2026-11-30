@@ -24,6 +24,15 @@ FRAME_MAX_BYTES = 8192
 PACKET_MAX_BYTES = 512
 FAILURES = {'fixture_build_required', 'synthetic_phase_failed'}
 PHASES = {'fixture_guard', 'offline_recording', 'native_restore', 'fake_sync'}
+GUARD_STAGES = {
+    'processOpen', 'processRead', 'processIdentity', 'processClose', 'runApp',
+    'preferencesOpen', 'markerRead', 'clientCreate', 'ownerActivate', 'controllerCreate',
+}
+GUARD_ERRORS = {
+    'FileSystemException', 'MissingPluginException', 'PlatformException',
+    'FormatException', 'StateError', 'ArgumentError', 'AssertionError',
+    'TypeError', 'TimeoutException', 'other',
+}
 ASSERTION_STAGES = {'empty_native_input','initial_load','online_ready','offline_refresh',
                     'offline_ready','rating','offline_sync','durable_one_rating',
                     'snapshot_readback','marker_write','cleanup'}
@@ -121,7 +130,12 @@ def closed_event(raw, expected_phase, pid, commit, *, allow_incomplete=False):
         if value.get('phase') == 'failed':
             base = {'schema','phase','source_commit','pid','failure_code','failed_phase'}
             stage = value.get('failed_assertion_stage')
-            require(set(value) in (base,base|{'failed_assertion_stage'}) and
+            diagnostic_fields = {'guard_stage', 'error_type'}
+            require(set(value) in (base,base|{'failed_assertion_stage'},base|diagnostic_fields) and
+                    ('guard_stage' not in value or
+                     (value.get('failed_phase') == 'fixture_guard' and
+                      type(value['guard_stage']) is str and value['guard_stage'] in GUARD_STAGES and
+                      type(value['error_type']) is str and value['error_type'] in GUARD_ERRORS)) and
                     ('failed_assertion_stage' not in value or
                      (value.get('failure_code') == 'synthetic_phase_failed' and
                       value.get('failed_phase') == 'offline_recording' and
@@ -132,6 +146,8 @@ def closed_event(raw, expected_phase, pid, commit, *, allow_incomplete=False):
             error = contract.Refused('fixture_reported_failure')
             error.failure_code = value['failure_code']; error.failed_phase = value['failed_phase']
             error.failed_assertion_stage = stage
+            error.guard_stage = value.get('guard_stage')
+            error.guard_error = value.get('error_type')
             raise error
         require(value.get('phase') == expected_phase, 'fixture_phase_invalid')
         events.append(value)
@@ -158,7 +174,15 @@ def phase(serial, activity, name, commit, timeout):
     while time.monotonic() < deadline:
         raw = cold.adb(serial,'logcat','-d','-v','epoch','--pid='+str(pid),'-s','flutter:I','*:S',
                        timeout=min(12,max(.1,deadline-time.monotonic())))
-        value = closed_event(raw,name,pid,commit,allow_incomplete=True)
+        try:
+            value = closed_event(raw,name,pid,commit,allow_incomplete=True)
+        except contract.Refused as error:
+            stage = getattr(error, 'guard_stage', None)
+            kind = getattr(error, 'guard_error', None)
+            if stage in GUARD_STAGES and kind in GUARD_ERRORS:
+                launch_number = 1 if name == 'offline_recorded' else 2
+                print(f'Native offline guard: launch={launch_number} stage={stage} type={kind}')
+            raise
         incomplete_frame = incomplete_frame or (CHUNK_SENTINEL in raw and value is None)
         if value is not None: return value
         time.sleep(min(.25,max(0,deadline-time.monotonic())))
