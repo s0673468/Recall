@@ -129,6 +129,95 @@ void main() {
     }),
   );
 
+  for (final failure in ['offline', 'server error', 'dropped body']) {
+    test(
+      'an active owner can edit reminders after a $failure refresh',
+      () async {
+        SharedPreferences.setMockInitialValues({
+          'recall_study_reminder_enabled:$a': true,
+          'recall_study_reminder_hour:$a': 6,
+          'recall_study_reminder_enabled:$b': true,
+          'recall_study_reminder_hour:$b': 9,
+        });
+        final alarm = _Alarm();
+        final reminder = StudyReminderController(
+          platform: alarm,
+          clock: () => now,
+        );
+        addTearDown(reminder.dispose);
+        final session = _session(a)
+          ..expiresAt = DateTime.utc(2100).millisecondsSinceEpoch ~/ 1000;
+        final auth = RecallReminderAuth(
+          reminder: reminder,
+          readSession: () => session,
+        );
+        final refreshStarted = Completer<void>();
+        final failRefresh = Completer<void>();
+        addTearDown(() {
+          if (!failRefresh.isCompleted) failRefresh.complete();
+        });
+        final client = RecallReminderAuthClient(
+          MockClient.streaming((_, _) async {
+            refreshStarted.complete();
+            Stream<List<int>> droppedBody() async* {
+              yield utf8.encode('{');
+              await failRefresh.future;
+              throw http.ClientException('synthetic interrupted body');
+            }
+
+            if (failure == 'dropped body') {
+              return http.StreamedResponse(droppedBody(), 200);
+            }
+            await failRefresh.future;
+            if (failure == 'offline') {
+              throw http.ClientException('synthetic offline');
+            }
+            return http.StreamedResponse(Stream.value(utf8.encode('{}')), 503);
+          }),
+          auth,
+        );
+        addTearDown(client.close);
+        await auth.activateOwner(a);
+        await reminder.reconcile(
+          ownerId: a,
+          dueCount: 12,
+          dueCountUpdatedAt: now,
+          lastReviewedAt: null,
+          reviewActivityKnown: true,
+        );
+        final candidate = alarm.candidate;
+        expect(auth.verifyDelivery(candidate), isTrue);
+
+        final refresh = client.post(
+          Uri.parse(
+            'https://fixture.invalid/auth/v1/token?grant_type=refresh_token',
+          ),
+        );
+        final checkedRefresh = failure == 'server error'
+            ? refresh.then((response) => expect(response.statusCode, 503))
+            : expectLater(refresh, throwsA(isA<http.ClientException>()));
+        await refreshStarted.future;
+        expect(auth.canVerify(a), isFalse);
+        expect(auth.verifyDelivery(candidate), isFalse);
+        expect(reminder.value.enabled, isTrue);
+        failRefresh.complete();
+        await checkedRefresh;
+
+        expect(auth.canVerify(a), isFalse);
+        expect(auth.verifyDelivery(candidate), isFalse);
+        expect(reminder.value.enabled, isTrue);
+        expect(reminder.value.formattedTime, '06:00');
+        expect(await reminder.setEnabled(false), isTrue);
+        await reminder.setTime(hour: 7, minute: 15);
+        final prefs = await SharedPreferences.getInstance();
+        expect(prefs.getBool('recall_study_reminder_enabled:$a'), isFalse);
+        expect(reminder.value.formattedTime, '07:15');
+        expect(prefs.getInt('recall_study_reminder_hour:$a'), 7);
+        expect(prefs.getInt('recall_study_reminder_hour:$b'), 9);
+      },
+    );
+  }
+
   test(
     'an expired restored owner can edit reminders through offline refresh',
     () async {

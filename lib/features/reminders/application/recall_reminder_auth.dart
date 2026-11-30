@@ -18,8 +18,6 @@ String reminderSessionKey(Session session) => sha256
     .toString()
     .substring(0, 32);
 
-enum _LocalReminderOwner { available, active }
-
 /// A native reminder must forget its owner before GoTrue can change its
 /// session. The auth stream alone arrives after that change.
 class RecallReminderAuth {
@@ -29,7 +27,7 @@ class RecallReminderAuth {
   int _interactiveChanges = 0;
   Completer<void>? _interactiveSettled;
   Session? _unverifiedSession;
-  _LocalReminderOwner? _localOwner;
+  bool _localSettingsAllowed = false;
   bool _authMutationStarted = false;
 
   RecallReminderAuth({required this.reminder, required this.readSession});
@@ -67,19 +65,14 @@ class RecallReminderAuth {
       // Preferences may have loaded across a refresh. Bind the current token
       // before initialize can select an owner with a random marker.
       recordOwner(ownerId).ignore();
+    } else if (identical(session, _unverifiedSession)) {
+      if (!_localSettingsAllowed) return Future<void>.value();
     } else {
-      final unverified = identical(session, _unverifiedSession);
-      final canUseLocalSettings = unverified
-          ? _localOwner != null
-          : session.isExpired;
-      if (!canUseLocalSettings) return Future<void>.value();
-      if (!unverified || _localOwner != _LocalReminderOwner.active) {
-        // Load only this account's local settings. The controller generates
-        // a marker that cannot match the saved session's delivery proof.
-        reminder.invalidateOwner().ignore();
-        _unverifiedSession = session;
-        _localOwner = _LocalReminderOwner.active;
-      }
+      // An expired session restored offline can load its local settings with
+      // a marker that cannot match the saved session's delivery proof.
+      reminder.invalidateOwner().ignore();
+      _unverifiedSession = session;
+      _localSettingsAllowed = true;
     }
     return reminder.activateOwner(ownerId);
   }
@@ -130,20 +123,17 @@ class RecallReminderAuth {
   void _invalidate() {
     _authMutationStarted = true;
     _unverifiedSession = readSession();
-    _localOwner = null;
+    _localSettingsAllowed = false;
     reminder.invalidateOwner().ignore();
   }
 
   void _startRefresh(Session? session) {
     _authMutationStarted = true;
-    if (identical(session, _unverifiedSession) &&
-        _localOwner == _LocalReminderOwner.active) {
-      return;
-    }
-    _invalidate();
-    if (session != null && _interactiveChanges == 0) {
-      _localOwner = _LocalReminderOwner.available;
-    }
+    // A transport failure leaves this session in use. Keep its settings
+    // available but block delivery proof until GoTrue supplies a new session.
+    if (identical(session, _unverifiedSession)) return;
+    _unverifiedSession = session;
+    _localSettingsAllowed = true;
   }
 
   void _finishRefresh(Session? session) {
@@ -151,9 +141,7 @@ class RecallReminderAuth {
         !identical(session, readSession())) {
       return;
     }
-    final localOwnerActive = _localOwner == _LocalReminderOwner.active;
-    _localOwner = null;
-    if (localOwnerActive) reminder.invalidateOwner().ignore();
+    _invalidate();
   }
 }
 

@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'package:health_anki_flutter/features/reminders/application/recall_reminder_auth.dart';
@@ -105,6 +106,72 @@ void main() {
     });
   }
 
+  for (final revokes in [false, true]) {
+    final outcome = revokes ? 'revocation' : 'account replacement';
+    test('refresh $outcome clears the previous reminder owner', () async {
+      const a = '00000000-0000-0000-0000-000000000001';
+      const b = '00000000-0000-0000-0000-000000000002';
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+      late final SupabaseClient client;
+      final ownersAtClear = <String?>[];
+      final messenger = binding.defaultBinaryMessenger;
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        if (call.method == 'setOwner' && call.arguments == null) {
+          ownersAtClear.add(client.auth.currentUser?.id);
+        }
+        return null;
+      });
+      SharedPreferences.setMockInitialValues({
+        'recall_study_reminder_enabled:$a': true,
+        'recall_study_reminder_hour:$a': 6,
+        'recall_study_reminder_hour:$b': 9,
+      });
+      final reminder = StudyReminderController();
+      addTearDown(reminder.dispose);
+      final auth = RecallReminderAuth(
+        reminder: reminder,
+        readSession: () => client.auth.currentSession,
+      );
+      client = _authClient(
+        wrap: (transport) => RecallReminderAuthClient(transport, auth),
+        refreshOwner: b,
+        revokeRefresh: revokes,
+      );
+      addTearDown(client.dispose);
+      await client.auth.signInWithPassword(
+        email: 'person@example.invalid',
+        password: 'sample',
+      );
+      await auth.activateOwner(a);
+      expect(reminder.value.enabled, isTrue);
+      expect(reminder.value.formattedTime, '06:00');
+
+      final refresh = client.auth.refreshSession();
+      if (revokes) {
+        await expectLater(refresh, throwsA(isA<AuthException>()));
+      } else {
+        await refresh;
+      }
+      expect(ownersAtClear, [a]);
+      expect(client.auth.currentUser?.id, revokes ? null : b);
+      expect(reminder.value.enabled, isFalse);
+      expect(reminder.value.formattedTime, '19:00');
+      await auth.activateOwner(a);
+      await expectLater(reminder.setEnabled(true), throwsStateError);
+      await expectLater(reminder.setTime(hour: 8, minute: 0), throwsStateError);
+      if (!revokes) {
+        await auth.activateOwner(b);
+        expect(reminder.value.enabled, isFalse);
+        expect(reminder.value.formattedTime, '09:00');
+      }
+      final prefs = await SharedPreferences.getInstance();
+      expect(prefs.getBool('recall_study_reminder_enabled:$a'), isTrue);
+      expect(prefs.getInt('recall_study_reminder_hour:$a'), 6);
+    });
+  }
+
   test('native sign-in awaits explicit secure session persistence', () async {
     final storage = _BlockingSessionCallbacks();
     final client = _authClient();
@@ -197,6 +264,8 @@ void main() {
 
 SupabaseClient _authClient({
   bool failLogout = false,
+  String? refreshOwner,
+  bool revokeRefresh = false,
   http.Client Function(http.Client)? wrap,
   void Function(String?)? onToken,
 }) {
@@ -204,14 +273,25 @@ SupabaseClient _authClient({
     if (request.url.path.endsWith('/token')) {
       final grant = request.url.queryParameters['grant_type'];
       onToken?.call(grant);
+      final refresh = grant == 'refresh_token';
+      if (refresh && revokeRefresh) {
+        return http.Response(
+          '{"code":"refresh_token_not_found","message":"synthetic revocation"}',
+          401,
+          request: request,
+          headers: {'content-type': 'application/json'},
+        );
+      }
       return http.Response(
         jsonEncode({
           'access_token': 'access',
           'token_type': 'bearer',
           'expires_in': 3600,
-          'refresh_token': grant == 'refresh_token' ? 'refreshed' : 'refresh',
+          'refresh_token': refresh ? 'refreshed' : 'refresh',
           'user': {
-            'id': '00000000-0000-0000-0000-000000000001',
+            'id':
+                (refresh ? refreshOwner : null) ??
+                '00000000-0000-0000-0000-000000000001',
             'aud': 'authenticated',
             'role': 'authenticated',
             'email': 'person@example.com',
