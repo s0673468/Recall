@@ -1,21 +1,35 @@
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:flutter/services.dart' show MethodChannel;
+import 'package:flutter/services.dart'
+    show MethodChannel, MissingPluginException;
 
 import 'card_image_disk.dart';
 
-CardImageDisk createCardImageDisk() => FileCardImageDisk(
-  directory: () async {
-    // Recall's Android engine leaves the path_provider JNI plugins unregistered.
-    const channel = MethodChannel('com.german.ankiReview/cardImageCache');
-    final path = await channel.invokeMethod<String>('cacheDirectory');
-    if (path == null || path.isEmpty) {
-      throw const FileSystemException('App cache directory unavailable');
-    }
-    return Directory('$path/recall-card-images-v1');
-  },
-);
+const _cacheChannel = MethodChannel('com.german.ankiReview/cardImageCache');
+
+CardImageDisk createCardImageDisk() {
+  Directory? resolved;
+  return FileCardImageDisk(
+    directory: () async => resolved ??= await _resolveCacheRoot(),
+  );
+}
+
+Future<Directory> _resolveCacheRoot() async {
+  String? path;
+  try {
+    // Recall's Android engine leaves the path_provider JNI plugins
+    // unregistered, so Android answers through Recall's own channel.
+    path = await _cacheChannel.invokeMethod<String>('cacheDirectory');
+  } on MissingPluginException {
+    // Engines without that channel use the app's private temporary directory.
+    path = Directory.systemTemp.path;
+  }
+  if (path == null || path.isEmpty) {
+    throw const FileSystemException('App cache directory unavailable');
+  }
+  return Directory('$path/recall-card-images-v1');
+}
 
 class FileCardImageDisk implements CardImageDisk {
   FileCardImageDisk({

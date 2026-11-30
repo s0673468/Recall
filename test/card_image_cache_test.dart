@@ -142,4 +142,22 @@ void main() {
       expect(await bounded.read(ownerB, 'third'), other);
     },
   );
+
+  test('without the Android channel the disk falls back to app temp', () async {
+    // The channel has no handler here, as on an engine without MainActivity.
+    const owner = 'cccccccccccccccccccccccc';
+    final fallback = createCardImageDisk();
+    final folder = Directory(
+      '${Directory.systemTemp.path}/recall-card-images-v1/$owner',
+    );
+    addTearDown(() async {
+      if (await folder.exists()) await folder.delete(recursive: true);
+    });
+
+    await fallback.write(owner, 'one', sample);
+    expect(await folder.exists(), isTrue);
+    expect(await fallback.read(owner, 'one'), sample);
+    await fallback.clear(owner);
+    expect(await folder.exists(), isFalse);
+  });
 }
