@@ -5,6 +5,7 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
+import android.util.Log
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -23,6 +24,9 @@ class MainActivity : FlutterActivity() {
     private val reviewUploadSchedule by lazy { ReviewUploadSchedule(applicationContext) }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
+        if (packageName == "com.german.recall.syntheticbenchmark") {
+            Log.i("RecallFixtureLifecycle", "engine_configured")
+        }
         registerMaintainedPlugins(flutterEngine)
         val locks = ReviewEngineLocks()
         reviewEngine = flutterEngine
@@ -272,6 +276,24 @@ class MainActivity : FlutterActivity() {
     override fun shouldDestroyEngineWithHost() = false
 
     override fun onDestroy() {
+        if (packageName == "com.german.recall.syntheticbenchmark") {
+            val configuration = changingConfigurations
+            // Android ActivityInfo config bits, printed only as closed labels.
+            val labels = listOf(
+                0x1 to "mcc", 0x2 to "mnc", 0x4 to "locale", 0x8 to "touchscreen",
+                0x10 to "keyboard", 0x20 to "keyboard_hidden", 0x40 to "navigation",
+                0x80 to "orientation", 0x100 to "screen_layout", 0x200 to "ui_mode",
+                0x400 to "screen_size", 0x800 to "smallest_screen_size", 0x1000 to "density",
+                0x2000 to "layout_direction", 0x4000 to "color_mode",
+                0x8000 to "grammatical_gender", 0x10000000 to "font_weight",
+                0x20000000 to "window_config", 0x40000000 to "font_scale",
+                Int.MIN_VALUE to "assets_paths",
+            )
+            Log.i("RecallFixtureLifecycle", "engine_activity_destroyed")
+            for ((flag, label) in labels) {
+                if (configuration and flag != 0) Log.i("RecallFixtureLifecycle", "config_$label")
+            }
+        }
         ReviewUploadWorker.visibleActivities -= this
         reminderChannel?.let {
             RecallReminderReceiver.detachDeliveryChannel(it)

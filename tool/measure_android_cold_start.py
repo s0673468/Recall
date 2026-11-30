@@ -19,6 +19,8 @@ import subprocess
 import sys
 import time
 
+from fixture_lifecycle_diagnostic import describe_fixture_lifecycle
+
 PACKAGE = 'com.german.recall.syntheticbenchmark'
 ORIGINAL_PACKAGE = 'com.german.health_anki_flutter'
 BASE_GRADLE_SHA = 'af73b717602c1baa9a2655293dcd00a0ed0e0fb670cb3dd4e18ea80dbe3ebff4'
@@ -346,7 +348,7 @@ def run(args: argparse.Namespace) -> dict:
             pid = int(pid_text); require(pid not in pids, 'pid_not_fresh');pids.add(pid)
             events = {}; deadline = time.monotonic()+args.sample_timeout
             while time.monotonic() < deadline:
-                raw = adb(serial,'logcat','-d','-v','epoch','--pid='+str(pid),'-s','flutter:I','*:S',
+                raw = adb(serial,'logcat','-d','-v','epoch','--pid='+str(pid),'-s','flutter:I','RecallFixtureLifecycle:I','*:S',
                           timeout=min(12,max(.1,deadline-time.monotonic())))
                 for line in raw.splitlines():
                     parsed = log_event(line)
@@ -355,7 +357,10 @@ def run(args: argparse.Namespace) -> dict:
                     if phase == 'failed':
                         raise closed_fixture_failure(value, pid, args.source_commit)
                     require(phase in {'first_frame','root_ready','done'}, 'fixture_phase_invalid')
-                    if phase in events:require(events[phase] == parsed,'duplicate_fixture_phase')
+                    if phase in events and events[phase] != parsed:
+                        print(f'Cold fixture duplicate: sample={sample} phase={phase} '
+                              f'lifecycle={describe_fixture_lifecycle(raw)}')
+                        raise Refused('duplicate_fixture_phase')
                     events[phase] = parsed
                 if 'done' in events:break
                 time.sleep(min(.25,max(0,deadline-time.monotonic())))

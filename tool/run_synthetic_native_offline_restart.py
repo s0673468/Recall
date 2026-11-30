@@ -13,6 +13,7 @@ import re
 import subprocess
 import sys
 import time
+from fixture_lifecycle_diagnostic import describe_fixture_lifecycle
 import measure_android_cold_start as cold
 import native_offline_receipt_contract as contract
 
@@ -170,9 +171,10 @@ def phase(serial, activity, name, commit, timeout):
     text = cold.adb(serial,'shell','pidof',PACKAGE).strip()
     require(re.fullmatch(r'[1-9][0-9]*',text) is not None, 'fresh_pid_missing')
     pid = int(text); deadline = time.monotonic() + timeout
+    launch_number = 1 if name == 'offline_recorded' else 2
     incomplete_frame = False
     while time.monotonic() < deadline:
-        raw = cold.adb(serial,'logcat','-d','-v','epoch','--pid='+str(pid),'-s','flutter:I','*:S',
+        raw = cold.adb(serial,'logcat','-d','-v','epoch','--pid='+str(pid),'-s','flutter:I','RecallFixtureLifecycle:I','*:S',
                        timeout=min(12,max(.1,deadline-time.monotonic())))
         try:
             value = closed_event(raw,name,pid,commit,allow_incomplete=True)
@@ -180,11 +182,15 @@ def phase(serial, activity, name, commit, timeout):
             stage = getattr(error, 'guard_stage', None)
             kind = getattr(error, 'guard_error', None)
             if stage in GUARD_STAGES and kind in GUARD_ERRORS:
-                launch_number = 1 if name == 'offline_recorded' else 2
                 print(f'Native offline guard: launch={launch_number} stage={stage} type={kind}')
+            print(f'Native offline activity: launch={launch_number} '
+                  f'lifecycle={describe_fixture_lifecycle(raw)}')
             raise
         incomplete_frame = incomplete_frame or (CHUNK_SENTINEL in raw and value is None)
-        if value is not None: return value
+        if value is not None:
+            print(f'Native offline activity: launch={launch_number} '
+                  f'lifecycle={describe_fixture_lifecycle(raw)}')
+            return value
         time.sleep(min(.25,max(0,deadline-time.monotonic())))
     raise contract.Refused('fixture_frame_incomplete' if incomplete_frame else 'fixture_phase_timeout')
 
