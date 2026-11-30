@@ -43,3 +43,6 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
+  assets:
+    # Kept for the native benchmark and visual test fixtures.
+    - assets/fonts/

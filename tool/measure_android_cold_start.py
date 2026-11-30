@@ -1,7 +1,7 @@
 """Synthetic debug-emulator measurements; no normal Recall/device claim.
 
-prepare copies a bounded technical tree and transforms only its application ID.
-run requires a fresh GitHub-hosted isolated emulator.
+prepare copies a bounded technical tree and transforms only its application ID
+and asset declarations. run requires a fresh GitHub-hosted isolated emulator.
 Raw ADB/logcat output is consumed in memory and never emitted or saved.
 """
 from __future__ import annotations
@@ -22,9 +22,9 @@ import time
 PACKAGE = 'com.german.recall.syntheticbenchmark'
 ORIGINAL_PACKAGE = 'com.german.health_anki_flutter'
 BASE_GRADLE_SHA = 'af73b717602c1baa9a2655293dcd00a0ed0e0fb670cb3dd4e18ea80dbe3ebff4'
-# Derived from merged main b468dbac7f99baf87544af1249819905e1357489 with only the R4
-# chart dependency and app-font removals. All non-version bytes stay pinned.
-BASE_PUBSPEC_SHA = '71f55d013abd8d5edec490790bf73fd99fde07d087a3febdadbcdf87c3333b8d'
+# The manifest pins house_style and Unicode normalization.
+# Continue pinning every non-version byte, including dependencies and assets.
+BASE_PUBSPEC_SHA = '15674fe41de9fa28a3baecfc45af6f3f1b39ceb0db36d9716f75725d976377d5'
 SENTINEL = 'RECALL_ANDROID_BENCH_JSON '
 SCHEMA = 'recall-synthetic-android/v1'
 FIXTURE_FAILURE_CODES = {'fixture_build_required', 'synthetic_phase_failed'}
@@ -56,11 +56,6 @@ def regular_bytes(path: Path) -> bytes:
     return path.read_bytes()
 
 
-def pubspec_identity(path: Path) -> tuple[int, int, int, int]:
-    info = path.lstat()
-    return info.st_dev, info.st_ino, info.st_size, info.st_ctime_ns
-
-
 def require_ci() -> None:
     require(os.environ.get('GITHUB_ACTIONS') == 'true' and
             os.environ.get('RUNNER_ENVIRONMENT') == 'github-hosted' and
@@ -86,12 +81,29 @@ def pubspec_pin_sha(data: bytes) -> str:
     return sha(normalized)
 
 
-def app_asset_free_pubspec(data: bytes) -> bytes:
+def technical_assets_only(data: bytes) -> bytes:
     require(pubspec_pin_sha(data) == BASE_PUBSPEC_SHA, 'pubspec_source_pin_changed')
-    # Dependencies carry their own fonts. The app declares no local bundled assets.
-    require(data.endswith(b'\nflutter:\n  uses-material-design: true\n'),
-            'asset_stanza_refused')
-    return data
+    # The exact approved base has one assets stanza, containing technical font
+    # assets only. The fixture drops every asset stanza and re-adds this closed
+    # font directory; no corpus/article/media path can enter its build manifest.
+    lines = data.decode().splitlines(keepends=True)
+    output: list[str] = []
+    in_assets = False
+    removed = 0
+    for line in lines:
+        if re.match(r'^  assets:\s*(?:#.*)?$', line.rstrip('\n')):
+            require(not in_assets, 'asset_stanza_refused')
+            in_assets = True
+            removed += 1
+            output.extend(['  assets:\n', '    - assets/fonts/\n'])
+            continue
+        if in_assets:
+            if not line.strip() or line.lstrip().startswith('#') or line.startswith('    '):
+                continue
+            in_assets = False
+        output.append(line)
+    require(removed == 1, 'asset_stanza_refused')
+    return ''.join(output).encode()
 
 
 def permitted_source(relative: Path) -> bool:
@@ -102,6 +114,8 @@ def permitted_source(relative: Path) -> bool:
         return True
     if parts[0] == 'lib' or parts[:2] == ('tool', 'fixtures'):
         return relative.suffix == '.dart'
+    if parts[:2] == ('assets', 'fonts'):
+        return relative.suffix.lower() in {'.ttf', '.otf'}
     if parts[0] == 'android':
         if relative.name in {'key.properties', 'local.properties'} or relative.suffix in {'.jks', '.keystore'}:
             return False
@@ -127,19 +141,20 @@ def prepare(args: argparse.Namespace) -> dict:
             source != destination and source not in destination.parents, 'new_source_copy_required')
     require(re.fullmatch(r'[0-9a-f]{40}', args.source_commit) is not None, 'source_commit_required')
     original_gradle = regular_bytes(source / 'android/app/build.gradle.kts')
-    source_pubspec = source / 'pubspec.yaml'
-    original_pubspec_identity = pubspec_identity(source_pubspec)
-    original_pubspec = app_asset_free_pubspec(regular_bytes(source_pubspec))
+    original_pubspec = regular_bytes(source / 'pubspec.yaml')
     patched_gradle = isolated_gradle(original_gradle)
+    patched_pubspec = technical_assets_only(original_pubspec)
     destination.mkdir(mode=0o700, parents=True, exist_ok=False)
     copied = 0
     for root, directories, files in os.walk(source, followlinks=False):
         # Never traverse unrelated roots, signing stores, caches or data trees.
         relative_root = Path(root).relative_to(source)
         if not relative_root.parts:
-            directories[:] = [name for name in directories if name in {'lib', 'android', 'tool'}]
+            directories[:] = [name for name in directories if name in {'lib', 'android', 'tool', 'assets'}]
         elif relative_root.parts == ('tool',):
             directories[:] = [name for name in directories if name == 'fixtures']
+        elif relative_root.parts == ('assets',):
+            directories[:] = [name for name in directories if name == 'fonts']
         else:
             directories[:] = [name for name in directories if name not in
                               {'.git', '.dart_tool', 'build', '.gradle', '.worktrees'} and
@@ -149,7 +164,7 @@ def prepare(args: argparse.Namespace) -> dict:
             relative = path.relative_to(source)
             if not permitted_source(relative):
                 continue
-            data = original_pubspec if path == source_pubspec else regular_bytes(path)
+            data = regular_bytes(path)
             target = destination / relative
             target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
             with target.open('xb') as stream:
@@ -157,25 +172,21 @@ def prepare(args: argparse.Namespace) -> dict:
             target.chmod(path.stat().st_mode & 0o777)
             copied += 1
     (destination / 'android/app/build.gradle.kts').write_bytes(patched_gradle)
-    try:
-        current_pubspec_identity = pubspec_identity(source_pubspec)
-    except FileNotFoundError:
-        raise Refused('original_source_changed') from None
+    (destination / 'pubspec.yaml').write_bytes(patched_pubspec)
     require(regular_bytes(source / 'android/app/build.gradle.kts') == original_gradle and
-            current_pubspec_identity == original_pubspec_identity, 'original_source_changed')
-    pubspec_sha = sha(original_pubspec)
-    staged_pubspec_sha = sha(regular_bytes(destination / 'pubspec.yaml'))
-    require(staged_pubspec_sha == pubspec_sha, 'technical_copy_changed_source')
+            regular_bytes(source / 'pubspec.yaml') == original_pubspec, 'original_source_changed')
     require((destination / 'tool/fixtures/synthetic_android_main.dart').is_file() and
             (destination / 'tool/fixtures/synthetic_recall_flow.dart').is_file() and
             (destination / 'tool/fixtures/synthetic_study_frame.dart').is_file(), 'fixture_helper_missing')
+    require(any((destination / 'assets/fonts').glob('*.ttf')) or
+            any((destination / 'assets/fonts').glob('*.otf')), 'technical_fonts_missing')
     return {'schema': 'recall-synthetic-android-provenance/v1', 'source_commit': args.source_commit,
             'package': PACKAGE, 'original_package': ORIGINAL_PACKAGE, 'copied_technical_files': copied,
             'test_only_transform': True, 'normal_source_unchanged': True,
             'gradle_original_sha256': sha(original_gradle), 'gradle_fixture_sha256': sha(patched_gradle),
-            'pubspec_original_sha256': pubspec_sha, 'pubspec_fixture_sha256': staged_pubspec_sha,
+            'pubspec_original_sha256': sha(original_pubspec), 'pubspec_fixture_sha256': sha(patched_pubspec),
             'application_id_changes': 1, 'namespace_and_signing_policy_unchanged': True,
-            'asset_scope': 'no-app-assets', 'actual_cards_articles_media_copied': False,
+            'asset_scope': 'technical-fonts-only', 'actual_cards_articles_media_copied': False,
             'entrypoint_sha256': sha(regular_bytes(destination / 'tool/fixtures/synthetic_android_main.dart')),
             'flow_helper_sha256': sha(regular_bytes(destination / 'tool/fixtures/synthetic_recall_flow.dart')),
             'study_frame_helper_sha256': sha(regular_bytes(destination / 'tool/fixtures/synthetic_study_frame.dart'))}
@@ -380,7 +391,7 @@ def self_test() -> dict:
     assert not permitted_source(Path('assets/cards/private.json'))
     assert not permitted_source(Path('android/key.properties'))
     assert not permitted_source(Path('android/local.properties'))
-    assert not permitted_source(Path('assets/fonts/Outfit-Regular.ttf'))
+    assert permitted_source(Path('assets/fonts/Outfit-Regular.ttf'))
     assert permitted_source(Path('android/app/src/main/AndroidManifest.xml'))
     assert permitted_source(Path('android/app/src/main/res/drawable-hdpi/ic_launcher_foreground_bitmap.png'))
     assert not permitted_source(Path('android/app/src/main/res/drawable-hdpi/private_article.png'))
