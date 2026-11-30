@@ -288,6 +288,9 @@ class PreparerTests(unittest.TestCase):
         source=root/'source';source.mkdir()
         files={prepare.CONTROLLER:self.BASE,prepare.STORE:self.STORE,prepare.ENTRY:self.FIXTURE,
           'android/app/build.gradle.kts':self.GRADLE,'pubspec.yaml':self.PUBSPEC,
+          cold.MANIFEST:b'<manifest xmlns:android="http://schemas.android.com/apk/res/android"><application>'
+                        b'<activity android:name=".MainActivity" android:configChanges="locale" />'
+                        b'</application></manifest>',
           'tool/fixtures/synthetic_android_main.dart':b'void main() {}',
           'tool/fixtures/synthetic_recall_flow.dart':b'// invented helper',
           'tool/fixtures/synthetic_study_frame.dart':b'// invented paint helper','assets/fonts/invented.ttf':b'inventedfont',
