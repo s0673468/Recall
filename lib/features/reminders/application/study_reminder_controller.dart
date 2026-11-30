@@ -130,6 +130,7 @@ class StudyReminderController extends ChangeNotifier {
   String? _ownerKey;
   int _ownerGeneration = 0;
   int _dueChanges = 0;
+  bool _countPublishingSuspended = false;
   Future<void>? _nativeOwnerUpdate;
   int? _dueCount;
   DateTime? _dueCountUpdatedAt;
@@ -207,7 +208,17 @@ class StudyReminderController extends ChangeNotifier {
   Future<void> recordOwner(String ownerId, {String? ownerKey}) {
     if (_disposed) return Future<void>.value();
     _selectOwner(ownerId, ownerKey: ownerKey);
+    _countPublishingSuspended = false;
     return _recordNativeOwner();
+  }
+
+  /// Retain the owner's settings while dropping live and saved count proof.
+  /// Binding a verified session via [recordOwner] resumes count publishing.
+  Future<void> suspendCountPublishing() {
+    if (_disposed) return Future<void>.value();
+    _countPublishingSuspended = true;
+    _forgetCount();
+    return _native(platform.invalidateCount);
   }
 
   /// Drops delivery proof synchronously before the auth client can change
@@ -265,6 +276,7 @@ class StudyReminderController extends ChangeNotifier {
         !_initialized ||
         !_value.enabled ||
         _dueChanges != 0 ||
+        _countPublishingSuspended ||
         _ownerId != ownerId ||
         candidate is! Map ||
         _ownerKey == null ||
@@ -486,7 +498,9 @@ class StudyReminderController extends ChangeNotifier {
     final studiedToday = _studiedToday(now);
     final updatedAt = _dueCountUpdatedAt;
     final int? dueCount;
-    if (recallRunsAsNativeAndroid()) {
+    if (_countPublishingSuspended) {
+      dueCount = null;
+    } else if (recallRunsAsNativeAndroid()) {
       dueCount = _isFresh(updatedAt, now) && _dueChanges == 0
           ? _dueCount
           : null;

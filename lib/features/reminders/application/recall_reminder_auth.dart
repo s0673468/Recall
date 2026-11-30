@@ -127,16 +127,23 @@ class RecallReminderAuth {
     reminder.invalidateOwner().ignore();
   }
 
-  void _startRefresh(Session? session) {
+  Future<void> _startRefresh(Session? session) async {
     _authMutationStarted = true;
+    if (session == null) return;
     // A transport failure leaves this session in use. Keep its settings
     // available but block delivery proof until GoTrue supplies a new session.
-    if (identical(session, _unverifiedSession)) return;
-    _unverifiedSession = session;
-    _localSettingsAllowed = true;
+    if (!identical(session, _unverifiedSession)) {
+      _unverifiedSession = session;
+      _localSettingsAllowed = true;
+    }
+    try {
+      await reminder.suspendCountPublishing();
+    } catch (_) {
+      // The bounded native write must not prevent session refresh.
+    }
   }
 
-  void _finishRefresh(Session? session) {
+  void _finishRefresh(Session session) {
     if (!identical(session, _unverifiedSession) ||
         !identical(session, readSession())) {
       return;
@@ -162,17 +169,31 @@ class RecallReminderAuthClient extends http.BaseClient {
     }
 
     final session = _auth.readSession();
-    _auth._startRefresh(session);
+    final refreshToken = _refreshToken(request);
+    // GoTrue may retry an old token after another account has signed in.
+    if (refreshToken == null ||
+        (session != null && session.refreshToken != refreshToken)) {
+      return _client.send(request);
+    }
+
+    await _auth._startRefresh(session);
     final response = await _client.send(request);
-    if (response.statusCode >= 500) return response;
+    final status = response.statusCode;
+    final successful = status >= 200 && status < 300;
+    if (!successful && (status < 400 || status >= 500)) return response;
 
     // A dropped body is still a transport error, even after 200 headers.
     // GoTrue retries it without changing the session.
     final body = await response.stream.toBytes();
-    _auth._finishRefresh(session);
+    if (successful && !_hasSession(body)) {
+      // GoTrue treats transport errors as retryable. A malformed 2xx can
+      // otherwise look like a missing session and sign the owner out.
+      throw http.ClientException('Invalid refresh response.');
+    }
+    if (session != null) _auth._finishRefresh(session);
     return http.StreamedResponse(
       Stream.value(body),
-      response.statusCode,
+      status,
       contentLength: response.contentLength,
       request: response.request,
       headers: response.headers,
@@ -180,6 +201,27 @@ class RecallReminderAuthClient extends http.BaseClient {
       persistentConnection: response.persistentConnection,
       reasonPhrase: response.reasonPhrase,
     );
+  }
+
+  String? _refreshToken(http.BaseRequest request) {
+    if (request is! http.Request) return null;
+    try {
+      final body = jsonDecode(utf8.decode(request.bodyBytes));
+      final token = body is Map<String, dynamic> ? body['refresh_token'] : null;
+      return token is String && token.isNotEmpty ? token : null;
+    } on FormatException {
+      return null;
+    }
+  }
+
+  bool _hasSession(List<int> body) {
+    try {
+      final json = jsonDecode(utf8.decode(body));
+      return json is Map<String, dynamic> &&
+          AuthResponse.fromJson(json).session?.accessToken.isNotEmpty == true;
+    } catch (_) {
+      return false;
+    }
   }
 
   @override

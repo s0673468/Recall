@@ -96,6 +96,7 @@ class _Alarm implements StudyReminderPlatform {
 
 Session _session(String owner) => Session(
   accessToken: 'synthetic',
+  refreshToken: 'synthetic-refresh-$owner',
   tokenType: 'bearer',
   user: User(
     id: owner,
@@ -105,6 +106,15 @@ Session _session(String owner) => Session(
     createdAt: '2026-10-23T12:00:00Z',
   ),
 );
+
+Future<http.Response> _refresh(http.Client client, Session session) =>
+    client.post(
+      Uri.parse(
+        'https://fixture.invalid/auth/v1/token?grant_type=refresh_token',
+      ),
+      headers: {'content-type': 'application/json'},
+      body: jsonEncode({'refresh_token': session.refreshToken}),
+    );
 
 class _RefreshApi extends FakeRecallApi {
   final authChanges = StreamController<AuthState>.broadcast(sync: true);
@@ -188,11 +198,7 @@ void main() {
         final candidate = alarm.candidate;
         expect(auth.verifyDelivery(candidate), isTrue);
 
-        final refresh = client.post(
-          Uri.parse(
-            'https://fixture.invalid/auth/v1/token?grant_type=refresh_token',
-          ),
-        );
+        final refresh = _refresh(client, session);
         final checkedRefresh = failure == 'server error'
             ? refresh.then((response) => expect(response.statusCode, 503))
             : expectLater(refresh, throwsA(isA<http.ClientException>()));
@@ -217,6 +223,210 @@ void main() {
       },
     );
   }
+
+  test('a failed refresh clears the count used by a cold alarm', () async {
+    const config = RecallConfig(
+      url: 'https://fixture.invalid',
+      anonKey: 'fixture',
+    );
+    final expiration = DateTime.utc(2100).millisecondsSinceEpoch ~/ 1000;
+    final payload = base64Url.encode(
+      utf8.encode(jsonEncode({'exp': expiration})),
+    );
+    final original = _session(
+      a,
+    ).copyWith(accessToken: 'fixture.$payload.original');
+    final renewed = original.copyWith(accessToken: 'fixture.$payload.renewed');
+    var current = original;
+    final alarm = _Alarm();
+    final reminder = StudyReminderController(platform: alarm, clock: () => now);
+    addTearDown(reminder.dispose);
+    final auth = RecallReminderAuth(
+      reminder: reminder,
+      readSession: () => current,
+    );
+    final writer = LocalReviewStore();
+    await writer.activateOwner(a);
+    await writer.saveSnapshot(
+      decks: const [],
+      queue: const [],
+      globalDueCount: 12,
+      globalDueUpdatedAt: now,
+    );
+    Future<void> reconcile() => reminder.reconcile(
+      ownerId: a,
+      dueCount: 12,
+      dueCountUpdatedAt: now,
+      lastReviewedAt: null,
+      reviewActivityKnown: true,
+    );
+    Future<bool> verifyColdAlarm() => verifyAndroidReminderInBackground(
+      config: config,
+      candidate: alarm.candidate,
+      readSession: (_) async => jsonEncode(current.toJson()),
+      clock: () => now.add(const Duration(hours: 1)),
+    );
+    var responds = false;
+    final client = RecallReminderAuthClient(
+      MockClient((_) async {
+        expect(
+          alarm.storedCount,
+          isNull,
+          reason: 'Clear proof before sending.',
+        );
+        return responds
+            ? http.Response(jsonEncode(renewed.toJson()), 200)
+            : http.Response('{}', 503);
+      }),
+      auth,
+    );
+    addTearDown(client.close);
+
+    await auth.activateOwner(a);
+    await reconcile();
+    expect(
+      alarm.fire(approved: await verifyColdAlarm(), cold: true),
+      '12 cards due',
+    );
+    expect((await _refresh(client, original)).statusCode, 503);
+    await reconcile();
+    await reminder.setTime(hour: 7, minute: 15);
+    expect(reminder.value.formattedTime, '07:15');
+    expect(alarm.storedCount, isNull);
+    alarm.restart();
+    expect(
+      alarm.fire(approved: await verifyColdAlarm(), cold: true),
+      'generic',
+    );
+
+    responds = true;
+    await _refresh(client, original);
+    current = renewed;
+    await auth.activateOwner(a);
+    await reconcile();
+    expect(reminder.value.formattedTime, '07:15');
+    expect(
+      alarm.fire(approved: await verifyColdAlarm(), cold: true),
+      '12 cards due',
+    );
+  });
+
+  test(
+    'a GoTrue retry for the old account leaves the new owner active',
+    () async {
+      final accountA = _session(a);
+      final accountB = _session(b);
+      final alarm = _Alarm();
+      final reminder = StudyReminderController(
+        platform: alarm,
+        clock: () => now,
+      );
+      addTearDown(reminder.dispose);
+      late final SupabaseClient client;
+      final auth = RecallReminderAuth(
+        reminder: reminder,
+        readSession: () => client.auth.currentSession,
+      );
+      final firstAttempt = Completer<void>();
+      final refreshTokensSent = <Object?>[];
+      client = SupabaseClient(
+        'https://fixture.invalid',
+        'fixture',
+        authOptions: const AuthClientOptions(autoRefreshToken: false),
+        httpClient: RecallReminderAuthClient(
+          MockClient((request) async {
+            final body = jsonDecode(request.body) as Map<String, dynamic>;
+            if (request.url.queryParameters['grant_type'] == 'refresh_token') {
+              refreshTokensSent.add(body['refresh_token']);
+              if (refreshTokensSent.length == 1) {
+                firstAttempt.complete();
+                return http.Response('{}', 503);
+              }
+              return http.Response(jsonEncode(accountA.toJson()), 200);
+            }
+            final session = body['email'] == 'a@example.invalid'
+                ? accountA
+                : accountB;
+            return http.Response(jsonEncode(session.toJson()), 200);
+          }),
+          auth,
+        ),
+      );
+      addTearDown(client.dispose);
+      await client.auth.signInWithPassword(
+        email: 'a@example.invalid',
+        password: 'fixture',
+      );
+      await auth.activateOwner(a);
+      final refresh = client.auth.refreshSession();
+      await firstAttempt.future;
+      await auth.withAuthChange(() async {
+        await client.auth.signInWithPassword(
+          email: 'b@example.invalid',
+          password: 'fixture',
+        );
+      });
+      await auth.activateOwner(b);
+      await reminder.setTime(hour: 9, minute: 0);
+      await reminder.reconcile(
+        ownerId: b,
+        dueCount: 21,
+        dueCountUpdatedAt: now,
+        lastReviewedAt: null,
+        reviewActivityKnown: true,
+      );
+
+      expect((await refresh).session?.user.id, a);
+      expect(refreshTokensSent, [accountA.refreshToken, accountA.refreshToken]);
+      expect(client.auth.currentUser?.id, b);
+      expect(auth.verifyDelivery(alarm.candidate), isTrue);
+      expect(reminder.value.enabled, isTrue);
+      expect(reminder.value.formattedTime, '09:00');
+      await reminder.setTime(hour: 9, minute: 15);
+      expect(reminder.value.formattedTime, '09:15');
+    },
+  );
+
+  test(
+    'malformed success and offline retries keep reminder settings editable',
+    () async {
+      final current = _session(a);
+      final alarm = _Alarm();
+      final reminder = StudyReminderController(
+        platform: alarm,
+        clock: () => now,
+      );
+      addTearDown(reminder.dispose);
+      final auth = RecallReminderAuth(
+        reminder: reminder,
+        readSession: () => current,
+      );
+      final malformedBodies = ['{', '[]', '{}', '{"access_token":"partial"}'];
+      var attempt = 0;
+      final client = RecallReminderAuthClient(
+        MockClient((_) async {
+          if (attempt == malformedBodies.length) {
+            throw http.ClientException('synthetic offline');
+          }
+          return http.Response(malformedBodies[attempt++], 200);
+        }),
+        auth,
+      );
+      addTearDown(client.close);
+      await auth.activateOwner(a);
+      for (var i = 0; i <= malformedBodies.length; i++) {
+        await expectLater(
+          _refresh(client, current),
+          throwsA(isA<http.ClientException>()),
+        );
+        expect(reminder.value.enabled, isTrue);
+        expect(alarm.storedOwner, reminderSessionKey(current));
+        expect(auth.canVerify(a), isFalse);
+      }
+      await reminder.setTime(hour: 7, minute: 15);
+      expect(reminder.value.formattedTime, '07:15');
+    },
+  );
 
   test(
     'an expired restored owner can edit reminders through offline refresh',
@@ -256,18 +466,14 @@ void main() {
       final client = RecallReminderAuthClient(
         MockClient((_) async {
           if (offline) throw http.ClientException('synthetic offline');
-          return http.Response('{}', 200);
+          return http.Response(jsonEncode(_session(a).toJson()), 200);
         }),
         auth,
       );
       addTearDown(client.close);
-      final endpoint = Uri.parse(
-        'https://fixture.invalid/auth/v1/token?grant_type=refresh_token',
-      );
-
       await reminder.invalidateOwner();
       await expectLater(
-        client.post(endpoint),
+        _refresh(client, current),
         throwsA(isA<http.ClientException>()),
       );
       await auth.activateOwner(b);
@@ -280,7 +486,7 @@ void main() {
       await reminder.setTime(hour: 7, minute: 15);
 
       await expectLater(
-        client.post(endpoint),
+        _refresh(client, current),
         throwsA(isA<http.ClientException>()),
       );
       expect(reminder.value.formattedTime, '07:15');
@@ -296,7 +502,7 @@ void main() {
       expect(auth.verifyDelivery(alarm.candidate), isFalse);
 
       offline = false;
-      await client.post(endpoint);
+      await _refresh(client, current);
       await auth.activateOwner(a);
       expect(reminder.value.formattedTime, '19:00');
       final future = DateTime.now().add(const Duration(days: 1));
@@ -307,7 +513,7 @@ void main() {
       expect(alarm.storedOwner, reminderSessionKey(refreshed));
       expect(auth.canVerify(a), isTrue);
 
-      await client.post(endpoint);
+      await _refresh(client, current);
       current = session(b, future);
       await auth.activateOwner(a);
       expect(reminder.value.formattedTime, '19:00');
@@ -363,15 +569,11 @@ void main() {
       auth,
     );
     addTearDown(client.close);
-    final endpoint = Uri.parse(
-      'https://fixture.invalid/auth/v1/token?grant_type=refresh_token',
-    );
-
     await auth.activateOwner(a);
     expect(reminder.value.formattedTime, '06:00');
     for (var attempt = 0; attempt < 3; attempt++) {
       await expectLater(
-        client.post(endpoint),
+        _refresh(client, restored),
         throwsA(isA<http.ClientException>()),
       );
     }
@@ -387,7 +589,7 @@ void main() {
     expect(prefs.getInt('recall_study_reminder_hour:$b'), 9);
 
     // GoTrue can revoke the session as soon as it receives this response.
-    expect((await client.post(endpoint)).statusCode, 401);
+    expect((await _refresh(client, restored)).statusCode, 401);
     expect(reminder.value.formattedTime, '19:00');
   });
 
@@ -425,7 +627,7 @@ void main() {
       readSession: () => current,
     );
     final client = RecallReminderAuthClient(
-      MockClient((_) async => http.Response('{}', 200)),
+      MockClient((_) async => http.Response(jsonEncode(current.toJson()), 200)),
       auth,
     );
     final api = _RefreshApi([testCard(state: 2, due: now)])
@@ -500,9 +702,7 @@ void main() {
     });
 
     Future<void> refresh(String token) async {
-      await client.post(
-        Uri.parse('${config.url}/auth/v1/token?grant_type=refresh_token'),
-      );
+      await _refresh(client, current);
       current = session(token);
       api.authChanges.add(AuthState(AuthChangeEvent.tokenRefreshed, current));
     }
