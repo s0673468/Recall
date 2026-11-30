@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:house_style/house_style.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fsrs/fsrs.dart' show Rating;
 
@@ -14,7 +15,7 @@ void main() {
   final fixedNow = DateTime.utc(2026, 8, 23, 12);
 
   Finder navigationLabel(String label) => find.descendant(
-    of: find.byType(NavigationBar),
+    of: find.byType(HouseBottomBar),
     matching: find.text(label),
   );
 
@@ -211,11 +212,11 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('recall_auth')), findsOneWidget);
       await tester.enterText(
-        find.widgetWithText(TextField, 'Email'),
+        find.byKey(const Key('recall_sign_in_email')),
         'learner@example.invalid',
       );
       await tester.enterText(
-        find.widgetWithText(TextField, 'Password'),
+        find.byKey(const Key('recall_sign_in_password')),
         'local-only-password',
       );
       await tester.tap(find.widgetWithText(FilledButton, 'Sign in'));

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:house_style/house_style.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:health_anki_flutter/features/review/application/review_controller.dart';
@@ -12,7 +13,6 @@ import 'package:health_anki_flutter/features/review/presentation/screens/decks_s
 import 'package:health_anki_flutter/features/review/presentation/screens/primer_library_screen.dart';
 import 'package:health_anki_flutter/features/review/presentation/screens/primer_screen.dart';
 import 'package:health_anki_flutter/features/review/presentation/screens/read_screen.dart';
-import 'package:health_anki_flutter/theme/ui_tokens.dart';
 
 class _DeckController extends ChangeNotifier implements ReviewController {
   @override
@@ -91,7 +91,7 @@ void main() {
     addTearDown(controller.dispose);
     await tester.pumpWidget(
       MaterialApp(
-        theme: buildRecallTheme(),
+        theme: buildHouseTheme(),
         builder: (context, child) => MediaQuery(
           data: MediaQuery.of(
             context,
@@ -176,7 +176,12 @@ void main() {
     final api = _LibraryApi()..failCounts = true;
     await pumpDecks(tester, api, (_) {});
     expect(find.text('Could not load deck counts.'), findsOneWidget);
-    expect(find.text('Your core decks · — due · — new'), findsOneWidget);
+    expect(
+      find.text(
+        'Your core decks · ${HouseFormat.missing} due · ${HouseFormat.missing} new',
+      ),
+      findsOneWidget,
+    );
     expect(find.textContaining('0 due'), findsNothing);
     api.failCounts = false;
     await tester.tap(find.text('Retry'));
@@ -195,7 +200,7 @@ void main() {
         ];
       await tester.pumpWidget(
         MaterialApp(
-          theme: buildRecallTheme(),
+          theme: buildHouseTheme(),
           home: Scaffold(
             body: ReadScreen(api: api, store: LocalReviewStore()),
           ),
@@ -244,7 +249,7 @@ void main() {
     final api = _LibraryApi();
     await tester.pumpWidget(
       MaterialApp(
-        theme: buildRecallTheme(),
+        theme: buildHouseTheme(),
         home: Scaffold(
           body: SingleChildScrollView(
             child: PrimerLibraryContent(

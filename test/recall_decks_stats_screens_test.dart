@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:house_style/house_style.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:health_anki_flutter/features/review/application/fsrs_engine.dart';
@@ -11,7 +12,6 @@ import 'package:health_anki_flutter/features/review/presentation/screens/decks_s
 import 'package:health_anki_flutter/features/review/presentation/screens/stats_screen.dart';
 import 'package:health_anki_flutter/features/review/presentation/widgets/due_forecast_chart.dart';
 import 'package:health_anki_flutter/features/review/presentation/widgets/review_heatmap.dart';
-import 'package:health_anki_flutter/theme/ui_tokens.dart';
 
 import 'support/recall_test_harness.dart';
 
@@ -36,7 +36,7 @@ void main() {
 
       await tester.pumpWidget(
         MaterialApp(
-          theme: buildRecallTheme(),
+          theme: buildHouseTheme(),
           home: Scaffold(
             body: DecksScreen(
               controller: controller,
@@ -82,7 +82,7 @@ void main() {
 
         await tester.pumpWidget(
           MaterialApp(
-            theme: buildRecallTheme(),
+            theme: buildHouseTheme(),
             home: Scaffold(
               body: DecksScreen(
                 controller: controller,

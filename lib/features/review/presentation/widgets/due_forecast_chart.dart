@@ -1,9 +1,8 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
-import 'package:intl/intl.dart' show DateFormat;
+import 'package:house_style/house_style.dart';
 
-import '../../../../theme/ui_tokens.dart';
 import '../../domain/stats_models.dart';
 import 'stats_chart_styles.dart';
 
@@ -32,7 +31,7 @@ class _DueForecastChartState extends State<DueForecastChart> {
         .map((day) {
           final date = day.index == 0
               ? 'Today'
-              : DateFormat.yMMMd().format(day.date);
+              : HouseFormat.date(day.date, now: DateTime.now());
           return '$date: ${day.count} ${day.count == 1 ? 'card' : 'cards'} due';
         })
         .join('; ');
@@ -43,7 +42,7 @@ class _DueForecastChartState extends State<DueForecastChart> {
       label: 'Due forecast. $description.',
       excludeSemantics: true,
       child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: UiSpacing.sm),
+        padding: const EdgeInsets.symmetric(vertical: (3 * HsSpace.grid)),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -53,16 +52,16 @@ class _DueForecastChartState extends State<DueForecastChart> {
               value:
                   'Now includes overdue cards. Daily scale: 0-$maximum cards.',
             ),
-            const SizedBox(height: UiSpacing.xs),
+            const SizedBox(height: HsSpace.relatedLines),
             StatsChartReadout(
               key: const Key('forecast_readout'),
               placeholder: 'Choose a day to see its due count.',
-              reservedValue: '2000-00-00 · 0000000000 cards due',
+              reservedValue: '00 Sep 0000 · 0,000,000,000 cards due',
               value: selected == null
                   ? null
-                  : '${DateFormat('yyyy-MM-dd').format(selected.date)} · ${selected.count} cards due',
+                  : '${HouseFormat.date(selected.date, now: DateTime.now())} · ${selected.count} cards due',
             ),
-            const SizedBox(height: UiSpacing.md),
+            const SizedBox(height: HsSpace.titleToContent),
             LayoutBuilder(
               builder: (context, constraints) {
                 final nowColumn = Column(
@@ -70,7 +69,10 @@ class _DueForecastChartState extends State<DueForecastChart> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text('Now', style: Theme.of(context).textTheme.bodyMedium),
-                    Text('${now?.count ?? 0}', style: StatsChartStyles.value),
+                    Text(
+                      HouseFormat.count(now?.count),
+                      style: StatsChartStyles.value,
+                    ),
                     const Text('due now', style: StatsChartStyles.caption),
                   ],
                 );
@@ -81,8 +83,8 @@ class _DueForecastChartState extends State<DueForecastChart> {
                     children: [
                       Padding(
                         padding: const EdgeInsets.only(
-                          right: UiSpacing.lg,
-                          bottom: UiSpacing.sm,
+                          right: (6 * HsSpace.grid),
+                          bottom: (3 * HsSpace.grid),
                         ),
                         // Counts must not change the daily grid's width when
                         // the loading placeholder resolves to a large backlog.
@@ -103,7 +105,7 @@ class _DueForecastChartState extends State<DueForecastChart> {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     nowColumn,
-                    const SizedBox(height: UiSpacing.md),
+                    const SizedBox(height: HsSpace.titleToContent),
                     _dailyGrid(context, daily, maximum, phone: true),
                   ],
                 );
@@ -129,16 +131,20 @@ class _DueForecastChartState extends State<DueForecastChart> {
         textDirection: TextDirection.ltr,
         textScaler: MediaQuery.textScalerOf(context),
       )..layout();
-      final minimumWidth = math.max(44.0, labelMeasure.width + 4);
+      final minimumWidth = math.max(
+        HsLayout.touchTarget,
+        labelMeasure.width + HsSpace.grid,
+      );
       labelMeasure.dispose();
       final columns = math.min(
         phone ? 7 : 14,
         math.max(1, (constraints.maxWidth / minimumWidth).floor()),
       );
       final width = constraints.maxWidth / columns;
+      const barHeight = 2 * HsLayout.touchTarget;
       return Wrap(
         key: const Key('forecast_daily_grid'),
-        runSpacing: UiSpacing.md,
+        runSpacing: HsSpace.titleToContent,
         children: [
           for (final day in days)
             SizedBox(
@@ -152,29 +158,35 @@ class _DueForecastChartState extends State<DueForecastChart> {
                 child: Column(
                   children: [
                     SizedBox(
-                      height: 96,
+                      height: barHeight,
                       child: Align(
                         alignment: Alignment.bottomCenter,
                         child: Container(
                           key: ValueKey('forecast_bar_${day.index}'),
-                          width: 8,
+                          width: HsSpace.relatedLines,
                           height: maximum == 0
-                              ? 2
-                              : math.max(2, 96 * day.count / maximum),
+                              ? HsChart.lineWidth
+                              : math.max(
+                                  HsChart.lineWidth,
+                                  barHeight * day.count / maximum,
+                                ),
                           decoration: BoxDecoration(
-                            color: _selected == day.date
-                                ? UiColors.primary
-                                : StatsChartStyles.activity(
-                                    day.count == 0 ? 0 : 4,
-                                  ),
-                            borderRadius: BorderRadius.circular(2),
+                            color: StatsChartStyles.activity(
+                              day.count == 0 ? 0 : 4,
+                            ),
+                            border: _selected == day.date
+                                ? Border.all(
+                                    color: HsChart.reference,
+                                    width: HsStroke.outline,
+                                  )
+                                : null,
                           ),
                         ),
                       ),
                     ),
-                    const SizedBox(height: UiSpacing.sm),
+                    const SizedBox(height: (3 * HsSpace.grid)),
                     Text(
-                      '${DateFormat.MMM().format(day.date)}\n${day.date.day}',
+                      HouseFormat.date(day.date),
                       key: ValueKey('forecast_date_${day.index}'),
                       textAlign: TextAlign.center,
                       style: StatsChartStyles.caption,

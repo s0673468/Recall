@@ -1,5 +1,6 @@
 // Debug-only paint observation around the unchanged production study surface.
 // All accepted identities belong to the generated 20-card benchmark fixture.
+import 'package:house_style/house_style.dart';
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
@@ -9,7 +10,6 @@ import 'package:flutter/rendering.dart';
 import 'package:health_anki_flutter/features/review/application/review_controller.dart';
 import 'package:health_anki_flutter/features/review/presentation/screens/study_screen.dart';
 import 'package:health_anki_flutter/features/review/presentation/widgets/card_face.dart';
-import 'package:health_anki_flutter/theme/ui_tokens.dart';
 
 class SyntheticStudyFrameProbe {
   SyntheticStudyFrameProbe(this.controller);
@@ -21,7 +21,7 @@ class SyntheticStudyFrameProbe {
   Widget screen() => SyntheticStudyFrame(
     probe: this,
     child: Theme(
-      data: buildRecallTheme(),
+      data: buildHouseTheme(),
       child: StudyScreen(controller: controller, nativeIos: false),
     ),
   );

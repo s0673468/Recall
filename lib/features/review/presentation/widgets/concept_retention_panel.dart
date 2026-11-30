@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:house_style/house_style.dart';
 
 import '../../../../core/platform/recall_platform.dart';
 import '../../../../navigation/recall_page_route.dart';
-import '../../../../theme/ui_tokens.dart';
 import '../../data/local_review_store.dart';
 import '../../data/recall_api.dart';
 import '../../domain/stats_models.dart';
@@ -43,36 +43,36 @@ class ConceptRetentionPanel extends StatelessWidget {
     final pagesByNode = {for (final page in conceptPages) page.nodeId: page};
     return Padding(
       key: const Key('recall_concepts_panel'),
-      padding: const EdgeInsets.symmetric(vertical: UiSpacing.sm),
+      padding: const EdgeInsets.symmetric(vertical: (3 * HsSpace.grid)),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           if (!hasAnyData)
             const Padding(
-              padding: EdgeInsets.symmetric(vertical: UiSpacing.md),
+              padding: EdgeInsets.symmetric(vertical: HsSpace.titleToContent),
               child: Text(
                 'No concept-tagged reviews in this window yet.',
-                style: TextStyle(color: UiColors.textMuted),
+                style: TextStyle(color: HsColors.textMuted),
               ),
             )
           else ...[
             if (ranked.isEmpty)
               const Padding(
-                padding: EdgeInsets.only(bottom: UiSpacing.sm),
+                padding: EdgeInsets.only(bottom: (3 * HsSpace.grid)),
                 child: Text(
                   'Not enough reviews yet to rank any concept.',
-                  style: TextStyle(color: UiColors.textMuted),
+                  style: TextStyle(color: HsColors.textMuted),
                 ),
               )
             else
               for (final node in ranked.take(_topN))
                 _row(context, node, pagesByNode[node.nodeId]),
-            const SizedBox(height: UiSpacing.sm),
+            const SizedBox(height: (3 * HsSpace.grid)),
             _coverageLine(),
           ],
           if (conceptPages.isNotEmpty) ...[
-            const SizedBox(height: UiSpacing.md),
-            const Divider(color: UiColors.borderSubtle, height: 1),
+            const SizedBox(height: HsSpace.titleToContent),
+            const Divider(color: HsColors.rule, height: 1),
             Align(
               alignment: Alignment.centerLeft,
               child: TextButton.icon(
@@ -100,7 +100,7 @@ class ConceptRetentionPanel extends StatelessWidget {
 
   Widget _row(BuildContext context, NodeRetention node, ConceptPage? page) {
     final row = Padding(
-      padding: const EdgeInsets.symmetric(vertical: UiSpacing.md),
+      padding: const EdgeInsets.symmetric(vertical: HsSpace.titleToContent),
       child: _rowContent(context, node, showPrimerAffordance: page != null),
     );
     if (page == null) return row;
@@ -135,10 +135,10 @@ class ConceptRetentionPanel extends StatelessWidget {
               style: Theme.of(context).textTheme.bodyLarge,
             ),
             if (node.module?.isNotEmpty == true) ...[
-              const SizedBox(height: UiSpacing.xs),
+              const SizedBox(height: HsSpace.relatedLines),
               Text(node.module!, style: Theme.of(context).textTheme.bodySmall),
             ],
-            const SizedBox(height: UiSpacing.xs),
+            const SizedBox(height: HsSpace.relatedLines),
             Text(
               '${(node.againRate * 100).round()}% again · ${node.reviews} reviews',
               style: Theme.of(context).textTheme.bodySmall,
@@ -147,8 +147,8 @@ class ConceptRetentionPanel extends StatelessWidget {
         ),
       ),
       if (showPrimerAffordance) ...[
-        const SizedBox(width: UiSpacing.sm),
-        const Icon(Icons.chevron_right, color: UiColors.textMuted, size: 20),
+        const SizedBox(width: (3 * HsSpace.grid)),
+        const Icon(Icons.chevron_right, color: HsColors.textMuted, size: 20),
       ],
     ],
   );
@@ -161,13 +161,6 @@ class ConceptRetentionPanel extends StatelessWidget {
     if (notEnoughData > 0) {
       parts.add('$notEnoughData below the ranking floor');
     }
-    return Text(
-      parts.join(' · '),
-      style: const TextStyle(
-        color: UiColors.textMuted,
-        fontSize: 12,
-        height: 1.6,
-      ),
-    );
+    return Text(parts.join(' · '), style: HsType.caption);
   }
 }

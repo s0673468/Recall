@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:house_style/house_style.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:health_anki_flutter/features/review/application/fsrs_engine.dart';
@@ -11,7 +12,6 @@ import 'package:health_anki_flutter/features/review/presentation/screens/study_s
 import 'package:health_anki_flutter/features/settings/application/recall_prefs_controller.dart';
 import 'package:health_anki_flutter/navigation/app_shell.dart';
 import 'package:health_anki_flutter/navigation/recall_deep_links.dart';
-import 'package:health_anki_flutter/theme/ui_tokens.dart';
 
 import 'support/recall_acceptance_fixture.dart';
 
@@ -98,7 +98,7 @@ void main() {
     await controller.initialize();
     await tester.pumpWidget(
       MaterialApp(
-        theme: buildRecallTheme(),
+        theme: buildHouseTheme(),
         builder: (context, child) => MediaQuery(
           data: MediaQuery.of(
             context,
@@ -123,19 +123,27 @@ void main() {
 
   Future<void> select(WidgetTester tester, String label) async {
     final chrome = find.byType(
-      find.byType(NavigationRail).evaluate().isEmpty
-          ? NavigationBar
-          : NavigationRail,
+      find.byType(HouseRail).evaluate().isEmpty ? HouseBottomBar : HouseRail,
     );
-    await tester.tap(
-      find.descendant(
-        of: chrome,
-        matching: chrome.evaluate().single.widget is NavigationRail
-            ? find.byTooltip(label)
-            : find.text(label),
-      ),
-    );
+    await tester.tap(find.descendant(of: chrome, matching: find.text(label)));
     await tester.pumpAndSettle();
+  }
+
+  void expectCompanion(
+    WidgetTester tester, {
+    required bool visible,
+    required double minimumReadingWidth,
+  }) {
+    final reading = find.byKey(const Key('recall_reading_column'));
+    final width = reading.evaluate().isEmpty
+        ? 0
+        : tester.getSize(reading).width;
+    expect(
+      width,
+      visible ? greaterThanOrEqualTo(minimumReadingWidth) : 0,
+      reason: 'Reading width at ${tester.view.physicalSize}',
+    );
+    expect(tester.takeException(), isNull);
   }
 
   testWidgets(
@@ -190,22 +198,24 @@ void main() {
     ]) {
       tester.view.physicalSize = size;
       await tester.pumpAndSettle();
-      expect(tester.element(find.byType(StudyScreen)), same(studyElement));
+      expect(
+        tester.element(find.byType(StudyScreen, skipOffstage: false)),
+        same(studyElement),
+      );
       expect(controller.state.current, same(current));
       expect(controller.state.showBack, isTrue);
       final search = tester.widget<TextField>(
         find.byKey(const Key('recall_deck_search')),
       );
       expect(search.controller!.text, 'Browser parity');
-      final rail = find.byType(NavigationRail);
-      if (size.width >= 840) {
-        expect(tester.widget<NavigationRail>(rail).selectedIndex, 1);
-        expect(tester.widget<NavigationRail>(rail).extended, false);
+      final rail = find.byType(HouseRail);
+      if (size.width >= HsLayout.railFrom) {
+        expect(tester.widget<HouseRail>(rail).selectedIndex, 1);
       } else {
         expect(rail, findsNothing);
         expect(
           tester
-              .widget<NavigationBar>(find.byType(NavigationBar))
+              .widget<HouseBottomBar>(find.byType(HouseBottomBar))
               .selectedIndex,
           1,
         );
@@ -218,6 +228,72 @@ void main() {
       find.text('The current study session and library state.'),
       findsOneWidget,
     );
+
+    // Main split at 1000 dp inside its 64 dp rail, divider and 24 dp margins.
+    for (final width in [
+      for (var width = 800.0; width <= 1440; width += 40) width,
+      1088.0,
+      1089.0,
+    ]) {
+      tester.view.physicalSize = Size(width, 900);
+      await tester.pumpAndSettle();
+      expectCompanion(tester, visible: width >= 1089, minimumReadingWidth: 466);
+      expect(tester.element(find.byType(StudyScreen)), same(studyElement));
+      expect(controller.state.current, same(current));
+      expect(controller.state.showBack, isTrue);
+    }
+  });
+
+  testWidgets('rail name fits at 2x without widening the destination rail', (
+    tester,
+  ) async {
+    await pumpShell(tester, size: const Size(600, 915), textScale: 2);
+    final rail = find.byType(HouseRail);
+    final name = find.byKey(const Key('recall_rail_name'));
+    expect(rail, findsOneWidget);
+    expect(find.byType(HouseBottomBar), findsNothing);
+    final widget = tester.widget<Text>(name);
+    expect(widget.semanticsLabel, 'Recall');
+    expect(widget.style, HsType.section);
+    final context = tester.element(name);
+    double width(String label, TextStyle style) {
+      final painter = TextPainter(
+        text: TextSpan(text: label, style: style),
+        textDirection: Directionality.of(context),
+        textScaler: MediaQuery.textScalerOf(context),
+      )..layout();
+      final result = painter.width;
+      painter.dispose();
+      return result;
+    }
+
+    final railWidget = tester.widget<HouseRail>(rail);
+    final maximumLabelWidth = [
+      for (final destination in [
+        ...railWidget.destinations,
+        railWidget.settings!,
+      ])
+        width(destination.label, HsBar.labelStyle),
+    ].reduce((a, b) => a > b ? a : b);
+    final forLabels = (maximumLabelWidth + 2 * HsSpace.relatedLines)
+        .ceilToDouble();
+    expect(
+      tester.getSize(rail).width,
+      forLabels > HsRail.width ? forLabels : HsRail.width,
+    );
+    expect(
+      width(widget.data!, widget.style!),
+      lessThanOrEqualTo(tester.getSize(name).width),
+    );
+    expect(
+      tester.getSize(name).height,
+      closeTo(2 * HsType.section.fontSize! * HsType.section.height!, 1),
+    );
+    expect(tester.takeException(), isNull);
+    tester.view.physicalSize = const Size(599, 915);
+    await tester.pumpAndSettle();
+    expect(rail, findsNothing);
+    expect(find.byType(HouseBottomBar), findsOneWidget);
   });
 
   testWidgets('Android companion keeps search across keyboard, fold and tabs', (
@@ -225,11 +301,23 @@ void main() {
   ) async {
     final controller = await pumpShell(
       tester,
-      size: const Size(933, 704),
+      size: const Size(800, 690),
       isWeb: false,
       nativeAndroid: true,
       relatedReading: true,
     );
+    // Main split at 680 dp of pane space plus its gutter and outer chrome.
+    for (final width in [
+      786.0,
+      787.0,
+      for (var width = 800.0; width <= 1440; width += 40) width,
+    ]) {
+      tester.view.physicalSize = Size(width, 690);
+      await tester.pumpAndSettle();
+      expectCompanion(tester, visible: width >= 787, minimumReadingWidth: 340);
+    }
+    tester.view.physicalSize = const Size(933, 704);
+    await tester.pumpAndSettle();
     final search = find.descendant(
       of: find.byKey(const Key('recall_reading_column')),
       matching: find.byKey(const Key('recall_primer_search')),

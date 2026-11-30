@@ -1,14 +1,12 @@
 import 'dart:async';
 
-import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
+import 'package:house_style/house_style.dart';
 import 'package:flutter/services.dart' show SystemUiOverlayStyle;
 
 import '../core/diagnostics/operational_diagnostics.dart';
 import '../core/platform/recall_platform.dart';
-import '../core/widgets/listenable_selector.dart';
-import '../core/widgets/recall_motion.dart';
 import '../features/review/application/review_controller.dart';
 import '../features/reminders/application/study_reminder_controller.dart';
 import '../features/review/data/recall_api.dart';
@@ -194,6 +192,11 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     });
   }
 
+  bool get _busy {
+    final state = widget.controller.state;
+    return state.loading || state.authSubmitting;
+  }
+
   @override
   Widget build(BuildContext context) {
     return PopScope(
@@ -215,110 +218,51 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
         // so ordinary controller ticks do not rebuild the scaffold.
         child: ListenableSelector<bool>(
           listenable: widget.controller,
-          selector: () {
-            final state = widget.controller.state;
-            return state.loading || state.authSubmitting;
-          },
-          builder: (context, busy) => LayoutBuilder(
-            builder: (context, constraints) {
-              final webRail = _isWeb && constraints.maxWidth >= 840;
-              final window = MediaQuery.sizeOf(context);
-              final unfoldedLandscape =
-                  _nativeAndroid &&
-                  window.width > window.height &&
-                  window.shortestSide >= 600;
-              final compactRail = webRail || unfoldedLandscape;
-              final useRail =
-                  webRail || (_nativeAndroid && constraints.maxWidth >= 600);
-              final content = Column(
+          select: () => _busy,
+          builder: (context) => HouseScaffold(
+            destinations: _destinations,
+            selectedIndex: _index,
+            onDestinationSelected: _selectIndex,
+            railLeading: const _RecallRailName(),
+            settings: const HouseDestination(
+              icon: Icons.settings_outlined,
+              selectedIcon: Icons.settings,
+              label: 'Settings',
+            ),
+            onSettings: _openSettings,
+            body: Material(
+              key: const Key('recall_flat_canvas'),
+              color: HsColors.canvas,
+              child: Column(
                 children: [
                   SizedBox(
-                    height: 2,
-                    child: AnimatedSwitcher(
-                      duration: RecallMotion.duration(
-                        context,
-                        RecallMotion.quick,
-                      ),
-                      child: busy
-                          ? const LinearProgressIndicator(
-                              key: ValueKey('recall_shell_busy'),
-                              minHeight: 2,
-                            )
-                          : const SizedBox.shrink(
-                              key: ValueKey('recall_shell_idle'),
-                            ),
-                    ),
+                    height: HsProgress.height,
+                    child: _busy
+                        ? const LinearProgressIndicator(
+                            key: ValueKey('recall_shell_busy'),
+                            minHeight: HsProgress.height,
+                          )
+                        : null,
                   ),
                   Expanded(
-                    child: Padding(
-                      padding: EdgeInsets.fromLTRB(
-                        UiSpacing.sm,
-                        UiSpacing.sm,
-                        UiSpacing.sm,
-                        _nativeIos || useRail ? UiSpacing.sm : 0,
-                      ),
-                      child: Align(
-                        alignment: Alignment.topCenter,
-                        child: ConstrainedBox(
-                          constraints: BoxConstraints(
-                            maxWidth:
-                                (_isWeb || unfoldedLandscape) && _index == 0
-                                ? 1280
-                                : 820,
-                          ),
-                          child: SizedBox.expand(
-                            child: RecallAnimatedIndexedStack(
-                              index: _index,
-                              children: _pages,
-                            ),
-                          ),
+                    child: Align(
+                      alignment: Alignment.topCenter,
+                      child: ConstrainedBox(
+                        constraints: BoxConstraints(
+                          maxWidth: (_isWeb || _nativeAndroid) && _index == 0
+                              ? recallStudyWorkspaceWidth
+                              : recallPageWidth,
+                        ),
+                        child: SmoothIndexedStack(
+                          index: _index,
+                          children: _pages,
                         ),
                       ),
                     ),
                   ),
                 ],
-              );
-              return Scaffold(
-                backgroundColor: UiColors.canvas,
-                body: Material(
-                  key: const Key('recall_flat_canvas'),
-                  color: UiColors.canvas,
-                  child: SafeArea(
-                    // Keep the keyed content in the same Row while resizing.
-                    // Moving it into/out of a Row would remount the
-                    // Study screen and reset library searches and scroll state.
-                    child: Row(
-                      children: [
-                        if (useRail)
-                          RecallNavigationRail(
-                            selectedIndex: _index,
-                            onDestinationSelected: _selectIndex,
-                            onOpenSettings: compactRail ? _openSettings : null,
-                            showBrand: compactRail,
-                          ),
-                        if (useRail)
-                          const VerticalDivider(
-                            width: 1,
-                            color: UiColors.borderSubtle,
-                          ),
-                        Expanded(
-                          key: const ValueKey('recall_shell_content'),
-                          child: content,
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-                extendBody: _nativeIos,
-                bottomNavigationBar: useRail
-                    ? null
-                    : RecallBottomNavigation(
-                        selectedIndex: _index,
-                        onDestinationSelected: _selectIndex,
-                        nativeIos: _nativeIos,
-                      ),
-              );
-            },
+              ),
+            ),
           ),
         ),
       ),
@@ -346,233 +290,50 @@ Future<void> runRecallForegroundSync({
   }
 }
 
-/// One navigation contract rendered in the host platform's native idiom.
-///
-/// The iOS bar's translucent background activates CupertinoTabBar's built-in
-/// backdrop blur. Web keeps Recall's existing Material NavigationBar.
-class RecallBottomNavigation extends StatelessWidget {
-  final int selectedIndex;
-  final ValueChanged<int> onDestinationSelected;
-  final bool nativeIos;
+const _destinations = [
+  HouseDestination(
+    icon: Icons.style_outlined,
+    selectedIcon: Icons.style,
+    label: 'Study',
+  ),
+  HouseDestination(
+    icon: Icons.folder_outlined,
+    selectedIcon: Icons.folder,
+    label: 'Decks',
+  ),
+  HouseDestination(
+    icon: Icons.bar_chart_outlined,
+    selectedIcon: Icons.bar_chart,
+    label: 'Stats',
+  ),
+  HouseDestination(
+    icon: Icons.menu_book_outlined,
+    selectedIcon: Icons.menu_book,
+    label: 'Read',
+  ),
+];
 
-  const RecallBottomNavigation({
-    super.key,
-    required this.selectedIndex,
-    required this.onDestinationSelected,
-    required this.nativeIos,
-  });
-
-  static const _items = [
-    BottomNavigationBarItem(
-      icon: Icon(Icons.style_outlined),
-      activeIcon: Icon(Icons.style),
-      label: 'Study',
-    ),
-    BottomNavigationBarItem(
-      icon: Icon(Icons.folder_outlined),
-      activeIcon: Icon(Icons.folder),
-      label: 'Decks',
-    ),
-    BottomNavigationBarItem(
-      icon: Icon(Icons.bar_chart_outlined),
-      activeIcon: Icon(Icons.bar_chart),
-      label: 'Stats',
-    ),
-    BottomNavigationBarItem(
-      icon: Icon(Icons.menu_book_outlined),
-      activeIcon: Icon(Icons.menu_book),
-      label: 'Read',
-    ),
-  ];
+class _RecallRailName extends StatelessWidget {
+  const _RecallRailName();
 
   @override
-  Widget build(BuildContext context) {
-    final accent = Theme.of(context).colorScheme.primary;
-    if (nativeIos) {
-      return CupertinoTabBar(
-        currentIndex: selectedIndex,
-        onTap: onDestinationSelected,
-        activeColor: accent,
-        inactiveColor: UiColors.textSecondary,
-        backgroundColor: UiColors.canvas.withValues(alpha: 0.94),
-        border: const Border(
-          top: BorderSide(color: UiColors.borderSubtle, width: 0.5),
-        ),
-        items: _items,
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, constraints) {
+      final painter = TextPainter(
+        text: const TextSpan(text: recallAppName, style: HsType.section),
+        textDirection: Directionality.of(context),
+        textScaler: MediaQuery.textScalerOf(context),
+      )..layout();
+      final fits = painter.width <= constraints.maxWidth;
+      painter.dispose();
+      return Text(
+        fits ? recallAppName : 'R.',
+        key: const Key('recall_rail_name'),
+        semanticsLabel: recallAppName,
+        textAlign: TextAlign.center,
+        maxLines: 1,
+        style: HsType.section,
       );
-    }
-    return DecoratedBox(
-      decoration: const BoxDecoration(
-        color: UiColors.canvas,
-        border: Border(top: BorderSide(color: UiColors.borderSubtle)),
-      ),
-      child: NavigationBarTheme(
-        data: NavigationBarThemeData(
-          backgroundColor: Colors.transparent,
-          indicatorColor: Colors.transparent,
-          iconTheme: WidgetStateProperty.resolveWith((states) {
-            return IconThemeData(
-              color: states.contains(WidgetState.selected)
-                  ? accent
-                  : UiColors.textMuted,
-            );
-          }),
-          labelTextStyle: WidgetStateProperty.resolveWith((states) {
-            return Theme.of(context).textTheme.bodySmall?.copyWith(
-              color: states.contains(WidgetState.selected)
-                  ? accent
-                  : UiColors.textMuted,
-              fontWeight: states.contains(WidgetState.selected)
-                  ? FontWeight.w600
-                  : FontWeight.w500,
-            );
-          }),
-        ),
-        child: NavigationBar(
-          height: 68,
-          animationDuration: RecallMotion.duration(context),
-          selectedIndex: selectedIndex,
-          onDestinationSelected: onDestinationSelected,
-          destinations: const [
-            NavigationDestination(
-              icon: Icon(Icons.style_outlined),
-              selectedIcon: Icon(Icons.style),
-              label: 'Study',
-            ),
-            NavigationDestination(
-              icon: Icon(Icons.folder_outlined),
-              selectedIcon: Icon(Icons.folder),
-              label: 'Decks',
-            ),
-            NavigationDestination(
-              icon: Icon(Icons.bar_chart_outlined),
-              selectedIcon: Icon(Icons.bar_chart),
-              label: 'Stats',
-            ),
-            NavigationDestination(
-              icon: Icon(Icons.menu_book_outlined),
-              selectedIcon: Icon(Icons.menu_book),
-              label: 'Read',
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-/// Material adaptive navigation for Android tablets and desktop browsers.
-class RecallNavigationRail extends StatelessWidget {
-  final int selectedIndex;
-  final ValueChanged<int> onDestinationSelected;
-  final bool extended;
-  final bool showBrand;
-  final VoidCallback? onOpenSettings;
-
-  const RecallNavigationRail({
-    super.key,
-    required this.selectedIndex,
-    required this.onDestinationSelected,
-    this.extended = false,
-    this.showBrand = false,
-    this.onOpenSettings,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final accent = Theme.of(context).colorScheme.primary;
-    return NavigationRail(
-      extended: extended,
-      minWidth: showBrand ? 64 : null,
-      minExtendedWidth: 208,
-      scrollable: true,
-      selectedIndex: selectedIndex,
-      onDestinationSelected: onDestinationSelected,
-      labelType: extended || showBrand
-          ? NavigationRailLabelType.none
-          : NavigationRailLabelType.all,
-      leading: showBrand
-          ? Padding(
-              padding: const EdgeInsets.fromLTRB(
-                UiSpacing.sm,
-                UiSpacing.lg,
-                UiSpacing.sm,
-                UiSpacing.xl,
-              ),
-              child: extended
-                  ? Text(
-                      UiBrand.appName,
-                      style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                        color: UiColors.textPrimary,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    )
-                  : const Tooltip(
-                      message: 'Recall',
-                      child: Icon(
-                        Icons.auto_stories_outlined,
-                        color: UiColors.textPrimary,
-                      ),
-                    ),
-            )
-          : null,
-      trailingAtBottom: true,
-      trailing: onOpenSettings == null
-          ? null
-          : Padding(
-              padding: const EdgeInsets.only(bottom: UiSpacing.md),
-              child: extended
-                  ? TextButton.icon(
-                      key: const Key('recall_rail_settings'),
-                      onPressed: onOpenSettings,
-                      icon: const Icon(Icons.settings_outlined),
-                      label: const Text('Settings'),
-                      style: TextButton.styleFrom(
-                        foregroundColor: UiColors.textMuted,
-                      ),
-                    )
-                  : IconButton(
-                      key: const Key('recall_rail_settings'),
-                      tooltip: 'Settings',
-                      onPressed: onOpenSettings,
-                      icon: const Icon(Icons.settings_outlined),
-                      color: UiColors.textMuted,
-                    ),
-            ),
-      backgroundColor: UiColors.sidebar,
-      indicatorColor: Colors.transparent,
-      selectedIconTheme: IconThemeData(color: accent),
-      unselectedIconTheme: const IconThemeData(color: UiColors.textMuted),
-      selectedLabelTextStyle: TextStyle(
-        color: accent,
-        fontWeight: FontWeight.w700,
-      ),
-      unselectedLabelTextStyle: const TextStyle(color: UiColors.textMuted),
-      destinations: const [
-        NavigationRailDestination(
-          icon: Tooltip(message: 'Study', child: Icon(Icons.style_outlined)),
-          selectedIcon: Tooltip(message: 'Study', child: Icon(Icons.style)),
-          label: Text('Study'),
-        ),
-        NavigationRailDestination(
-          icon: Tooltip(message: 'Decks', child: Icon(Icons.folder_outlined)),
-          selectedIcon: Tooltip(message: 'Decks', child: Icon(Icons.folder)),
-          label: Text('Decks'),
-        ),
-        NavigationRailDestination(
-          icon: Tooltip(
-            message: 'Stats',
-            child: Icon(Icons.bar_chart_outlined),
-          ),
-          selectedIcon: Tooltip(message: 'Stats', child: Icon(Icons.bar_chart)),
-          label: Text('Stats'),
-        ),
-        NavigationRailDestination(
-          icon: Tooltip(message: 'Read', child: Icon(Icons.menu_book_outlined)),
-          selectedIcon: Tooltip(message: 'Read', child: Icon(Icons.menu_book)),
-          label: Text('Read'),
-        ),
-      ],
-    );
-  }
+    },
+  );
 }

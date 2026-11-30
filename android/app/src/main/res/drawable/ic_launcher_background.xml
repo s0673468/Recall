@@ -1,5 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<!-- Exact navy ground from the canonical iOS Recall icon. -->
-<shape xmlns:android="http://schemas.android.com/apk/res/android">
-    <solid android:color="#1F1E3B" />
-</shape>

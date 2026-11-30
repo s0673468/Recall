@@ -5,6 +5,7 @@ import 'package:flutter_math_fork/flutter_math.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
+import 'package:house_style/house_style.dart';
 import 'package:http/testing.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -13,7 +14,6 @@ import 'package:health_anki_flutter/features/review/domain/stats_models.dart';
 import 'package:health_anki_flutter/features/review/presentation/screens/primer_screen.dart';
 import 'package:health_anki_flutter/features/review/presentation/widgets/card_face.dart';
 import 'package:health_anki_flutter/features/review/presentation/widgets/concept_retention_panel.dart';
-import 'package:health_anki_flutter/theme/ui_tokens.dart';
 
 void main() {
   group('RecallApi.fetchConceptPages', () {
@@ -118,7 +118,7 @@ void main() {
     testWidgets('primer row opens a CardFace-rendered primer', (tester) async {
       await tester.pumpWidget(
         MaterialApp(
-          theme: buildRecallTheme().copyWith(
+          theme: buildHouseTheme().copyWith(
             splashFactory: InkRipple.splashFactory,
           ),
           home: Scaffold(
@@ -184,7 +184,7 @@ void main() {
 
       await tester.pumpWidget(
         MaterialApp(
-          theme: buildRecallTheme(),
+          theme: buildHouseTheme(),
           home: PrimerScreen(page: malformed, conceptNodes: const [node]),
         ),
       );
@@ -193,6 +193,5 @@ void main() {
       expect(find.text('The body still renders.'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
-
   });
 }

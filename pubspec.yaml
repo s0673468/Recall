@@ -13,7 +13,11 @@ dependencies:
   app_links: ^7.2.1
   crypto: ^3.0.7
   supabase_flutter: ^2.17.2
-  google_fonts: ^8.2.1
+  house_style:
+    git:
+      url: https://github.com/s0673468/house-style.git
+      path: flutter
+      ref: 08aa9eaa89a09012cb9ea1f12c31b99c3f73caf1
   intl: ^0.20.2
   shared_preferences: ^2.5.4
   shared_preferences_platform_interface: ^2.4.2
@@ -24,9 +28,7 @@ dependencies:
   # Small, web+Android-safe SVG renderer for the server-side `latex_svg`
   # display-math fallback (already resolved transitively; promoted to direct).
   flutter_svg: ^2.0.0
-  # Used by the vendored AppSwitcher platform channels (lib/vendored/src/
-  # navigation/) — promoted from transitive to direct after the move out of
-  # Health, where they arrived via the health_flutter_shared path package.
+  # Recall’s app switcher uses native links and same-tab web navigation.
   url_launcher: ^6.3.2
   web: ^1.1.1
   flutter_secure_storage: ^11.0.0
@@ -42,9 +44,5 @@ dev_dependencies:
 flutter:
   uses-material-design: true
   assets:
-    # Static Outfit + DM Sans instances. google_fonts resolves these from the
-    # asset manifest instead of fetching fonts.gstatic.com at runtime, so
-    # Recall paints with its real type from the first frame — critical for the
-    # iPhone PWA, where the runtime fetch used to block on the network every
-    # cold open. See assets/fonts/OFL.txt.
+    # Kept for the native benchmark and visual test fixtures.
     - assets/fonts/

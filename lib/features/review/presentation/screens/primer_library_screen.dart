@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:house_style/house_style.dart';
 
 import '../../../../core/platform/recall_platform.dart';
 import '../../../../core/widgets/recall_surfaces.dart';
@@ -64,7 +65,7 @@ class _PrimerLibraryScreenState extends State<PrimerLibraryScreen> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    backgroundColor: UiColors.canvas,
+    backgroundColor: HsColors.canvas,
     appBar: AppBar(title: const Text('Concept primers')),
     body: SafeArea(
       child: Align(
@@ -208,18 +209,18 @@ class _PrimerLibraryContentState extends State<PrimerLibraryContent> {
             onChanged: _setQuery,
           ),
         ),
-        if (showResults) const SizedBox(height: UiSpacing.sm),
+        if (showResults) const SizedBox(height: (3 * HsSpace.grid)),
       ],
     );
     final empty = Padding(
-      padding: const EdgeInsets.symmetric(vertical: UiSpacing.md),
+      padding: const EdgeInsets.symmetric(vertical: HsSpace.titleToContent),
       child: Text(
         query.isNotEmpty
             ? 'No primers match your search.'
             : widget.pages.isEmpty
             ? 'No primers available.'
             : 'All available primers are shown above.',
-        style: const TextStyle(color: UiColors.textMuted),
+        style: const TextStyle(color: HsColors.textMuted),
       ),
     );
     PrimerRow buildRow(ConceptPage page) => PrimerRow(
@@ -245,11 +246,11 @@ class _PrimerLibraryContentState extends State<PrimerLibraryContent> {
       // would still lay out every primer inside the outer scrolling child.
       return ListView.builder(
         keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-        padding: const EdgeInsets.fromLTRB(
-          UiSpacing.md,
-          UiSpacing.md,
-          UiSpacing.md,
-          UiSpacing.xl,
+        padding: EdgeInsets.fromLTRB(
+          recallPageMargin(context),
+          HsSpace.relatedLines,
+          recallPageMargin(context),
+          HsSpace.betweenSections,
         ),
         itemCount: pages.isEmpty ? 2 : pages.length + 1,
         semanticChildCount: pages.length,
@@ -268,14 +269,11 @@ class _PrimerLibraryContentState extends State<PrimerLibraryContent> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                if (index == 1)
-                  const Divider(height: 1, color: UiColors.border),
+                if (index == 1) const Divider(height: 1, color: HsColors.rule),
                 buildRow(page),
                 Divider(
                   height: 1,
-                  color: index == pages.length
-                      ? UiColors.border
-                      : UiColors.borderSubtle,
+                  color: index == pages.length ? HsColors.rule : HsColors.rule,
                 ),
               ],
             ),
@@ -315,7 +313,8 @@ class PrimerRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) => KeyedSubtree(
     key: ValueKey('recall_primer_row_${page.nodeId}'),
-    child: RecallListRow(
+    child: HouseRuledRow(
+      chevron: true,
       title: page.title,
       trailing: feedback == null
           ? null

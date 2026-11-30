@@ -3,12 +3,12 @@ import 'dart:async';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:house_style/house_style.dart';
 import 'package:fsrs/fsrs.dart' show Rating;
 
 import '../../../../theme/ui_tokens.dart';
 import '../../../../core/platform/recall_platform.dart';
-import '../../../../core/widgets/recall_motion.dart';
-import '../../../../core/widgets/recall_surfaces.dart';
+import '../../../../core/widgets/recall_content_swap.dart';
 import '../../application/review_controller.dart';
 import '../../data/local_review_preferences.dart';
 import '../../data/local_review_store.dart';
@@ -84,26 +84,25 @@ class StudyScreen extends StatelessWidget {
     return KeyEventResult.handled;
   }
 
+  VoidCallback? _headerSettings(BuildContext context) =>
+      MediaQuery.sizeOf(context).width >= HsLayout.railFrom &&
+          context.findAncestorWidgetOfExactType<HouseScaffold>() != null
+      ? null
+      : onOpenSettings;
+
   Widget _completed(BuildContext context, Widget child) => Column(
     children: [
       Row(
         children: [
-          Expanded(
-            child: Text(
-              'Study',
-              style: Theme.of(
-                context,
-              ).textTheme.headlineMedium?.copyWith(fontWeight: FontWeight.w600),
-            ),
-          ),
+          Expanded(child: Text('Study', style: HsType.pageTitle)),
           IconButton(
             tooltip: 'More options',
-            icon: const Icon(Icons.more_horiz, size: 20),
+            icon: const Icon(Icons.more_horiz, size: HsHeader.iconSize),
             onPressed: () => _showStudyOptions(
               context,
               controller,
               nativeIos: nativeIos ?? recallRunsAsNativeIos(),
-              onOpenSettings: onOpenSettings,
+              onOpenSettings: _headerSettings(context),
             ),
           ),
         ],
@@ -129,7 +128,7 @@ class StudyScreen extends StatelessWidget {
               controller.flagNotice!,
               style: Theme.of(
                 context,
-              ).textTheme.bodySmall?.copyWith(color: UiColors.textSecondary),
+              ).textTheme.bodySmall?.copyWith(color: HsColors.textSecondary),
             ),
           ),
         ),
@@ -151,7 +150,7 @@ class StudyScreen extends StatelessWidget {
             : 'Undo last rating';
 
         if (s.loading) {
-          return const RecallMotionSwap(
+          return const RecallContentSwap(
             child: Center(
               key: ValueKey('study_loading'),
               child: CircularProgressIndicator(),
@@ -159,7 +158,7 @@ class StudyScreen extends StatelessWidget {
           );
         }
         if (s.error != null && s.queue.isEmpty) {
-          return RecallMotionSwap(
+          return RecallContentSwap(
             child: _Message(
               key: const ValueKey('study_error'),
               icon: Icons.cloud_off_outlined,
@@ -178,7 +177,7 @@ class StudyScreen extends StatelessWidget {
           if (s.catchUp.isActive && s.catchUp.dueCount > 0) {
             return _completed(
               context,
-              RecallMotionSwap(
+              RecallContentSwap(
                 child: _Message(
                   key: const ValueKey('study_catch_up_paused'),
                   icon: Icons.pause_circle_outline,
@@ -199,11 +198,11 @@ class StudyScreen extends StatelessWidget {
           final canKeepGoing = !s.aheadExhausted && !s.offline;
           return _completed(
             context,
-            RecallMotionSwap(
+            RecallContentSwap(
               child: ListView(
                 key: const ValueKey('study_done'),
                 physics: const AlwaysScrollableScrollPhysics(),
-                padding: const EdgeInsets.all(UiSpacing.lg),
+                padding: const EdgeInsets.all((6 * HsSpace.grid)),
                 children: [
                   _Message(
                     icon: Icons.check_circle_outline,
@@ -224,7 +223,7 @@ class StudyScreen extends StatelessWidget {
                         : (canKeepGoing ? controller.refresh : null),
                   ),
                   if (api != null && store != null) ...[
-                    const SizedBox(height: UiSpacing.lg),
+                    const SizedBox(height: (6 * HsSpace.grid)),
                     RemediationSection(
                       api: api!,
                       store: store!,
@@ -238,11 +237,7 @@ class StudyScreen extends StatelessWidget {
         }
 
         final card = s.current!;
-        final style = Theme.of(context).textTheme.headlineMedium!.copyWith(
-          color: UiColors.textPrimary,
-          height: 1.45,
-          fontWeight: FontWeight.w400,
-        );
+        const style = HsType.reading;
 
         String? selectedDeck;
         String? cardDeck;
@@ -280,7 +275,7 @@ class StudyScreen extends StatelessWidget {
             context,
             controller,
             nativeIos: nativeIos ?? recallRunsAsNativeIos(),
-            onOpenSettings: onOpenSettings,
+            onOpenSettings: _headerSettings(context),
           ),
           onSession: () => _showSessionOptions(
             context,
@@ -309,7 +304,7 @@ class StudyScreen extends StatelessWidget {
         // controls are excluded from paint, semantics, pointer and focus input.
         final actions = IndexedStack(
           index: s.showBack ? 1 : 0,
-          alignment: Alignment.center,
+          alignment: Alignment.topCenter,
           children: [
             ExcludeFocus(
               excluding: s.showBack,
@@ -319,7 +314,9 @@ class StudyScreen extends StatelessWidget {
                 child: FilledButton(
                   onPressed: controller.flip,
                   style: FilledButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(vertical: UiSpacing.md),
+                    padding: const EdgeInsets.symmetric(
+                      vertical: HsSpace.relatedLines,
+                    ),
                   ),
                   child: const Text('Show answer'),
                 ),
@@ -354,20 +351,23 @@ class StudyScreen extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         header,
-                        const SizedBox(height: UiSpacing.sm),
+                        const SizedBox(height: (3 * HsSpace.grid)),
                         // Preserve the original reading viewport as the footer
                         // grows with accessible type.
                         SizedBox(
                           height:
                               260 +
-                              MediaQuery.textScalerOf(context).scale(12) * 1.5 +
-                              UiSpacing.sm * 2 +
-                              1,
+                              MediaQuery.textScalerOf(
+                                    context,
+                                  ).scale(HsType.caption.fontSize!) *
+                                  HsType.caption.height! +
+                              HsSpace.panelPadding * 2 +
+                              HsStroke.rule,
                           child: cardPanel,
                         ),
-                        const SizedBox(height: UiSpacing.md),
+                        const SizedBox(height: HsSpace.titleToContent),
                         actions,
-                        const SizedBox(height: UiSpacing.sm),
+                        const SizedBox(height: (3 * HsSpace.grid)),
                       ],
                     ),
                   )
@@ -375,11 +375,11 @@ class StudyScreen extends StatelessWidget {
                     key: ValueKey('study_card_${card.id}'),
                     children: [
                       header,
-                      const SizedBox(height: UiSpacing.sm),
+                      const SizedBox(height: (3 * HsSpace.grid)),
                       Expanded(child: cardPanel),
-                      const SizedBox(height: UiSpacing.md),
+                      const SizedBox(height: HsSpace.titleToContent),
                       actions,
-                      const SizedBox(height: UiSpacing.sm),
+                      const SizedBox(height: (3 * HsSpace.grid)),
                     ],
                   );
           },
@@ -469,62 +469,88 @@ class _Header extends StatelessWidget {
           final heading = Text(
             key: const Key('recall_study_title'),
             title,
-            maxLines: stackActions ? null : 1,
-            overflow: stackActions ? null : TextOverflow.ellipsis,
-            style: Theme.of(
-              context,
-            ).textTheme.headlineMedium?.copyWith(fontWeight: FontWeight.w600),
+            style: HsType.pageTitle,
           );
-          final actions = Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              IconButton(
-                key: const Key('recall_study_undo'),
-                tooltip: 'Undo',
-                icon: const Icon(Icons.undo, size: 20),
-                onPressed: onUndo,
-              ),
-              IconButton(
-                key: const Key('recall_flag_like'),
-                tooltip: 'Like it · keep this style',
-                isSelected: liked,
-                icon: const Icon(Icons.thumb_up_outlined, size: 20),
-                selectedIcon: const Icon(Icons.thumb_up, size: 20),
-                onPressed: onLike,
-              ),
-              IconButton(
-                key: const Key('recall_flag_dislike'),
-                tooltip: 'Don’t like it · hide until Sunday review',
-                icon: const Icon(Icons.thumb_down_outlined, size: 20),
-                onPressed: onDislike,
-              ),
-              IconButton(
-                key: const Key('recall_flag_delete'),
-                tooltip: 'Flag for deletion',
-                icon: const Icon(Icons.delete_outline, size: 20),
-                onPressed: onDelete,
-              ),
-              IconButton(
-                tooltip: 'More options',
-                icon: const Icon(Icons.more_horiz, size: 20),
-                onPressed: onMore,
-              ),
-            ],
+          const undoOrder = NumericFocusOrder(0);
+          const menuOrder = NumericFocusOrder(4);
+          final undo = FocusTraversalOrder(
+            order: undoOrder,
+            child: IconButton(
+              key: const Key('recall_study_undo'),
+              tooltip: 'Undo',
+              icon: const Icon(Icons.undo, size: HsHeader.iconSize),
+              onPressed: onUndo,
+            ),
           );
-          if (stackActions) {
-            return Column(
+          final menu = FocusTraversalOrder(
+            order: menuOrder,
+            child: IconButton(
+              tooltip: 'More options',
+              icon: const Icon(Icons.more_horiz, size: HsHeader.iconSize),
+              onPressed: onMore,
+            ),
+          );
+          final flagActions = [
+            IconButton(
+              key: const Key('recall_flag_like'),
+              tooltip: 'Like it · keep this style',
+              isSelected: liked,
+              icon: const Icon(
+                Icons.thumb_up_outlined,
+                size: HsHeader.iconSize,
+              ),
+              selectedIcon: const Icon(
+                Icons.thumb_up,
+                size: HsHeader.iconSize,
+                color: HsColors.accent,
+              ),
+              onPressed: onLike,
+            ),
+            IconButton(
+              key: const Key('recall_flag_dislike'),
+              tooltip: 'Don’t like it · hide until Sunday review',
+              icon: const Icon(
+                Icons.thumb_down_outlined,
+                size: HsHeader.iconSize,
+              ),
+              onPressed: onDislike,
+            ),
+            IconButton(
+              key: const Key('recall_flag_delete'),
+              tooltip: 'Flag for deletion',
+              icon: const Icon(Icons.delete_outline, size: HsHeader.iconSize),
+              onPressed: onDelete,
+            ),
+          ];
+          return FocusTraversalGroup(
+            policy: OrderedTraversalPolicy(),
+            child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                heading,
-                Align(alignment: Alignment.centerRight, child: actions),
+                if (stackActions)
+                  heading
+                else
+                  Row(
+                    children: [
+                      Expanded(child: heading),
+                      undo,
+                      menu,
+                    ],
+                  ),
+                Wrap(
+                  alignment: WrapAlignment.end,
+                  children: [
+                    if (stackActions) undo,
+                    for (final (index, flag) in flagActions.indexed)
+                      FocusTraversalOrder(
+                        order: NumericFocusOrder(index + 1.0),
+                        child: flag,
+                      ),
+                    if (stackActions) menu,
+                  ],
+                ),
               ],
-            );
-          }
-          return Row(
-            children: [
-              Expanded(child: heading),
-              actions,
-            ],
+            ),
           );
         },
       ),
@@ -532,25 +558,32 @@ class _Header extends StatelessWidget {
         key: const Key('recall_queue_strip'),
         children: [
           Expanded(
+            flex: 2,
             child: Align(
               alignment: Alignment.centerLeft,
               child: Tooltip(
                 message: 'Session options',
                 child: TextButton.icon(
                   onPressed: onSession,
-                  icon: const Icon(Icons.keyboard_arrow_down, size: 20),
+                  icon: const Icon(
+                    Icons.keyboard_arrow_down,
+                    size: HsHeader.iconSize,
+                  ),
                   iconAlignment: IconAlignment.end,
                   label: Text(
-                    '$due due · $neu new',
-                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                      color: UiColors.textSecondary,
+                    HouseFormat.facts([
+                      HouseFormat.count(due, unit: 'due'),
+                      HouseFormat.count(neu, unit: 'new'),
+                    ]),
+                    style: HsType.caption.copyWith(
+                      color: HsColors.textSecondary,
                     ),
                   ),
                   style: TextButton.styleFrom(
-                    foregroundColor: UiColors.textSecondary,
-                    minimumSize: const Size(0, 48),
+                    foregroundColor: HsColors.textSecondary,
+                    minimumSize: const Size(0, HsLayout.touchTarget),
                     padding: const EdgeInsets.symmetric(
-                      vertical: 8,
+                      vertical: HsSpace.relatedLines,
                       horizontal: 0,
                     ),
                   ),
@@ -558,7 +591,7 @@ class _Header extends StatelessWidget {
               ),
             ),
           ),
-          const SizedBox(width: 8),
+          const SizedBox(width: HsSpace.relatedLines),
           Flexible(
             child: Align(
               alignment: Alignment.centerRight,
@@ -577,9 +610,7 @@ class _Header extends StatelessWidget {
                   child: Text(
                     '$today done',
                     textAlign: TextAlign.end,
-                    style: Theme.of(
-                      context,
-                    ).textTheme.bodySmall?.copyWith(color: UiColors.textMuted),
+                    style: HsType.caption,
                   ),
                 ),
               ),
@@ -591,14 +622,14 @@ class _Header extends StatelessWidget {
       // feedback. Large type gets two lines; unusually long feedback remains
       // scrollable instead of truncating or displacing the card.
       Padding(
-        padding: const EdgeInsets.only(bottom: 8),
+        padding: const EdgeInsets.only(bottom: HsSpace.relatedLines),
         child: Stack(
           children: [
             Text(
               MediaQuery.textScalerOf(context).scale(1) > 1.3 ? '\n' : '',
               style: Theme.of(
                 context,
-              ).textTheme.bodySmall?.copyWith(color: UiColors.textSecondary),
+              ).textTheme.bodySmall?.copyWith(color: HsColors.textSecondary),
             ),
             Positioned.fill(
               child: SingleChildScrollView(
@@ -612,7 +643,7 @@ class _Header extends StatelessWidget {
                                   : offlineLabel)
                             : (pendingSync > 0 ? _onlineSyncLine : '')),
                     style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                      color: UiColors.textSecondary,
+                      color: HsColors.textSecondary,
                     ),
                   ),
                 ),
@@ -638,7 +669,7 @@ Future<String?> _studySheet(
       builder: (sheetContext) => CupertinoTheme(
         data: CupertinoTheme.of(
           context,
-        ).copyWith(brightness: Brightness.dark, primaryColor: UiColors.primary),
+        ).copyWith(brightness: Brightness.dark, primaryColor: HsColors.accent),
         child: CupertinoActionSheet(
           title: Text(title),
           message: message == null ? null : Text(message),
@@ -662,8 +693,8 @@ Future<String?> _studySheet(
     sheetAnimationStyle: MediaQuery.disableAnimationsOf(context)
         ? AnimationStyle.noAnimation
         : const AnimationStyle(
-            duration: RecallMotion.slow,
-            reverseDuration: RecallMotion.base,
+            duration: HouseMotion.slow,
+            reverseDuration: HouseMotion.base,
           ),
     showDragHandle: true,
     isScrollControlled: true,
@@ -674,7 +705,12 @@ Future<String?> _studySheet(
         ),
         child: SingleChildScrollView(
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+            padding: EdgeInsets.fromLTRB(
+              recallPageMargin(context),
+              0,
+              recallPageMargin(context),
+              HsSpace.titleToContent,
+            ),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -682,20 +718,23 @@ Future<String?> _studySheet(
                 Text(title, style: Theme.of(context).textTheme.titleLarge),
                 if (message != null)
                   Padding(
-                    padding: const EdgeInsets.only(top: 10, bottom: 8),
+                    padding: const EdgeInsets.only(
+                      top: HsSpace.relatedLines,
+                      bottom: HsSpace.relatedLines,
+                    ),
                     child: Text(
                       message,
-                      style: const TextStyle(color: UiColors.textSecondary),
+                      style: const TextStyle(color: HsColors.textSecondary),
                     ),
                   ),
-                const SizedBox(height: 8),
+                const SizedBox(height: HsSpace.relatedLines),
                 for (final action in actions)
                   ListTile(
                     contentPadding: EdgeInsets.zero,
                     leading: Icon(
                       action.icon,
-                      size: 20,
-                      color: UiColors.textMuted,
+                      size: HsHeader.iconSize,
+                      color: HsColors.textMuted,
                     ),
                     title: Text(action.label),
                     onTap: () => Navigator.pop(sheetContext, action.value),
@@ -792,7 +831,7 @@ class _CardPanel extends StatelessWidget {
 
   Widget _answer(BuildContext context) {
     final secondary = Theme.of(context).textTheme.titleLarge!.copyWith(
-      color: UiColors.textSecondary,
+      color: HsColors.textSecondary,
       height: 1.6,
       fontWeight: FontWeight.w400,
     );
@@ -817,7 +856,7 @@ class _CardPanel extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         face(parts.answer, ':answer', style),
-        const SizedBox(height: UiSpacing.md),
+        const SizedBox(height: HsSpace.titleToContent),
         face(parts.anchor, ':anchor', secondary),
       ],
     );
@@ -825,11 +864,8 @@ class _CardPanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
+    return HousePanel(
       key: const Key('recall_study_card'),
-      width: double.infinity,
-      padding: const EdgeInsets.all(UiSpacing.lg),
-      decoration: buildHeroPanelDecoration(),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -859,26 +895,28 @@ class _CardPanel extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         const Padding(
-                          padding: EdgeInsets.symmetric(vertical: UiSpacing.lg),
-                          child: Divider(color: UiColors.border, height: 1),
+                          padding: EdgeInsets.symmetric(
+                            vertical: (6 * HsSpace.grid),
+                          ),
+                          child: Divider(color: HsColors.rule, height: 1),
                         ),
                         _answer(context),
                         ?readingAction,
                       ],
                     ),
-                  const SizedBox(height: UiSpacing.sm),
+                  const SizedBox(height: (3 * HsSpace.grid)),
                 ],
               ),
             ),
           ),
           const Padding(
-            padding: EdgeInsets.symmetric(vertical: UiSpacing.sm),
-            child: Divider(color: UiColors.borderSubtle, height: 1),
+            padding: EdgeInsets.symmetric(vertical: (3 * HsSpace.grid)),
+            child: Divider(color: HsColors.rule, height: 1),
           ),
           DefaultTextStyle(
             style: Theme.of(
               context,
-            ).textTheme.bodySmall!.copyWith(color: UiColors.textMuted),
+            ).textTheme.bodySmall!.copyWith(color: HsColors.textMuted),
             child: Row(
               key: const Key('recall_study_card_footer'),
               children: [
@@ -888,7 +926,7 @@ class _CardPanel extends StatelessWidget {
                     child: Text(deckName, maxLines: 1),
                   ),
                 ),
-                const SizedBox(width: UiSpacing.md),
+                const SizedBox(width: HsSpace.titleToContent),
                 Text(card.isNew ? 'New' : 'Review'),
               ],
             ),
@@ -961,7 +999,7 @@ void _showFlagSheet(
         data: CupertinoTheme.of(context).copyWith(
           brightness: Brightness.dark,
           primaryColor: Theme.of(context).colorScheme.primary,
-          barBackgroundColor: UiColors.panel.withValues(alpha: 0.82),
+          barBackgroundColor: HsColors.panel.withValues(alpha: 0.82),
         ),
         child: CupertinoActionSheet(
           title: const Text('Flag this card'),
@@ -987,10 +1025,10 @@ void _showFlagSheet(
     sheetAnimationStyle: MediaQuery.disableAnimationsOf(context)
         ? AnimationStyle.noAnimation
         : const AnimationStyle(
-            duration: RecallMotion.slow,
-            reverseDuration: RecallMotion.base,
+            duration: HouseMotion.slow,
+            reverseDuration: HouseMotion.base,
           ),
-    backgroundColor: UiColors.panel,
+    backgroundColor: HsColors.panel,
     showDragHandle: true,
     builder: (sheetContext) {
       // Scrollable + compact so the sheet fits small screens/landscape and
@@ -1003,15 +1041,15 @@ void _showFlagSheet(
             children: [
               Padding(
                 padding: const EdgeInsets.fromLTRB(
-                  UiSpacing.lg,
+                  (6 * HsSpace.grid),
                   0,
-                  UiSpacing.lg,
-                  UiSpacing.xs,
+                  (6 * HsSpace.grid),
+                  HsSpace.relatedLines,
                 ),
                 child: Text(
                   'Flag this card',
                   style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                    color: UiColors.textMuted,
+                    color: HsColors.textMuted,
                     fontWeight: FontWeight.w600,
                   ),
                 ),
@@ -1023,12 +1061,12 @@ void _showFlagSheet(
                   minTileHeight: 48,
                   leading: const Icon(
                     Icons.flag_outlined,
-                    size: 20,
-                    color: UiColors.textSecondary,
+                    size: HsHeader.iconSize,
+                    color: HsColors.textSecondary,
                   ),
                   title: Text(
                     option.label,
-                    style: const TextStyle(color: UiColors.textPrimary),
+                    style: const TextStyle(color: HsColors.textPrimary),
                   ),
                   onTap: () {
                     // The confirmation is a durability promise: a PWA can be
@@ -1045,11 +1083,11 @@ void _showFlagSheet(
                 minTileHeight: 48,
                 title: const Text(
                   'Cancel',
-                  style: TextStyle(color: UiColors.textMuted),
+                  style: TextStyle(color: HsColors.textMuted),
                 ),
                 onTap: () => Navigator.of(sheetContext).pop(),
               ),
-              const SizedBox(height: UiSpacing.xs),
+              const SizedBox(height: HsSpace.relatedLines),
             ],
           ),
         ),
@@ -1084,36 +1122,40 @@ class _Message extends StatelessWidget {
     return Center(
       child: SingleChildScrollView(
         child: Padding(
-          padding: const EdgeInsets.all(UiSpacing.lg),
+          padding: const EdgeInsets.all((6 * HsSpace.grid)),
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 560),
-            child: RecallHeroPanel(
+            child: HousePanel(
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Icon(icon, size: 38, color: UiColors.textSecondary),
-                  const SizedBox(height: UiSpacing.md),
+                  Icon(
+                    icon,
+                    size: HsHeader.iconSize,
+                    color: HsColors.textSecondary,
+                  ),
+                  const SizedBox(height: HsSpace.titleToContent),
                   Text(title, style: Theme.of(context).textTheme.headlineSmall),
-                  const SizedBox(height: UiSpacing.sm),
+                  const SizedBox(height: (3 * HsSpace.grid)),
                   Semantics(
                     liveRegion: announceSubtitle,
                     child: Text(
                       subtitle,
-                      style: const TextStyle(color: UiColors.textMuted),
+                      style: const TextStyle(color: HsColors.textMuted),
                     ),
                   ),
                   if (action != null) ...[
-                    const SizedBox(height: UiSpacing.lg),
+                    const SizedBox(height: (6 * HsSpace.grid)),
                     FilledButton(onPressed: onAction, child: Text(action!)),
                   ],
                   if (secondaryAction != null) ...[
-                    const SizedBox(height: UiSpacing.sm),
+                    const SizedBox(height: (3 * HsSpace.grid)),
                     TextButton(
                       onPressed: onSecondaryAction,
                       child: Text(
                         secondaryAction!,
-                        style: const TextStyle(color: UiColors.textMuted),
+                        style: const TextStyle(color: HsColors.textMuted),
                       ),
                     ),
                   ],

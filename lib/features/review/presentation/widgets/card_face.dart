@@ -3,8 +3,8 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter_math_fork/flutter_math.dart';
 import 'package:flutter_svg/flutter_svg.dart';
+import 'package:house_style/house_style.dart';
 
-import '../../../../theme/ui_tokens.dart';
 import '../../domain/cloze.dart';
 import '../../domain/inline_html.dart';
 
@@ -233,7 +233,7 @@ class CardFace extends StatefulWidget {
 
   /// A single cloze deletion as an accent pill.
   InlineSpan _clozePillSpan(ClozeDeletion d, double maxWidth) {
-    final pillStyle = _readingStyle.copyWith(color: UiColors.primary);
+    final pillStyle = _readingStyle.copyWith(color: HsColors.accent);
 
     if (revealCloze) {
       final content = <InlineSpan>[];
@@ -677,7 +677,7 @@ class _BoundedMathPart extends StatelessWidget {
 
 /// The accent-tinted pill wrapping a cloze deletion — a placeholder (`[…]` /
 /// `[hint]`) when hidden, or the revealed answer when shown. Recall's yellow
-/// accent (`UiAccents.recall`) at muted strength, per the design tokens.
+/// accent from the house kit at muted strength, per the design tokens.
 class _ClozePill extends StatelessWidget {
   final Widget child;
   const _ClozePill({required this.child});
@@ -685,11 +685,14 @@ class _ClozePill extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+      padding: const EdgeInsets.symmetric(
+        horizontal: HsSpace.relatedLines,
+        vertical: HsSpace.grid,
+      ),
       decoration: BoxDecoration(
-        color: UiColors.primaryMuted,
-        borderRadius: BorderRadius.circular(UiRadius.sm),
-        border: Border.all(color: UiColors.primary.withValues(alpha: 0.35)),
+        color: HsColors.accentWash,
+        borderRadius: BorderRadius.circular(HsRadius.chip),
+        border: Border.all(color: HsColors.accent.withValues(alpha: 0.35)),
       ),
       child: child,
     );
@@ -739,23 +742,20 @@ class _ImageFragment extends StatelessWidget {
   Widget _chip({required IconData icon, required String label}) {
     return Container(
       padding: const EdgeInsets.symmetric(
-        horizontal: UiSpacing.xs,
-        vertical: 4,
+        horizontal: HsSpace.relatedLines,
+        vertical: HsSpace.grid,
       ),
       decoration: BoxDecoration(
-        color: UiColors.secondary,
-        borderRadius: BorderRadius.circular(UiRadii.pill),
-        border: Border.all(color: UiColors.border),
+        color: HsColors.raised,
+        borderRadius: BorderRadius.circular(HsRadius.chip),
+        border: Border.all(color: HsColors.rule),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(icon, size: 14, color: UiColors.textMuted),
-          const SizedBox(width: 4),
-          Text(
-            label,
-            style: const TextStyle(color: UiColors.textMuted, fontSize: 12),
-          ),
+          Icon(icon, size: 14, color: HsColors.textMuted),
+          const SizedBox(width: HsSpace.grid),
+          Text(label, style: HsType.caption),
         ],
       ),
     );
@@ -772,8 +772,10 @@ class _SvgFace extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final tint = style.color ?? UiColors.textPrimary;
-    final readableHeight = math.max(36.0, (style.fontSize ?? 18) * 2);
+    final tint = style.color ?? HsColors.textPrimary;
+    final fallbackSize = HsType.section.fontSize!;
+    final readableHeight =
+        2.0 * math.max(fallbackSize, style.fontSize ?? fallbackSize);
     return LayoutBuilder(
       builder: (context, constraints) {
         final maxWidth = constraints.hasBoundedWidth

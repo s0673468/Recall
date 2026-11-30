@@ -7,7 +7,7 @@ import 'package:health_anki_flutter/features/review/data/models.dart';
 import 'package:health_anki_flutter/features/review/data/recall_api.dart';
 import 'package:health_anki_flutter/features/review/domain/stats_models.dart';
 import 'package:health_anki_flutter/features/review/presentation/screens/stats_screen.dart';
-import 'package:health_anki_flutter/theme/ui_tokens.dart';
+import 'package:house_style/house_style.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' show AuthState;
 
 // Metadata only: no card/article content, storage, accounts or transport.
@@ -100,7 +100,7 @@ void main() {
       addTearDown(controller.dispose);
       await tester.pumpWidget(
         MaterialApp(
-          theme: buildRecallTheme(),
+          theme: buildHouseTheme(),
           home: Scaffold(
             body: StatsScreen(
               api: api,

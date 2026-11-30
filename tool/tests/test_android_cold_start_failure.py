@@ -48,7 +48,7 @@ class TechnicalAssetManifestTests(unittest.TestCase):
                 self.assertEqual(caught.exception.code, 'pubspec_source_pin_changed')
 
 
-    def test_unapproved_dependency_changes_remain_refused_after_sdk_test_repin(self):
+    def test_unapproved_dependency_changes_remain_refused_after_manifest_repin(self):
         manifest = (SCRIPT.parent.parent / 'pubspec.yaml').read_bytes()
         sdk_test = b'  integration_test:\n    sdk: flutter\n'
         self.assertIn(sdk_test, manifest.split(b'dev_dependencies:', 1)[1])
@@ -64,16 +64,20 @@ class TechnicalAssetManifestTests(unittest.TestCase):
         previous = (runtime.replace(http_dependency, b'', 1) + b'dev_dependencies:'
                     + dev.replace(b'  flutter_lints: ^6.0.0\n', b'  flutter_lints: ^6.0.0\n' + old_http, 1))
         self.assertEqual(consumer.pubspec_pin_sha(previous),
-                         '1c94a029f5574f43e786fdfa83a36e03bd67f6405ea74f6ad399dba2bacb29c8')
+                         '9c4c0a4da72cf03738f4eb0f94ac62e25c4f34e3bb52a152a17db13737b95c84')
         superseded = previous.replace(sdk_test, b'', 1)
         self.assertEqual(consumer.pubspec_pin_sha(superseded),
-                         '026f14092a53baaf2c92539964c18c03f9f43b7416615093b67d2b12daf6222a')
+                         '32eacb7116265a187d4e1e1a0b0e4010a1943935f874341491fa41689ba692b5')
         changed_dev = manifest.replace(sdk_test,
             sdk_test + b'  unapproved_fixture_dependency: 1.0.0\n', 1)
         changed_runtime = manifest.replace(b'  shared_preferences: ^2.5.4\n',
             b'  shared_preferences: ^2.5.5\n', 1)
         self.assertNotEqual(changed_runtime, manifest)
-        for unapproved in (previous, superseded, changed_dev, changed_runtime):
+        changed_kit_ref = manifest.replace(
+            b'      ref: 08aa9eaa89a09012cb9ea1f12c31b99c3f73caf1\n',
+            b'      ref: main\n', 1)
+        self.assertNotEqual(changed_kit_ref, manifest)
+        for unapproved in (previous, superseded, changed_dev, changed_runtime, changed_kit_ref):
             with self.subTest(pin=consumer.pubspec_pin_sha(unapproved)):
                 with self.assertRaises(consumer.Refused) as caught:
                     consumer.technical_assets_only(unapproved)

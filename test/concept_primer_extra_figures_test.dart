@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
+import 'package:house_style/house_style.dart';
 import 'package:http/testing.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -12,7 +13,6 @@ import 'package:health_anki_flutter/features/review/domain/primer_layout.dart';
 import 'package:health_anki_flutter/features/review/domain/stats_models.dart';
 import 'package:health_anki_flutter/features/review/presentation/screens/primer_screen.dart';
 import 'package:health_anki_flutter/features/review/presentation/widgets/card_face.dart';
-import 'package:health_anki_flutter/theme/ui_tokens.dart';
 
 const _svg =
     '<svg xmlns="http://www.w3.org/2000/svg" '
@@ -215,7 +215,7 @@ void main() {
       addTearDown(tester.view.resetDevicePixelRatio);
       await tester.pumpWidget(
         MaterialApp(
-          theme: buildRecallTheme(),
+          theme: buildHouseTheme(),
           home: PrimerScreen(page: page, conceptNodes: const [node]),
         ),
       );

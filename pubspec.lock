@@ -282,14 +282,6 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "2.7.1"
-  google_fonts:
-    dependency: "direct main"
-    description:
-      name: google_fonts
-      sha256: e3cb3ee6b47fd2472c23de6da5744796a4da195137759ddb3fbcc9467b7b3c7d
-      url: "https://pub.dev"
-    source: hosted
-    version: "8.2.1"
   gotrue:
     dependency: transitive
     description:
@@ -314,6 +306,15 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "2.2.0"
+  house_style:
+    dependency: "direct main"
+    description:
+      path: flutter
+      ref: "08aa9eaa89a09012cb9ea1f12c31b99c3f73caf1"
+      resolved-ref: "08aa9eaa89a09012cb9ea1f12c31b99c3f73caf1"
+      url: "https://github.com/s0673468/house-style.git"
+    source: git
+    version: "0.1.0"
   http:
     dependency: "direct main"
     description:
@@ -966,4 +967,4 @@ packages:
     version: "2.1.1"
 sdks:
   dart: ">=3.12.0 <4.0.0"
-  flutter: ">=3.44.0"
+  flutter: ">=3.44.2"

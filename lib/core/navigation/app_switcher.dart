@@ -2,8 +2,8 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:house_style/house_style.dart';
 
-import '../theme/shared_ui_tokens.dart';
 import 'app_switcher_platform_stub.dart'
     if (dart.library.js_interop) 'app_switcher_platform_web.dart'
     as platform;
@@ -21,19 +21,16 @@ class HealthWebApp {
   /// Home-screen name of the app (matches each manifest's `short_name`).
   final String name;
 
-  final IconData icon;
-
   /// Installed-app deep link preferred by native mobile.
   final String? preferredNativeUri;
 
-  const HealthWebApp._(this.name, this.icon, {this.preferredNativeUri});
+  const HealthWebApp._(this.name, {this.preferredNativeUri});
 
   static const track = HealthWebApp._(
     'Track',
-    Icons.checklist_rounded,
     preferredNativeUri: 'track://today',
   );
-  static const recall = HealthWebApp._('Recall', Icons.style_rounded);
+  static const recall = HealthWebApp._('Recall');
 
   /// Every maintained app in display order.
   static const List<HealthWebApp> all = [track, recall];
@@ -133,104 +130,17 @@ class AppSwitcher extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (!isSupported) return const SizedBox.shrink();
-    final accent = Theme.of(context).colorScheme.primary;
     return Wrap(
-      spacing: UiSpacing.xs,
-      runSpacing: UiSpacing.xs,
+      spacing: HsSpace.betweenTiles,
+      runSpacing: HsSpace.betweenTiles,
       alignment: alignment,
       children: [
         for (final app in HealthWebApp.all)
-          _AppPill(app: app, selected: app == current, accent: accent),
-      ],
-    );
-  }
-}
-
-class _AppPill extends StatelessWidget {
-  final HealthWebApp app;
-  final bool selected;
-  final Color accent;
-
-  const _AppPill({
-    required this.app,
-    required this.selected,
-    required this.accent,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final fg = selected ? accent : UiColors.textSecondary;
-    return Material(
-      color: selected ? accent.withValues(alpha: 0.15) : UiColors.secondary,
-      borderRadius: BorderRadius.circular(UiRadii.pill),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(UiRadii.pill),
-        key: Key('app_switcher_${app.name.toLowerCase()}'),
-        onTap: selected ? null : () => _openApp(app),
-        child: Container(
-          constraints: const BoxConstraints(minHeight: 40),
-          padding: const EdgeInsets.symmetric(
-            horizontal: UiSpacing.sm,
-            vertical: UiSpacing.xs,
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(app.icon, size: 16, color: fg),
-              const SizedBox(width: 6),
-              Text(
-                app.name,
-                style: TextStyle(
-                  color: fg,
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// App-bar variant of [AppSwitcher]: a single icon button opening a menu of
-/// the active apps, for apps whose chrome has no settings surface to host the
-/// pill row. Supported on web and native mobile.
-class AppSwitcherMenuButton extends StatelessWidget {
-  final HealthWebApp current;
-
-  const AppSwitcherMenuButton({super.key, required this.current});
-
-  @override
-  Widget build(BuildContext context) {
-    if (!AppSwitcher.isSupported) return const SizedBox.shrink();
-    final accent = Theme.of(context).colorScheme.primary;
-    return PopupMenuButton<HealthWebApp>(
-      tooltip: 'Switch app',
-      icon: const Icon(Icons.apps_rounded),
-      onSelected: _openApp,
-      itemBuilder: (context) => [
-        for (final app in HealthWebApp.all)
-          PopupMenuItem(
-            value: app,
-            enabled: app != current,
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(
-                  app.icon,
-                  size: 18,
-                  color: app == current ? accent : UiColors.textSecondary,
-                ),
-                const SizedBox(width: UiSpacing.xs),
-                Text(app.name),
-                if (app == current) ...[
-                  const SizedBox(width: UiSpacing.xs),
-                  Icon(Icons.check_rounded, size: 16, color: accent),
-                ],
-              ],
-            ),
+          HouseChoiceChip(
+            key: Key('app_switcher_${app.name.toLowerCase()}'),
+            label: app.name,
+            selected: app == current,
+            onTap: app == current ? null : () => _openApp(app),
           ),
       ],
     );

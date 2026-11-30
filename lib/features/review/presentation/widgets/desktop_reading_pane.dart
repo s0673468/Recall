@@ -2,8 +2,8 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:house_style/house_style.dart';
 
-import '../../../../theme/ui_tokens.dart';
 import '../../application/review_controller.dart';
 import '../../data/local_review_store.dart';
 import '../../data/recall_api.dart';
@@ -117,17 +117,17 @@ class _DesktopReadingPaneState extends State<DesktopReadingPane> {
       child: DecoratedBox(
         key: const Key('recall_desktop_reading_pane'),
         decoration: const BoxDecoration(
-          border: Border(left: BorderSide(color: UiColors.border)),
+          border: Border(left: BorderSide(color: HsColors.rule)),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Padding(
               padding: const EdgeInsets.fromLTRB(
-                UiSpacing.md,
-                UiSpacing.md,
-                UiSpacing.md,
-                UiSpacing.sm,
+                HsSpace.titleToContent,
+                HsSpace.titleToContent,
+                HsSpace.titleToContent,
+                (3 * HsSpace.grid),
               ),
               child: Row(
                 children: [
@@ -142,7 +142,7 @@ class _DesktopReadingPaneState extends State<DesktopReadingPane> {
                       onPressed: _backToReading,
                       icon: const Icon(Icons.arrow_back, size: 20),
                     ),
-                    const SizedBox(width: UiSpacing.xs),
+                    const SizedBox(width: HsSpace.relatedLines),
                   ],
                   Expanded(
                     child: Text(

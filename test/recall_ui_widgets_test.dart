@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fsrs/fsrs.dart' show Rating;
+import 'package:house_style/house_style.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:health_anki_flutter/features/review/application/fsrs_engine.dart';
@@ -9,7 +10,6 @@ import 'package:health_anki_flutter/features/review/application/review_controlle
 import 'package:health_anki_flutter/features/review/data/local_review_store.dart';
 import 'package:health_anki_flutter/features/review/presentation/screens/study_screen.dart';
 import 'package:health_anki_flutter/features/review/presentation/widgets/card_face.dart';
-import 'package:health_anki_flutter/theme/ui_tokens.dart';
 
 import 'support/recall_test_harness.dart';
 
@@ -99,12 +99,17 @@ void main() {
 
       expect(find.byKey(const Key('recall_queue_strip')), findsOneWidget);
       expect(find.byKey(const Key('recall_study_card')), findsOneWidget);
-      final studyCard = tester.widget<Container>(
-        find.byKey(const Key('recall_study_card')),
+      final studyCard = find.byKey(const Key('recall_study_card'));
+      expect(tester.widget(studyCard), isA<HousePanel>());
+      final surface = tester.widget<Material>(
+        find.descendant(of: studyCard, matching: find.byType(Material)).first,
       );
-      final studyDecoration = studyCard.decoration! as BoxDecoration;
-      expect(studyDecoration.gradient, isNull);
-      expect(studyDecoration.color, UiColors.panel);
+      expect(surface.color, HsColors.panel);
+      expect(surface.elevation, hsElevation);
+      expect(
+        (surface.shape! as RoundedRectangleBorder).side.color,
+        HsColors.rule,
+      );
       expect(find.text('Question'), findsNothing);
       expect(find.text('Answer'), findsNothing);
       expect(find.text('Tap to reveal'), findsNothing);
@@ -222,7 +227,7 @@ void main() {
 
       await tester.pumpWidget(
         MaterialApp(
-          theme: buildRecallTheme(),
+          theme: buildHouseTheme(),
           home: RepaintBoundary(
             key: const Key('visual_benchmark_boundary'),
             child: Scaffold(body: StudyScreen(controller: controller)),

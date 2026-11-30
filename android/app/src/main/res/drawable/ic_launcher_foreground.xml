@@ -1,12 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!--
-  The foreground is derived from the canonical iOS Recall icon rather than a
-  separately redrawn Android path. Each density places the original mark on a
-  transparent 108dp adaptive-icon canvas, with the source artwork scaled into
-  the 72dp mask area so every launcher shape preserves the iOS proportions.
--->
-<bitmap xmlns:android="http://schemas.android.com/apk/res/android"
-    android:antialias="true"
-    android:filter="true"
-    android:gravity="fill"
-    android:src="@drawable/ic_launcher_foreground_bitmap" />
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#D4C18D" android:pathData="M37.329 70.866V36.866H49.52Q53.552 36.866 56.199 38.25Q58.846 39.634 60.133 41.941Q61.42 44.249 61.42 47.163Q61.42 49.883 60.157 52.214Q58.894 54.546 56.223 55.954Q53.552 57.363 49.374 57.363H43.157V70.866ZM55.057 70.866 47.917 55.857H54.232L61.712 70.866ZM43.157 53.04H49.132Q52.386 53.04 53.916 51.461Q55.446 49.883 55.446 47.309Q55.446 44.783 53.94 43.253Q52.434 41.723 49.132 41.723H43.157ZM69.774 71.109Q68.123 71.109 67.103 70.089Q66.083 69.069 66.083 67.66Q66.083 66.154 67.103 65.134Q68.123 64.114 69.774 64.114Q71.377 64.114 72.397 65.134Q73.417 66.154 73.417 67.66Q73.417 69.069 72.397 70.089Q71.377 71.109 69.774 71.109Z" />
+</vector>

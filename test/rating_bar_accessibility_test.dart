@@ -4,7 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fsrs/fsrs.dart' show Rating;
 import 'package:health_anki_flutter/features/review/presentation/widgets/rating_bar.dart';
-import 'package:health_anki_flutter/theme/ui_tokens.dart';
+import 'package:house_style/house_style.dart';
 
 const _ratings = [
   (Rating.again, 'Again'),
@@ -75,7 +75,7 @@ Future<void> _pumpRatingBar(
   bool enabled = true,
 }) => tester.pumpWidget(
   MaterialApp(
-    theme: buildRecallTheme(),
+    theme: buildHouseTheme(),
     home: Scaffold(
       body: RatingBar(onRate: events.add, enabled: enabled),
     ),

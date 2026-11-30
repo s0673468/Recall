@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
+import 'package:house_style/house_style.dart';
 
 import '../../../../theme/ui_tokens.dart';
 import '../../domain/primer_layout.dart';
@@ -20,10 +21,10 @@ class PrimerScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    backgroundColor: UiColors.canvas,
+    backgroundColor: HsColors.canvas,
     appBar: AppBar(
-      backgroundColor: UiColors.canvas,
-      foregroundColor: UiColors.textPrimary,
+      backgroundColor: HsColors.canvas,
+      foregroundColor: HsColors.textPrimary,
       elevation: 0,
       title: const Text('Read'),
     ),
@@ -62,7 +63,7 @@ class PrimerContent extends StatelessWidget {
   );
 
   Widget _figure(PrimerFigureBlock block) => Padding(
-    padding: const EdgeInsets.symmetric(vertical: UiSpacing.lg),
+    padding: const EdgeInsets.symmetric(vertical: (6 * HsSpace.grid)),
     child: _PrimerFigure(
       svg: block.figure.svg,
       figureKey: ValueKey(
@@ -87,15 +88,10 @@ class PrimerContent extends StatelessWidget {
       for (final section in sections) section.paragraphNumber!: GlobalKey(),
     };
     var textIndex = 0;
-    final bodyStyle = Theme.of(context).textTheme.bodyLarge!.copyWith(
-      color: UiColors.textSecondary,
-      fontSize: 18,
-      height: 1.75,
-      fontWeight: FontWeight.w400,
-    );
+    final bodyStyle = HsType.reading.copyWith(color: HsColors.textSecondary);
 
     return ColoredBox(
-      color: UiColors.canvas,
+      color: HsColors.canvas,
       child: SafeArea(
         child: Align(
           alignment: Alignment.topCenter,
@@ -103,41 +99,28 @@ class PrimerContent extends StatelessWidget {
             constraints: const BoxConstraints(maxWidth: 720),
             child: ListView(
               key: PageStorageKey('recall_primer_scroll_${page.nodeId}'),
-              padding: EdgeInsets.all(
-                MediaQuery.sizeOf(context).width < 600
-                    ? UiSpacing.md
-                    : UiSpacing.lg,
-              ),
+              padding: EdgeInsets.all(recallPageMargin(context)),
               // Keep section targets mounted so even a distant contents link
               // can scroll directly to its heading.
               children: [
                 Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Text(
-                      page.title,
-                      style: Theme.of(context).textTheme.headlineMedium
-                          ?.copyWith(
-                            color: UiColors.textPrimary,
-                            fontSize: 28,
-                            height: 1.25,
-                            fontWeight: FontWeight.w500,
-                          ),
-                    ),
+                    Text(page.title, style: HsType.pushedTitle),
                     if (module != null && module.isNotEmpty) ...[
-                      const SizedBox(height: UiSpacing.sm),
+                      const SizedBox(height: (3 * HsSpace.grid)),
                       Text(
                         module,
                         style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                          color: UiColors.textMuted,
+                          color: HsColors.textMuted,
                         ),
                       ),
                     ],
                     if (sections.isNotEmpty) ...[
-                      const SizedBox(height: UiSpacing.md),
+                      const SizedBox(height: HsSpace.titleToContent),
                       Wrap(
                         key: const Key('recall_primer_contents'),
-                        spacing: UiSpacing.xs,
+                        spacing: HsSpace.relatedLines,
                         children: [
                           for (final section in sections)
                             TextButton(
@@ -147,10 +130,10 @@ class PrimerContent extends StatelessWidget {
                                 if (target != null) {
                                   Scrollable.ensureVisible(
                                     target,
-                                    duration:
-                                        MediaQuery.disableAnimationsOf(context)
-                                        ? Duration.zero
-                                        : const Duration(milliseconds: 200),
+                                    duration: HouseMotion.duration(
+                                      context,
+                                      HsMotion.base,
+                                    ),
                                   );
                                 }
                               },
@@ -159,7 +142,7 @@ class PrimerContent extends StatelessWidget {
                         ],
                       ),
                     ],
-                    const SizedBox(height: UiSpacing.xl),
+                    const SizedBox(height: HsSpace.betweenSections),
                     KeyedSubtree(
                       key: const Key('recall_primer_hero'),
                       child: Column(
@@ -168,7 +151,7 @@ class PrimerContent extends StatelessWidget {
                           if (page.figureSvg case final figureSvg?)
                             Padding(
                               padding: const EdgeInsets.only(
-                                bottom: UiSpacing.lg,
+                                bottom: (6 * HsSpace.grid),
                               ),
                               child: _PrimerFigure(
                                 svg: figureSvg,
@@ -185,8 +168,8 @@ class PrimerContent extends StatelessWidget {
                                 Padding(
                                   key: targets[block.paragraphNumber],
                                   padding: const EdgeInsets.only(
-                                    top: UiSpacing.lg,
-                                    bottom: UiSpacing.sm,
+                                    top: (6 * HsSpace.grid),
+                                    bottom: (3 * HsSpace.grid),
                                   ),
                                   child: Semantics(
                                     header: true,
@@ -209,7 +192,7 @@ class PrimerContent extends StatelessWidget {
                         ],
                       ),
                     ),
-                    const SizedBox(height: UiSpacing.xl),
+                    const SizedBox(height: HsSpace.betweenSections),
                   ],
                 ),
               ],

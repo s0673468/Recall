@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:house_style/house_style.dart';
 
-import '../../../../theme/ui_tokens.dart';
 import '../../domain/list_feedback.dart';
 
 /// Passive status icons: keep the row's single navigation target and distinguish
@@ -18,16 +18,16 @@ class ListFeedbackIndicator extends StatelessWidget {
         const Icon(
           Icons.thumb_up_outlined,
           size: 16,
-          color: UiColors.primary,
+          color: HsColors.accent,
           semanticLabel: 'Has liked cards',
         ),
       if (feedback.liked && feedback.disliked)
-        const SizedBox(width: UiSpacing.xs),
+        const SizedBox(width: HsSpace.relatedLines),
       if (feedback.disliked)
         const Icon(
           Icons.thumb_down_outlined,
           size: 16,
-          color: UiColors.textMuted,
+          color: HsColors.textMuted,
           semanticLabel: 'Has disliked cards',
         ),
     ],

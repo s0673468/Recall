@@ -15,7 +15,7 @@ import 'package:health_anki_flutter/features/review/presentation/screens/primer_
 import 'package:health_anki_flutter/features/review/presentation/screens/primer_screen.dart';
 import 'package:health_anki_flutter/features/review/presentation/screens/read_screen.dart';
 import 'package:health_anki_flutter/features/review/presentation/widgets/desktop_reading_pane.dart';
-import 'package:health_anki_flutter/theme/ui_tokens.dart';
+import 'package:house_style/house_style.dart';
 
 // Closed in-memory fixtures: no account, storage, HTTP client or card data.
 final _now = DateTime.utc(2026, 10, 24, 12);
@@ -100,7 +100,7 @@ Future<void> _show(
   addTearDown(tester.view.resetDevicePixelRatio);
   await tester.pumpWidget(
     MaterialApp(
-      theme: buildRecallTheme(),
+      theme: buildHouseTheme(),
       builder: (context, child) => MediaQuery(
         data: MediaQuery.of(context).copyWith(
           textScaler: TextScaler.linear(scale),

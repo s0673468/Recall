@@ -1,13 +1,12 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:house_style/house_style.dart';
 
 import '../../../../core/platform/recall_platform.dart';
-import '../../../../core/widgets/recall_motion.dart';
-import '../../../../core/widgets/recall_page_header.dart';
+import '../../../../core/widgets/recall_content_swap.dart';
 import '../../../../core/widgets/recall_surfaces.dart';
 import '../../../../navigation/recall_page_route.dart';
-import '../../../../theme/ui_tokens.dart';
 import '../../application/list_feedback_service.dart';
 import '../../application/remediation_service.dart';
 import '../../application/stats_service.dart';
@@ -163,21 +162,21 @@ class ReadScreenState extends State<ReadScreen> {
           content = ListView(
             key: const ValueKey('read_error'),
             physics: const AlwaysScrollableScrollPhysics(),
-            padding: const EdgeInsets.all(UiSpacing.md),
+            padding: const EdgeInsets.symmetric(vertical: HsSpace.relatedLines),
             children: [
-              if (widget.showHeader) const RecallPageHeader(title: 'Read'),
-              const SizedBox(height: UiSpacing.xl),
+              if (widget.showHeader) const HousePageHeader(title: 'Read'),
+              const SizedBox(height: HsSpace.betweenSections),
               const RecallStatePanel(
                 icon: Icons.cloud_off_outlined,
                 title: 'Could not load reading',
                 message: 'Try loading your primers again.',
               ),
-              const SizedBox(height: UiSpacing.md),
+              const SizedBox(height: HsSpace.titleToContent),
               Center(
                 child: TextButton.icon(
                   key: const Key('recall_read_retry'),
                   onPressed: () => unawaited(reload(refresh: true)),
-                  icon: const Icon(Icons.refresh, size: 18),
+                  icon: const Icon(Icons.refresh, size: HsHeader.iconSize),
                   label: const Text('Try again'),
                 ),
               ),
@@ -240,8 +239,8 @@ class ReadScreenState extends State<ReadScreen> {
             key: const Key('recall_read_library'),
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const RecallSectionLabel(title: 'Library'),
-              const SizedBox(height: UiSpacing.md),
+              const HouseSectionLabel('Library'),
+              const SizedBox(height: HsSpace.titleToContent),
               PrimerLibraryContent(
                 pages: data.conceptPages,
                 feedbackByNode: _feedbackByNode,
@@ -269,20 +268,18 @@ class ReadScreenState extends State<ReadScreen> {
             key: const ValueKey('read_content'),
             keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
             physics: const AlwaysScrollableScrollPhysics(),
-            padding: const EdgeInsets.fromLTRB(
-              UiSpacing.md,
-              UiSpacing.md,
-              UiSpacing.md,
-              UiSpacing.xl,
+            padding: const EdgeInsets.only(
+              top: HsSpace.relatedLines,
+              bottom: HsSpace.betweenSections,
             ),
             children: [
               if (widget.showHeader) ...[
-                const RecallPageHeader(title: 'Read'),
-                const SizedBox(height: UiSpacing.lg),
+                const HousePageHeader(title: 'Read'),
+                const SizedBox(height: (6 * HsSpace.grid)),
               ],
               if (relatedPages.isNotEmpty && !_searching) ...[
-                const RecallSectionLabel(title: 'For this card'),
-                const SizedBox(height: UiSpacing.md),
+                const HouseSectionLabel('For this card'),
+                const SizedBox(height: HsSpace.titleToContent),
                 RecallListGroup(
                   key: const Key('recall_read_related'),
                   children: [
@@ -295,11 +292,11 @@ class ReadScreenState extends State<ReadScreen> {
                       ),
                   ],
                 ),
-                const SizedBox(height: UiSpacing.xl),
+                const SizedBox(height: HsSpace.betweenSections),
               ],
               if (widget.libraryFirst) ...[
                 library,
-                const SizedBox(height: UiSpacing.xl),
+                const SizedBox(height: HsSpace.betweenSections),
               ],
               Visibility(
                 visible: !_searching,
@@ -309,8 +306,8 @@ class ReadScreenState extends State<ReadScreen> {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     if (chatPages.isNotEmpty) ...[
-                      const RecallSectionLabel(title: 'From your chats'),
-                      const SizedBox(height: UiSpacing.md),
+                      const HouseSectionLabel('From your chats'),
+                      const SizedBox(height: HsSpace.titleToContent),
                       RecallListGroup(
                         key: const Key('recall_read_chats'),
                         children: [
@@ -324,10 +321,10 @@ class ReadScreenState extends State<ReadScreen> {
                             ),
                         ],
                       ),
-                      const SizedBox(height: UiSpacing.xl),
+                      const SizedBox(height: HsSpace.betweenSections),
                     ],
-                    const RecallSectionLabel(title: 'Recent reading'),
-                    const SizedBox(height: UiSpacing.md),
+                    const HouseSectionLabel('Recent reading'),
+                    const SizedBox(height: HsSpace.titleToContent),
                     if (recentRereadPages.isNotEmpty)
                       RemediationRows(
                         pages: recentRereadPages,
@@ -342,11 +339,11 @@ class ReadScreenState extends State<ReadScreen> {
                       ),
                     if (recentRereadPages.isNotEmpty &&
                         recentTodayPages.isNotEmpty)
-                      const SizedBox(height: UiSpacing.md),
+                      const SizedBox(height: HsSpace.titleToContent),
                     if (recentTodayPages.isEmpty && recentRereadPages.isEmpty)
                       const Text(
                         'No recent reading yet.',
-                        style: TextStyle(color: UiColors.textMuted),
+                        style: TextStyle(color: HsColors.textMuted),
                       ),
                     if (recentTodayPages.isNotEmpty)
                       RecallListGroup(
@@ -361,7 +358,7 @@ class ReadScreenState extends State<ReadScreen> {
                             ),
                         ],
                       ),
-                    const SizedBox(height: UiSpacing.xl),
+                    const SizedBox(height: HsSpace.betweenSections),
                   ],
                 ),
               ),
@@ -369,7 +366,7 @@ class ReadScreenState extends State<ReadScreen> {
             ],
           );
         }
-        return RecallMotionSwap(child: content);
+        return RecallContentSwap(child: content);
       },
     ),
   );
@@ -391,8 +388,8 @@ class _ReadLoading extends StatelessWidget {
     const library = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        RecallSectionLabel(title: 'Library'),
-        SizedBox(height: UiSpacing.md),
+        HouseSectionLabel('Library'),
+        SizedBox(height: HsSpace.titleToContent),
         Material(
           color: Colors.transparent,
           child: TextField(
@@ -413,29 +410,27 @@ class _ReadLoading extends StatelessWidget {
         child: ListView(
           key: const ValueKey('read_loading'),
           physics: const AlwaysScrollableScrollPhysics(),
-          padding: const EdgeInsets.fromLTRB(
-            UiSpacing.md,
-            UiSpacing.md,
-            UiSpacing.md,
-            UiSpacing.xl,
+          padding: const EdgeInsets.only(
+            top: HsSpace.relatedLines,
+            bottom: HsSpace.betweenSections,
           ),
           children: [
             if (showHeader) ...[
-              const RecallPageHeader(title: 'Read'),
-              const SizedBox(height: UiSpacing.lg),
+              const HousePageHeader(title: 'Read'),
+              const SizedBox(height: (6 * HsSpace.grid)),
             ],
             if (hasRelatedPages) ...[
-              const RecallSectionLabel(title: 'For this card'),
-              const SizedBox(height: UiSpacing.md),
+              const HouseSectionLabel('For this card'),
+              const SizedBox(height: HsSpace.titleToContent),
               const RecallListGroup(children: [_ReadSkeletonRow()]),
-              const SizedBox(height: UiSpacing.xl),
+              const SizedBox(height: HsSpace.betweenSections),
             ],
             if (libraryFirst) ...[
               library,
-              const SizedBox(height: UiSpacing.xl),
+              const SizedBox(height: HsSpace.betweenSections),
             ],
-            const RecallSectionLabel(title: 'Recent reading'),
-            const SizedBox(height: UiSpacing.md),
+            const HouseSectionLabel('Recent reading'),
+            const SizedBox(height: HsSpace.titleToContent),
             const RecallListGroup(
               key: Key('recall_read_skeleton_rows'),
               children: [
@@ -444,7 +439,7 @@ class _ReadLoading extends StatelessWidget {
                 _ReadSkeletonRow(widthFactor: 0.5),
               ],
             ),
-            const SizedBox(height: UiSpacing.xl),
+            const SizedBox(height: HsSpace.betweenSections),
             if (!libraryFirst) library,
           ],
         ),
@@ -463,15 +458,15 @@ class _ReadSkeletonRow extends StatelessWidget {
   Widget build(BuildContext context) => ConstrainedBox(
     constraints: const BoxConstraints(minHeight: 60),
     child: Padding(
-      padding: const EdgeInsets.symmetric(vertical: UiSpacing.sm),
+      padding: const EdgeInsets.symmetric(vertical: (3 * HsSpace.grid)),
       child: Align(
         alignment: Alignment.centerLeft,
         child: FractionallySizedBox(
           widthFactor: widthFactor,
           child: DecoratedBox(
             decoration: BoxDecoration(
-              color: UiColors.panelRaised,
-              borderRadius: BorderRadius.circular(UiSpacing.xs),
+              color: HsColors.raised,
+              borderRadius: BorderRadius.circular(HsSpace.relatedLines),
             ),
             child: Text(' ', style: Theme.of(context).textTheme.bodyMedium),
           ),

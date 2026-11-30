@@ -1,47 +1,16 @@
 import 'package:flutter/material.dart';
-
-import '../../../../theme/ui_tokens.dart';
+import 'package:house_style/house_style.dart';
 
 /// Stats uses the same numeric rhythm and activity ramp in every section.
 abstract final class StatsChartStyles {
-  static const figures = [FontFeature.tabularFigures()];
-  static const caption = TextStyle(
-    color: UiColors.textMuted,
-    fontSize: 12,
-    height: 1.5,
-    fontFeatures: figures,
-  );
-  static const value = TextStyle(
-    color: UiColors.textPrimary,
-    fontSize: 22,
-    fontWeight: FontWeight.w500,
-    height: 1.3,
-    fontFeatures: figures,
-  );
+  static const caption = HsType.caption;
+  static const value = HsType.numeral;
 
   static Color activity(int level) => level <= 0
-      ? UiColors.panelRaised
-      : UiColors.chartTeal.withValues(
+      ? HsColors.raised
+      : HsChart.series.first.withValues(
           alpha: const [0.28, 0.44, 0.60, 0.75][(level - 1).clamp(0, 3)],
         );
-
-  static TextTheme tabular(TextTheme text) => TextTheme(
-    displayLarge: text.displayLarge?.copyWith(fontFeatures: figures),
-    displayMedium: text.displayMedium?.copyWith(fontFeatures: figures),
-    displaySmall: text.displaySmall?.copyWith(fontFeatures: figures),
-    headlineLarge: text.headlineLarge?.copyWith(fontFeatures: figures),
-    headlineMedium: text.headlineMedium?.copyWith(fontFeatures: figures),
-    headlineSmall: text.headlineSmall?.copyWith(fontFeatures: figures),
-    titleLarge: text.titleLarge?.copyWith(fontFeatures: figures),
-    titleMedium: text.titleMedium?.copyWith(fontFeatures: figures),
-    titleSmall: text.titleSmall?.copyWith(fontFeatures: figures),
-    bodyLarge: text.bodyLarge?.copyWith(fontFeatures: figures),
-    bodyMedium: text.bodyMedium?.copyWith(fontFeatures: figures),
-    bodySmall: text.bodySmall?.copyWith(fontFeatures: figures),
-    labelLarge: text.labelLarge?.copyWith(fontFeatures: figures),
-    labelMedium: text.labelMedium?.copyWith(fontFeatures: figures),
-    labelSmall: text.labelSmall?.copyWith(fontFeatures: figures),
-  );
 }
 
 /// Both strings take part in layout, so selection never moves the chart.
@@ -97,12 +66,12 @@ class StatsSkeleton extends StatelessWidget {
               child: Row(
                 children: [
                   for (var i = 0; i < columns; i++) ...[
-                    if (i > 0) const SizedBox(width: UiSpacing.md),
+                    if (i > 0) const SizedBox(width: HsSpace.titleToContent),
                     Expanded(
                       child: DecoratedBox(
                         decoration: BoxDecoration(
-                          color: UiColors.panelRaised,
-                          borderRadius: BorderRadius.circular(3),
+                          color: HsColors.raised,
+                          borderRadius: BorderRadius.circular(HsRadius.chip),
                         ),
                         child: const SizedBox.expand(),
                       ),
