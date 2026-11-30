@@ -3,15 +3,26 @@ package com.german.health_anki_flutter
 import android.app.AlarmManager
 import android.content.Context
 import android.content.ContextWrapper
+import android.content.SharedPreferences
+import android.os.Handler
+import android.os.Looper
+import io.flutter.plugin.common.MethodCall
+import io.flutter.plugin.common.MethodChannel
 import java.time.Instant
 import java.time.ZoneId
 import java.util.Calendar
 import java.util.TimeZone
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executor
+import java.util.concurrent.TimeUnit.SECONDS
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.random.Random
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -87,6 +98,88 @@ class RecallReminderReconciliationTest {
     }
 
     @Test
+    fun aStalledClearOrCancelLeavesMainResponsiveAndPreservesWriteOrder() {
+        val replacement = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        val prefs = context.getSharedPreferences("recall_reminder", Context.MODE_PRIVATE)
+        val main = Looper.getMainLooper()
+        for ((method, args) in listOf("setOwner" to null, "cancel" to null)) {
+            RecallReminderScheduler.setOwner(context, owner)
+            apply(settings.copy(dueCount = 12, dueCountUpdatedAt = nowMillis))
+            val writeEntered = CountDownLatch(1)
+            val releaseWrite = CountDownLatch(1)
+            val stallFirstCommit = AtomicBoolean(true)
+            val wrapped = object : ContextWrapper(context) {
+                override fun getSharedPreferences(name: String, mode: Int): SharedPreferences =
+                    object : SharedPreferences by prefs {
+                        override fun edit(): SharedPreferences.Editor {
+                            val editor = prefs.edit()
+                            return object : SharedPreferences.Editor by editor {
+                                override fun putString(key: String?, value: String?): SharedPreferences.Editor {
+                                    editor.putString(key, value)
+                                    return this
+                                }
+
+                                override fun putLong(key: String?, value: Long): SharedPreferences.Editor {
+                                    editor.putLong(key, value)
+                                    return this
+                                }
+
+                                override fun remove(key: String?): SharedPreferences.Editor {
+                                    editor.remove(key)
+                                    return this
+                                }
+
+                                override fun clear(): SharedPreferences.Editor {
+                                    editor.clear()
+                                    return this
+                                }
+
+                                override fun commit(): Boolean {
+                                    if (stallFirstCommit.getAndSet(false)) {
+                                        assertFalse("Storage commit ran on Android's main thread", Looper.myLooper() == main)
+                                        writeEntered.countDown()
+                                        check(releaseWrite.await(5, SECONDS))
+                                    }
+                                    return editor.commit()
+                                }
+                            }
+                        }
+                    }
+            }
+            val blocked = reminderCall(wrapped, method, args)
+            try {
+                assertTrue(writeEntered.await(5, SECONDS))
+                val nextOwner = reminderCall(context, "setOwner", replacement)
+                val applyNew = reminderCall(context, "apply", mapOf(
+                    "enabled" to true,
+                    "hour" to 19,
+                    "minute" to 0,
+                    "dueCount" to 7,
+                    "studiedToday" to false,
+                    "dueCountUpdatedAt" to System.currentTimeMillis(),
+                    "ownerKey" to replacement,
+                ))
+                var mainResponded = false
+                Handler(main).post { mainResponded = true }
+                shadowOf(main).idle()
+                assertTrue(mainResponded)
+                assertFalse(blocked.isDone)
+                assertFalse(nextOwner.isDone)
+                assertFalse(applyNew.isDone)
+                releaseWrite.countDown()
+                blocked.get(5, SECONDS)
+                nextOwner.get(5, SECONDS)
+                applyNew.get(5, SECONDS)
+                assertEquals(replacement, prefs.getString("count_owner_key", null))
+                assertEquals(7, prefs.getInt("due_count", -1))
+                assertTrue(prefs.getBoolean("active", false))
+            } finally {
+                releaseWrite.countDown()
+            }
+        }
+    }
+
+    @Test
     fun alarmAfterActivityClosesUsesOnlyTheReverifiedSavedCount() {
         for ((count, approved) in listOf(12 to true, 0 to true, 12 to false, 0 to false)) {
             resetReminder()
@@ -110,7 +203,9 @@ class RecallReminderReconciliationTest {
                     reply(approved)
                     stop
                 },
+                worker = Executor { it.run() },
             ) { actual = notificationText(it) }
+            shadowOf(Looper.getMainLooper()).idle()
             val expected = when {
                 !approved -> generic
                 count == 0 -> null
@@ -121,6 +216,18 @@ class RecallReminderReconciliationTest {
             assertEquals(true, stopped)
             assertEquals(at(19, 0, day = 24), nextAlarm())
         }
+    }
+
+    private fun reminderCall(context: Context, method: String, args: Any?): CompletableFuture<Unit> {
+        val reply = CompletableFuture<Unit>()
+        RecallReminderWrites.handle(context, MethodCall(method, args), object : MethodChannel.Result {
+            override fun success(result: Any?) { reply.complete(Unit) }
+            override fun error(code: String, message: String?, details: Any?) {
+                reply.completeExceptionally(IllegalStateException(code))
+            }
+            override fun notImplemented() { reply.completeExceptionally(AssertionError(method)) }
+        })
+        return reply
     }
 
     @Test

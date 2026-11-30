@@ -142,6 +142,7 @@ class ReviewController extends ChangeNotifier {
   /// existing test harness can construct the controller without one.
   final RecallPrefsController? prefs;
   final Future<void> Function()? beforeSessionLoad;
+  final void Function(String ownerId)? onTokenRefreshedDuringSetup;
   final Future<void> Function()? afterSignOut;
   final Future<void> Function()? afterSignIn;
   final Future<void> Function(Future<void> Function())? withDueChange;
@@ -162,6 +163,7 @@ class ReviewController extends ChangeNotifier {
     required this.store,
     this.prefs,
     this.beforeSessionLoad,
+    this.onTokenRefreshedDuringSetup,
     this.afterSignOut,
     this.afterSignIn,
     this.withDueChange,
@@ -389,6 +391,17 @@ class ReviewController extends ChangeNotifier {
         }
       }
       _activeUserId = user.id;
+      final refreshDuringSetup = onTokenRefreshedDuringSetup;
+      if (change.event == AuthChangeEvent.tokenRefreshed &&
+          _sessionSetupOwner == user.id &&
+          _sessionSetupTask != null &&
+          refreshDuringSetup != null) {
+        // The first queue load can still be running after preferences are
+        // ready. Rebind immediately and let listeners republish the count.
+        refreshDuringSetup(user.id);
+        notifyListeners();
+        return;
+      }
       _startSignedInSession(user.id);
     }
   }

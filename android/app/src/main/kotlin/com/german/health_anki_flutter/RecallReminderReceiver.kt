@@ -12,6 +12,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import io.flutter.plugin.common.MethodChannel
+import java.util.concurrent.Executor
 
 class RecallReminderReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
@@ -27,27 +28,74 @@ class RecallReminderReceiver : BroadcastReceiver() {
         beginAsync: () -> (() -> Unit) = { goAsync()::finish },
         verifySaved: (Context, RecallReminderCount, (Boolean) -> Unit) -> (() -> Unit) =
             RecallReminderProof::start,
+        worker: Executor = RecallReminderScheduler.worker,
         post: (Int?) -> Unit,
     ) {
-        val now = clock()
         val schedule = RecallReminderScheduler
-        val channel = deliveryChannel
         val channelGeneration = deliveryChannelGeneration
-        val allowSavedOwner = channel == null
-        val candidate = schedule.countCandidate(context, now, allowSavedOwner)
-        if (candidate == null ||
-            !RecallReminderDeliveryEligibility.canAttemptDelivery(readiness) ||
-            !schedule.canConsume(context, now)
-        ) {
-            deliver(context, now, readiness, post = post)
-            return
-        }
-
-        // An outgoing clear can fail while Dart changes accounts or the queue.
-        // The alarm may only use count data after an independent verification.
+        val allowSavedOwner = deliveryChannel == null
         val endBroadcast = beginAsync()
         val handler = Handler(Looper.getMainLooper())
-        val budget = if (allowSavedOwner) savedProofTimeoutMillis else deliveryProofTimeoutMillis
+
+        fun deliverAndFinish(candidate: RecallReminderCount? = null, deadline: Long = 0) {
+            try {
+                val now = clock()
+                val verifiedCount = candidate?.count?.takeIf {
+                    SystemClock.uptimeMillis() < deadline &&
+                        deliveryChannelGeneration == channelGeneration &&
+                        schedule.countCandidate(context, now, allowSavedOwner) == candidate
+                }
+                deliver(context, now, readiness, verifiedCount = verifiedCount, post = post)
+            } catch (_: RuntimeException) {
+                // A failed storage read or write cannot prove alarm eligibility.
+            } finally {
+                endBroadcast()
+            }
+        }
+
+        worker.execute {
+            val candidate = try {
+                val now = clock()
+                if (RecallReminderDeliveryEligibility.canAttemptDelivery(readiness) &&
+                    schedule.canConsume(context, now)
+                ) {
+                    schedule.countCandidate(context, now, allowSavedOwner)
+                } else {
+                    null
+                }
+            } catch (_: RuntimeException) {
+                // A failed storage read or write cannot prove alarm eligibility.
+                endBroadcast()
+                return@execute
+            }
+            if (candidate == null) {
+                deliverAndFinish()
+                return@execute
+            }
+            // Only the Flutter proof request needs the Android main thread.
+            handler.post {
+                if (deliveryChannelGeneration != channelGeneration) {
+                    worker.execute { deliverAndFinish() }
+                    return@post
+                }
+                verify(context, deliveryChannel, candidate, verifySaved) { approved, deadline ->
+                    worker.execute { deliverAndFinish(candidate.takeIf { approved }, deadline) }
+                }
+            }
+        }
+    }
+
+    private fun verify(
+        context: Context,
+        channel: MethodChannel?,
+        candidate: RecallReminderCount,
+        verifySaved: (Context, RecallReminderCount, (Boolean) -> Unit) -> (() -> Unit),
+        complete: (Boolean, Long) -> Unit,
+    ) {
+        // An outgoing clear can fail while Dart changes accounts or the queue.
+        // The alarm may only use count data after an independent verification.
+        val handler = Handler(Looper.getMainLooper())
+        val budget = if (channel == null) savedProofTimeoutMillis else deliveryProofTimeoutMillis
         val deadline = SystemClock.uptimeMillis() + budget
         var finished = false
         var stopProof: (() -> Unit)? = null
@@ -57,19 +105,9 @@ class RecallReminderReceiver : BroadcastReceiver() {
             finished = true
             handler.removeCallbacks(timeout)
             try {
-                val receivedAt = clock()
-                val verifiedCount = candidate.count.takeIf {
-                    approved && SystemClock.uptimeMillis() < deadline &&
-                        deliveryChannelGeneration == channelGeneration &&
-                        schedule.countCandidate(context, receivedAt, allowSavedOwner) == candidate
-                }
-                deliver(context, receivedAt, readiness, verifiedCount = verifiedCount, post = post)
+                stopProof?.invoke()
             } finally {
-                try {
-                    stopProof?.invoke()
-                } finally {
-                    endBroadcast()
-                }
+                complete(approved, deadline)
             }
         }
         timeout = Runnable { finish(false) }
@@ -152,7 +190,7 @@ class RecallReminderReceiver : BroadcastReceiver() {
         private const val savedProofTimeoutMillis = 3_000L
         var deliveryChannel: MethodChannel? = null
             private set
-        private var deliveryChannelGeneration = 0L
+        @Volatile private var deliveryChannelGeneration = 0L
 
         fun attachDeliveryChannel(channel: MethodChannel) {
             deliveryChannel = channel
@@ -170,6 +208,15 @@ class RecallReminderReceiver : BroadcastReceiver() {
 
 class RecallReminderRestoreReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        RecallReminderScheduler.restore(context)
+        val pending = goAsync()
+        RecallReminderScheduler.worker.execute {
+            try {
+                RecallReminderScheduler.restore(context)
+            } catch (_: RuntimeException) {
+                // A failed write leaves the next foreground reconciliation to re-arm.
+            } finally {
+                pending.finish()
+            }
+        }
     }
 }

@@ -53,6 +53,14 @@ class RecallReminderAuth {
     await reminder.recordOwner(ownerId, ownerKey: reminderSessionKey(session));
   }
 
+  Future<void> activateOwner(String ownerId) {
+    if (!canVerify(ownerId)) return Future<void>.value();
+    // Preferences may have loaded across a refresh. Bind the current token
+    // before initialize can select an owner with a random marker.
+    recordOwner(ownerId).ignore();
+    return reminder.activateOwner(ownerId);
+  }
+
   Future<void> waitForInteractiveAuth() async {
     var settled = _interactiveSettled;
     while (settled != null) {

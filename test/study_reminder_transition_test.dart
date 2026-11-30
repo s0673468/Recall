@@ -4,13 +4,22 @@ import 'dart:math';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fsrs/fsrs.dart' show Rating;
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import 'package:health_anki_flutter/core/background/android_reminder_proof.dart';
+import 'package:health_anki_flutter/core/config/recall_config.dart';
 import 'package:health_anki_flutter/features/reminders/application/recall_reminder_auth.dart';
 import 'package:health_anki_flutter/features/reminders/application/study_reminder_controller.dart';
+import 'package:health_anki_flutter/features/review/application/fsrs_engine.dart';
+import 'package:health_anki_flutter/features/review/application/review_controller.dart';
+import 'package:health_anki_flutter/features/review/data/local_review_store.dart';
+import 'package:health_anki_flutter/features/settings/application/recall_prefs_controller.dart';
 
 import 'support/recall_acceptance_fixture.dart';
+import 'support/recall_test_harness.dart' show FakeRecallApi, testCard;
 
 /// Android's alarm and stored values survive a process kill. Its independent
 /// owner proof does not. The Kotlin receiver tests exercise real preferences.
@@ -44,8 +53,8 @@ class _Alarm implements StudyReminderPlatform {
 
   void restart() => proof = null;
 
-  String? fire({required bool approved}) {
-    final due = approved ? count : null;
+  String? fire({required bool approved, bool cold = false}) {
+    final due = approved ? (cold ? storedCount : count) : null;
     if (!armed || due == 0) return null;
     return due == null ? 'generic' : '$due cards due';
   }
@@ -97,6 +106,15 @@ Session _session(String owner) => Session(
   ),
 );
 
+class _RefreshApi extends FakeRecallApi {
+  final authChanges = StreamController<AuthState>.broadcast(sync: true);
+
+  _RefreshApi(super.queue);
+
+  @override
+  Stream<AuthState> get onAuthStateChange => authChanges.stream;
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -110,6 +128,163 @@ void main() {
       'recall_study_reminder_enabled:$b': true,
     }),
   );
+
+  test('the saved alarm follows refreshes throughout account setup', () async {
+    const config = RecallConfig(
+      url: 'https://fixture.invalid',
+      anonKey: 'fixture',
+    );
+    final payload = base64Url.encode(
+      utf8.encode(
+        jsonEncode({
+          'exp':
+              DateTime.now()
+                  .add(const Duration(days: 1))
+                  .millisecondsSinceEpoch ~/
+              1000,
+        }),
+      ),
+    );
+    Session session(String token) => Session(
+      accessToken: 'fixture.$payload.$token',
+      tokenType: 'bearer',
+      refreshToken: 'fixture-refresh',
+      user: _session(a).user,
+    );
+
+    final platform = _Alarm();
+    final reminder = StudyReminderController(
+      platform: platform,
+      clock: () => now,
+    );
+    var current = session('original');
+    final auth = RecallReminderAuth(
+      reminder: reminder,
+      readSession: () => current,
+    );
+    final client = RecallReminderAuthClient(
+      MockClient((_) async => http.Response('{}', 200)),
+      auth,
+    );
+    final api = _RefreshApi([testCard(state: 2, due: now)])
+      ..user = current.user
+      ..deckCounts = {1: (due: 12, neu: 0)};
+    final writer = LocalReviewStore();
+    await writer.activateOwner(a);
+    await writer.saveSnapshot(
+      decks: api.decks,
+      queue: api.queue,
+      globalDueCount: 12,
+      globalDueUpdatedAt: now,
+    );
+    final readingPrefs = Completer<void>();
+    final releasePrefs = Completer<void>();
+    final fetchingQueue = Completer<void>();
+    final releaseQueue = Completer<void>();
+    final prefs = RecallPrefsController(
+      api: api,
+      prefsLoader: () async {
+        readingPrefs.complete();
+        await releasePrefs.future;
+        return SharedPreferences.getInstance();
+      },
+    );
+    api.beforeQueue = () async {
+      if (!fetchingQueue.isCompleted) fetchingQueue.complete();
+      await releaseQueue.future;
+    };
+
+    void activateReminder(String ownerId) {
+      if (prefs.isActiveOwner(ownerId)) auth.activateOwner(ownerId).ignore();
+    }
+
+    final store = LocalReviewStore();
+    await store.releaseOwner();
+    final controller = ReviewController(
+      api: api,
+      engine: FsrsEngine(clock: () => now),
+      store: store,
+      prefs: prefs,
+      clock: () => now,
+      withDueChange: reminder.withDueChange,
+      beforeSessionLoad: () async {
+        auth.recordOwner(a).ignore();
+        await store.activateOwner(a);
+        await prefs.activateOwner(a);
+        activateReminder(a);
+      },
+      onTokenRefreshedDuringSetup: activateReminder,
+    );
+    addTearDown(() async {
+      if (!releasePrefs.isCompleted) releasePrefs.complete();
+      if (!releaseQueue.isCompleted) releaseQueue.complete();
+      await Future<void>.delayed(Duration.zero);
+      controller.dispose();
+      prefs.dispose();
+      reminder.dispose();
+      client.close();
+      await api.authChanges.close();
+    });
+    Future<void> latestReconciliation = Future<void>.value();
+    controller.addListener(() {
+      final state = controller.state;
+      latestReconciliation = reminder.reconcile(
+        ownerId: a,
+        dueCount: state.globalDueCount,
+        dueCountUpdatedAt: state.globalDueUpdatedAt,
+        lastReviewedAt: state.lastReviewedAt,
+        reviewActivityKnown: state.reviewActivityKnown,
+      )..ignore();
+    });
+
+    Future<void> refresh(String token) async {
+      await client.post(
+        Uri.parse('${config.url}/auth/v1/token?grant_type=refresh_token'),
+      );
+      current = session(token);
+      api.authChanges.add(AuthState(AuthChangeEvent.tokenRefreshed, current));
+    }
+
+    Future<void> confirmSavedAlarm() async {
+      await latestReconciliation;
+      final approved = await verifyAndroidReminderInBackground(
+        config: config,
+        candidate: platform.candidate,
+        readSession: (_) async => jsonEncode(current.toJson()),
+        clock: () => now.add(const Duration(hours: 1)),
+      );
+      // Simulate a cold alarm with only the persisted candidate and the real
+      // saved-session verifier's response.
+      expect(platform.fire(approved: approved, cold: true), '12 cards due');
+      expect(platform.candidate?['ownerKey'], reminderSessionKey(current));
+    }
+
+    api.authChanges.add(AuthState(AuthChangeEvent.signedIn, current));
+    final setup = controller.load();
+    await readingPrefs.future;
+    await refresh('during-preferences');
+    expect(platform.armed, isFalse);
+    releasePrefs.complete();
+    await fetchingQueue.future;
+    await latestReconciliation;
+    expect(
+      platform.storedOwner,
+      reminderSessionKey(current),
+      reason: 'Account setup must bind the token refreshed during preferences.',
+    );
+
+    await refresh('during-queue-load');
+    await latestReconciliation;
+    expect(
+      platform.storedOwner,
+      reminderSessionKey(current),
+      reason: 'A refresh cannot wait for the first network queue load.',
+    );
+    expect(releaseQueue.isCompleted, isFalse);
+    releaseQueue.complete();
+    await setup;
+    await confirmSavedAlarm();
+  });
 
   for (final operation in ['sign-in', 'switch', 'sign-out', 'sync', 'rating']) {
     test(

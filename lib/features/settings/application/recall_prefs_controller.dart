@@ -49,6 +49,8 @@ class RecallPrefsController extends ChangeNotifier {
   bool get hasStoredPrefs => _hasStored;
   String? get activeOwnerId => _ownerId;
 
+  bool isActiveOwner(String ownerId) => _ownerReady && _ownerId == ownerId;
+
   /// True only while listeners receive a cloud refresh. Local settings edits
   /// still apply immediately; an unsolicited device update may defer queue
   /// reshaping until the current study card has been completed.

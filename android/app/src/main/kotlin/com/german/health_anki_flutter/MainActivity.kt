@@ -66,37 +66,7 @@ class MainActivity : FlutterActivity() {
                             )
                         }
                     }
-                    "setOwner" -> {
-                        val ownerKey = RecallContracts.reminderOwnerKey(call.arguments)
-                        if (call.arguments != null && ownerKey == null) {
-                            result.error("invalid_reminder_owner", null, null)
-                        } else {
-                            RecallReminderScheduler.setOwner(applicationContext, ownerKey)
-                            result.success(null)
-                        }
-                    }
-                    "invalidateCount" -> {
-                        RecallReminderScheduler.invalidateCount(applicationContext)
-                        result.success(null)
-                    }
-                    "apply" -> {
-                        val settings = RecallContracts.reminderSettings(call.arguments)
-                        if (settings == null) {
-                            result.error(
-                                "invalid_reminder_settings",
-                                "Expected a complete, bounded reminder request.",
-                                null,
-                            )
-                        } else {
-                            RecallReminderScheduler.apply(applicationContext, settings)
-                            result.success(null)
-                        }
-                    }
-                    "cancel" -> {
-                        RecallReminderScheduler.cancel(applicationContext)
-                        result.success(null)
-                    }
-                    else -> result.notImplemented()
+                    else -> RecallReminderWrites.handle(applicationContext, call, result)
                 }
             }
 

@@ -95,6 +95,15 @@ class RecallDependencies {
       );
       final prefs = RecallPrefsController(api: api);
       final store = LocalReviewStore();
+      void activateReminder(String ownerId) {
+        if (api.currentUser?.id != ownerId || !prefs.isActiveOwner(ownerId)) {
+          return;
+        }
+        (reminderAuth?.activateOwner(ownerId) ??
+                studyReminder.activateOwner(ownerId))
+            .ignore();
+      }
+
       final restoredOwner = api.currentUser;
       startupStage = OperationalCauseCode.startupPreferencesFailed;
       if (restoredOwner == null) {
@@ -108,10 +117,7 @@ class RecallDependencies {
         // Only the owner-scoped local mirror is on the startup critical path.
         await store.activateOwner(ownerId);
         await prefs.activateOwner(ownerId);
-        if (api.currentUser?.id == ownerId &&
-            reminderAuth?.canVerify(ownerId) != false) {
-          studyReminder.activateOwner(ownerId).ignore();
-        }
+        activateReminder(ownerId);
       }
       startupStage = OperationalCauseCode.startupControllerFailed;
       // The controller subscribes to auth changes in its constructor and loads
@@ -127,9 +133,7 @@ class RecallDependencies {
         await store.activateOwner(owner.id);
         await prefs.activateOwner(owner.id);
         if (api.currentUser?.id != owner.id) return;
-        if (reminderAuth?.canVerify(owner.id) != false) {
-          studyReminder.activateOwner(owner.id).ignore();
-        }
+        activateReminder(owner.id);
         unawaited(prefs.syncOwner());
       }
 
@@ -169,6 +173,9 @@ class RecallDependencies {
         onReviewEnqueued: scheduleAndroidReviewUpload,
         reviewUndoLimit: ReviewController.interactiveReviewUndoLimit,
         beforeSessionLoad: prepareOwner,
+        onTokenRefreshedDuringSetup: reminderAuth == null
+            ? null
+            : activateReminder,
         afterSignOut: releaseOwner,
       );
       final backgroundSync = BackgroundSyncCoordinator(

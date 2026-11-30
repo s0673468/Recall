@@ -5,6 +5,8 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
+import java.util.concurrent.Executor
+import java.util.concurrent.Executors
 
 internal object RecallReminderDeliveryEligibility {
     fun canAttemptDelivery(readiness: RecallNotificationReadiness): Boolean =
@@ -14,7 +16,12 @@ internal object RecallReminderDeliveryEligibility {
         wasActive && recordCommitted
 }
 
-internal object RecallReminderScheduler : RecallReminderSchedule()
+internal object RecallReminderScheduler : RecallReminderSchedule() {
+    // Channel writes and alarm changes share one order, even across activities.
+    val worker: Executor = Executors.newSingleThreadExecutor { task ->
+        Thread(task, "recall-reminder")
+    }
+}
 
 internal data class RecallReminderCount(
     val ownerKey: String,

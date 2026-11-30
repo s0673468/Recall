@@ -23,6 +23,10 @@ void main() {
     'android/app/src/main/kotlin/com/german/health_anki_flutter/'
     'RecallReminderReceiver.kt',
   );
+  final reminderWrites = File(
+    'android/app/src/main/kotlin/com/german/health_anki_flutter/'
+    'RecallReminderWrites.kt',
+  );
   final widgetProvider = File(
     'android/app/src/main/kotlin/com/german/health_anki_flutter/'
     'RecallWidgetProvider.kt',
@@ -286,10 +290,13 @@ void main() {
     );
     for (final handler in [
       '"requestPermission" -> requestNotificationPermission(result)',
-      '"apply" ->',
-      '"cancel" ->',
+      'RecallReminderWrites.handle(applicationContext, call, result)',
     ]) {
       expect(studyReminderBlock, contains(handler));
+    }
+    final reminderWritesSource = reminderWrites.readAsStringSync();
+    for (final method in ['setOwner', 'invalidateCount', 'apply', 'cancel']) {
+      expect(reminderWritesSource, contains('"$method" ->'));
     }
 
     final widgetBlock = section(
