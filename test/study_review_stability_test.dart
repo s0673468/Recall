@@ -48,7 +48,13 @@ class _Controller extends ChangeNotifier implements ReviewController {
   }
 
   @override
-  Future<void> rate(Rating rating) async {
+  Map<Rating, Duration> previewCurrentIntervals() => const {};
+
+  @override
+  Future<void> rate(
+    Rating rating, {
+    ({ReviewCard card, Duration? interval})? presentation,
+  }) async {
     currentLiked = false;
     flagNotice = null;
     state = state.copyWith(

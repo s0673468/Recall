@@ -90,6 +90,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
+      widget.controller.refreshRatingPreview();
       // Drain durable writes and refresh stale aggregate state when no card is
       // active. An in-progress study card is never displaced on foreground.
       unawaited(_resumeAndReconcileStudyReminder());

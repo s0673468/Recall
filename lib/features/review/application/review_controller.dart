@@ -38,6 +38,14 @@ typedef _RecentReviews = ({
   ReviewActivitySnapshot activity,
 });
 
+typedef _RatingSession = ({
+  ReviewState state,
+  int loadToken,
+  int generation,
+  String? ownerScope,
+  String? ownerId,
+});
+
 /// A rating or flag whose native write threw with unknown commit status and
 /// that native truth then showed absent. Like a refused save, nothing was
 /// stored or sent, and the user has been told.
@@ -94,6 +102,8 @@ class ReviewController extends ChangeNotifier {
   static const saveUnconfirmedNotice =
       "Couldn't confirm that save — try again.";
 
+  static const ratingIntervalsChangedNotice = 'Intervals changed. Tap again.';
+
   static const interactiveReviewSyncDelay = Duration(minutes: 1);
   static const interactiveReviewUndoLimit = 3;
 
@@ -119,6 +129,7 @@ class ReviewController extends ChangeNotifier {
   /// Injectable so tests need not wait the full bound.
   final Duration reviewSendTimeout;
   final VoidCallback? onReviewEnqueued;
+  final Future<void> Function(Future<void> Function()) _withReviewProducer;
 
   /// Keep a small rolling window local while studying. Older ratings sync as
   /// the window advances; a pause eventually sends the remaining ratings.
@@ -156,6 +167,7 @@ class ReviewController extends ChangeNotifier {
     OperationalEventRecorder? diagnostics,
     DateTime Function()? clock,
     this.onReviewEnqueued,
+    Future<void> Function(Future<void> Function())? reviewProducer,
     this.reviewSendTimeout = const Duration(seconds: 15),
     this.reviewSyncDelay = Duration.zero,
     this.reviewUndoLimit = 1,
@@ -163,7 +175,8 @@ class ReviewController extends ChangeNotifier {
        assert(reviewUndoLimit > 0),
        haptics = haptics ?? ReviewHaptics.forPlatform(),
        diagnostics = diagnostics ?? RecallDiagnostics.instance,
-       clock = clock ?? DateTime.now {
+       clock = clock ?? DateTime.now,
+       _withReviewProducer = reviewProducer ?? withLocalReviewProducer {
     // Supabase emits auth errors (e.g. an offline token refresh) as STREAM
     // errors; without onError they rethrow and can crash the app. Swallow them —
     // an active session going offline should fall back to the cache, not die.
@@ -198,8 +211,7 @@ class ReviewController extends ChangeNotifier {
     _appliedPrefs = next;
 
     engine.setDesiredRetention(next.desiredRetention);
-    _previewForCardId = null; // rating-button intervals must re-price
-    _previewAt = null;
+    _invalidateRatingPreview();
 
     // Only reload once a session-driven load has happened. On the initial
     // startup hydration (prefs.load() before any queue load) the auth-driven
@@ -248,6 +260,7 @@ class ReviewController extends ChangeNotifier {
     if (!hasListeners) {
       _studyDayTimer?.cancel();
       _studyDayTimer = null;
+      _invalidateRatingPreview();
     }
   }
 
@@ -315,6 +328,11 @@ class ReviewController extends ChangeNotifier {
     if (current?.id != _timedCardId) {
       _timedCardId = current?.id;
       _cardShownAt = current == null ? null : clock();
+    }
+    if (!identical(current, _state.current) ||
+        next.showBack != _state.showBack ||
+        next.loading != _state.loading) {
+      _invalidateRatingPreview();
     }
     _state = _withUndoState(next.copyWith(reviewedToday: _reviewedToday));
     notifyListeners();
@@ -795,9 +813,6 @@ class ReviewController extends ChangeNotifier {
         aheadExhausted: false,
       ),
     );
-    _previewForCardId = null;
-    _previewAt = null;
-
     // Cold start: paint the cached snapshot immediately (a card in hand beats
     // a spinner) and let the network fetch below replace it in the background.
     // Not on a deck switch — the snapshot holds the previous filter's queue.
@@ -1069,8 +1084,6 @@ class ReviewController extends ChangeNotifier {
           ),
         );
       }
-      _previewForCardId = null;
-      _previewAt = null;
       // Persist off the critical path — the UI shouldn't wait on storage.
       unawaited(
         _saveSnapshotQuietly(
@@ -1528,6 +1541,7 @@ class ReviewController extends ChangeNotifier {
       engine.setDesiredRetention(p.value.desiredRetention);
       _appliedPrefs = p.value;
     }
+    refreshRatingPreview();
   }
 
   /// Retry/reload uses the startup recovery path: a corrupt outbox shows the
@@ -1706,8 +1720,6 @@ class ReviewController extends ChangeNotifier {
         .clear(); // the finished queue's positions stop meaning anything
     _hideUndo = null;
     _set(_state.copyWith(loading: true, error: null));
-    _previewForCardId = null;
-    _previewAt = null;
 
     try {
       await _flushOutbox();
@@ -1746,8 +1758,6 @@ class ReviewController extends ChangeNotifier {
           aheadExhausted: queue.isEmpty,
         ),
       );
-      _previewForCardId = null;
-      _previewAt = null;
     } catch (error) {
       debugPrint('Recall: keep-going fetch failed (offline?)');
       if (loadToken != _loadSequence) return;
@@ -1815,23 +1825,98 @@ class ReviewController extends ChangeNotifier {
     }
   }
 
-  /// FSRS interval preview for the four rating buttons, cached per card so a
-  /// rebuild (e.g. a pending-sync tick) doesn't re-run the scheduler 4×.
-  int? _previewForCardId;
+  // An interval stays valid for the current card, scheduler configuration
+  // and elapsed-day bucket. Sync badge rebuilds reuse the four calculations.
+  ReviewCard? _previewForCard;
   Map<Rating, DateTime> _preview = const {};
   DateTime? _previewAt;
+  DateTime? _previewExpiresAt;
+  Timer? _ratingPreviewTimer;
 
   DateTime? get previewCurrentAt => _previewAt;
+
+  void _invalidateRatingPreview() {
+    _ratingPreviewTimer?.cancel();
+    _ratingPreviewTimer = null;
+    _previewForCard = null;
+    _previewAt = null;
+    _previewExpiresAt = null;
+    _preview = const {};
+  }
+
+  /// Refresh after a foreground resume or a scheduler configuration change.
+  void refreshRatingPreview() {
+    _invalidateRatingPreview();
+    if (_disposed || !hasListeners || !_state.showBack || _state.loading) {
+      return;
+    }
+    previewCurrent();
+    notifyListeners();
+  }
 
   Map<Rating, DateTime> previewCurrent() {
     final card = _state.current;
     if (card == null) return const {};
-    if (_previewForCardId != card.id) {
-      _previewAt = clock().toUtc();
-      _preview = engine.preview(card, now: _previewAt);
-      _previewForCardId = card.id;
+    if (_unconfirmedReview case final retry?
+        when retry.cardId == card.id &&
+            retry.ownerScope == store.activeOwnerScope) {
+      // A retry settles the original rating, so the other choices have no
+      // reliable next interval until that save is resolved.
+      return const {};
+    }
+    final at = clock().toUtc();
+    final needsPreview =
+        !identical(_previewForCard, card) ||
+        at.isBefore(_previewAt!) ||
+        _previewExpiresAt?.isAfter(at) == false;
+    if (needsPreview) {
+      _invalidateRatingPreview();
+      _previewForCard = card;
+      _previewAt = at;
+      try {
+        _preview = Map.unmodifiable(engine.preview(card, now: at));
+      } catch (_) {
+        // Incomplete scheduling data can make a preview unavailable. Keep
+        // the answer usable and omit the interval instead of guessing.
+        _preview = const {};
+      }
+      final lastReview = card.lastReview;
+      if (_preview.isNotEmpty &&
+          !card.isNew &&
+          (card.stability ?? 0) > 0 &&
+          lastReview != null) {
+        // FSRS uses whole 24-hour periods since the last review. A
+        // future-dated review remains in the same bucket until its first day.
+        final elapsedDays = math.max(0, at.difference(lastReview).inDays);
+        _previewExpiresAt = lastReview.add(Duration(days: elapsedDays + 1));
+      }
+    }
+    final expiresAt = _previewExpiresAt;
+    if (expiresAt != null &&
+        _ratingPreviewTimer == null &&
+        hasListeners &&
+        _state.showBack &&
+        !_state.loading) {
+      // Round up to the timer resolution so the callback does not spin just
+      // before the elapsed-day boundary. A future-dated review can exceed
+      // the browser's signed 32-bit timer delay.
+      final remainingMicros = expiresAt.difference(at).inMicroseconds;
+      final delayMs = math.min((remainingMicros + 999) ~/ 1000, 0x7fffffff);
+      _ratingPreviewTimer = Timer(
+        Duration(milliseconds: delayMs),
+        refreshRatingPreview,
+      );
     }
     return _preview;
+  }
+
+  Map<Rating, Duration> previewCurrentIntervals() {
+    final due = previewCurrent();
+    final at = _previewAt;
+    if (at == null) return const {};
+    return {
+      for (final entry in due.entries) entry.key: entry.value.difference(at),
+    };
   }
 
   // --- Elapsed time (time-on-card) ---
@@ -1848,9 +1933,17 @@ class ReviewController extends ChangeNotifier {
   bool _rateInFlight = false;
   bool get rateInFlight => _rateInFlight;
 
-  Future<void> rate(Rating rating) => _runStudyAction(() => _rate(rating));
+  /// [presentation] binds a Study tap to the card and exact interval painted
+  /// by its button. Other callers can rate without a displayed prediction.
+  Future<void> rate(
+    Rating rating, {
+    ({ReviewCard card, Duration? interval})? presentation,
+  }) => _runStudyAction(() => _rate(rating, presentation));
 
-  Future<void> _rate(Rating rating) async {
+  Future<void> _rate(
+    Rating rating,
+    ({ReviewCard card, Duration? interval})? presentation,
+  ) async {
     final card = _state.current;
     // Local persistence is intentionally awaited before the UI advances. Lock
     // that window too: two fast taps must never enqueue the same visible card
@@ -1858,14 +1951,66 @@ class ReviewController extends ChangeNotifier {
     if (card == null || !_state.showBack || _undoInFlight || _rateInFlight) {
       return;
     }
+    if (presentation != null && !identical(presentation.card, card)) return;
+
+    final tapAt = clock().toUtc();
+    final ownerScope = store.activeOwnerScope;
+    final unconfirmed = _unconfirmedReview;
+    final retry =
+        unconfirmed != null &&
+            unconfirmed.cardId == card.id &&
+            unconfirmed.ownerScope == ownerScope
+        ? unconfirmed
+        : null;
+    // An uncertain save reuses the original tap's id, rating and outcome.
+    // It may already be durable. During recovery the buttons omit intervals.
+    final outcome = retry == null
+        ? engine.review(card, rating, now: tapAt)
+        : null;
+    final displayedInterval = presentation?.interval;
+    if (displayedInterval != null &&
+        outcome?.due.difference(tapAt) != displayedInterval) {
+      _invalidateRatingPreview();
+      _showFlagNotice(ratingIntervalsChangedNotice);
+      return;
+    }
+
+    // Build the review before Android can wait for a native producer lease.
+    // A wall-clock change or a newly fitted scheduler cannot move this tap.
+    final shownAt = _cardShownAt;
+    final elapsedMs = shownAt == null
+        ? null
+        : tapAt.difference(shownAt).inMilliseconds.clamp(0, maxElapsedMs);
+    final entry = retry == null
+        ? api.reviewEntry(card, outcome!, elapsedMs: elapsedMs)
+        : Map<String, dynamic>.from(retry.entry);
+    final reviewedAt =
+        outcome?.reviewedAt ?? DateTime.parse(entry['last_review'] as String);
+    final session = (
+      state: _state,
+      loadToken: _loadSequence,
+      generation: ++_interactionGeneration,
+      ownerScope: ownerScope,
+      ownerId: api.currentUser?.id,
+    );
+
     _rateInFlight = true;
     notifyListeners();
     try {
-      await withLocalReviewProducer(() => _rateVisibleCard(card, rating));
+      await _withReviewProducer(
+        () => _persistRating(
+          card,
+          retry?.rating ?? rating,
+          reviewedAt,
+          entry,
+          session,
+          retryClientId: retry?.clientId,
+        ),
+      );
     } finally {
       _rateInFlight = false;
       _ratingClientId = null;
-      notifyListeners();
+      if (!_disposed) notifyListeners();
     }
   }
 
@@ -1874,14 +2019,21 @@ class ReviewController extends ChangeNotifier {
   /// early by marking it attempted in a batch.
   Object? _ratingClientId;
 
-  Future<void> _rateVisibleCard(ReviewCard card, Rating rating) async {
-    var ratingGeneration = ++_interactionGeneration;
-    final session = _state;
-    final loadToken = _loadSequence;
-    final ownerScope = store.activeOwnerScope;
-    final ownerId = api.currentUser?.id;
-    final countsTowardsGlobalDue = _countsTowardsGlobalDue(card);
+  Future<void> _persistRating(
+    ReviewCard card,
+    Rating rating,
+    DateTime reviewedAt,
+    Map<String, dynamic> entry,
+    _RatingSession tapSession, {
+    String? retryClientId,
+  }) async {
+    var ratingGeneration = tapSession.generation;
+    final session = tapSession.state;
+    final loadToken = tapSession.loadToken;
+    final ownerScope = tapSession.ownerScope;
+    final ownerId = tapSession.ownerId;
     bool sessionCurrent() =>
+        !_disposed &&
         ownerScope == store.activeOwnerScope &&
         ownerId == api.currentUser?.id &&
         (!store.ownerAware ||
@@ -1894,40 +2046,17 @@ class ReviewController extends ChangeNotifier {
         identical(card, _state.current);
     bool canAppend() => loadToken == _loadSequence && ratingCurrent();
 
-    final unconfirmed = _unconfirmedReview;
-    final retry =
-        unconfirmed != null &&
-            unconfirmed.cardId == card.id &&
-            unconfirmed.ownerScope == ownerScope
-        ? unconfirmed
-        : null;
-    // A reused delivery identity denotes the original tap, including its
-    // rating, timestamp and FSRS result. Native storage may already hold it,
-    // or a reconnect may even have delivered it while its save was uncertain.
-    // Recomputing here could disagree with that durable review and consume a
-    // failed validation as though it had passed.
-    if (retry != null) rating = retry.rating;
-    final reviewedAt = retry == null
-        ? clock().toUtc()
-        : DateTime.parse(retry.entry['last_review'] as String);
-    final shownAt = _cardShownAt;
-    final elapsedMs = shownAt == null
-        ? null
-        : clock().difference(shownAt).inMilliseconds.clamp(0, maxElapsedMs);
-    final entry = retry == null
-        ? api.reviewEntry(
-            card,
-            engine.review(card, rating, now: reviewedAt),
-            elapsedMs: elapsedMs,
-          )
-        : Map<String, dynamic>.from(retry.entry);
+    // The native producer may have waited while the owner or queue changed.
+    if (!canAppend()) return;
+    final countsTowardsGlobalDue = _countsTowardsGlobalDue(card);
     final remediationNodeIds = entry['lapsed'] == true
         ? ConceptAttribution.nodeTags(card.tags)
         : const <String>[];
     // The queue's card remains the pre-rating scheduling snapshot. Catch-up
     // Undo metadata is captured after enqueue, when a concurrent refresh may
     // have expanded the remaining source.
-    final clientId = await _reviewClientId(card.id, ownerScope);
+    final clientId =
+        retryClientId ?? await _reviewClientId(card.id, ownerScope);
     _ratingClientId = clientId;
     // A deck/account change before commit cancels this producer. Recheck in
     // the store lock too, since enqueue can wait behind another local write.
@@ -3516,6 +3645,7 @@ class ReviewController extends ChangeNotifier {
   void dispose() {
     _studyDayTimer?.cancel();
     _reviewSyncTimer?.cancel();
+    _invalidateRatingPreview();
     _disposed = true;
     _flagNoticeTimer?.cancel();
     _authSub?.cancel();
