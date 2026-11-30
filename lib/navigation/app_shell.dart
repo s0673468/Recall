@@ -10,6 +10,7 @@ import '../core/platform/recall_platform.dart';
 import '../features/review/application/review_controller.dart';
 import '../features/reminders/application/study_reminder_controller.dart';
 import '../features/review/data/recall_api.dart';
+import '../features/review/presentation/screens/card_search_screen.dart';
 import '../features/review/presentation/screens/decks_screen.dart';
 import '../features/review/presentation/screens/read_screen.dart';
 import '../features/review/presentation/screens/stats_screen.dart';
@@ -124,6 +125,20 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     );
   }
 
+  void _openCardSearch() {
+    final controller = widget.controller;
+    final ownerId = controller.currentUser?.id;
+    if (ownerId == null) return;
+    Navigator.of(context).push(
+      buildRecallPageRoute<void>(
+        nativeIos: _nativeIos,
+        keyboardOutline: false,
+        builder: (_) =>
+            CardSearchScreen(controller: controller, ownerId: ownerId),
+      ),
+    );
+  }
+
   void _openSettings() {
     Navigator.of(context).push(
       buildRecallPageRoute<void>(
@@ -153,6 +168,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
       ),
     ),
     DecksScreen(
+      onSearchCards: _openCardSearch,
       key: _decksKey,
       store: widget.controller.store,
       controller: widget.controller,

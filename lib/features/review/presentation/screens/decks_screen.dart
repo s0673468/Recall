@@ -18,6 +18,7 @@ class DecksScreen extends StatefulWidget {
   final RecallApi api;
   final LocalReviewStore? store;
   final void Function(int? deckId) onStudyDeck;
+  final VoidCallback? onSearchCards;
 
   const DecksScreen({
     super.key,
@@ -25,6 +26,7 @@ class DecksScreen extends StatefulWidget {
     required this.api,
     this.store,
     required this.onStudyDeck,
+    this.onSearchCards,
   });
 
   @override
@@ -203,6 +205,15 @@ class DecksScreenState extends State<DecksScreen> {
                           ),
                           onChanged: _setQuery,
                         ),
+                        if (widget.onSearchCards != null)
+                          Align(
+                            alignment: Alignment.centerLeft,
+                            child: TextButton.icon(
+                              onPressed: widget.onSearchCards,
+                              icon: const Icon(Icons.search),
+                              label: const Text('Search cards'),
+                            ),
+                          ),
                         const SizedBox(height: (6 * HsSpace.grid)),
                         RecallContentSwap(
                           child: snap.hasError

@@ -2,13 +2,13 @@
 
 This fixture compares one **frozen, generated-data** baseline with one experimental checkpoint-drain Controller hunk. It is a debug-emulator experiment, not a production benchmark. The workflow is `.github/workflows/recall-synthetic-native-cost.yml` (`Synthetic native outbox checkpoint cost`); its `synthetic-native-cost` job runs on GitHub-hosted Ubuntu when the listed synthetic fixture, driver, test, or workflow paths change on a push or pull request to `main`. It has no scheduled or manual trigger. The job builds two isolated APKs under `com.german.recall.syntheticbenchmark`, then uses one disposable x86_64 Android emulator for four fresh processes: baseline with 128 and 512 pending generated reviews, followed by checkpoint with 128 and 512. Each case clears only the benchmark package and gets a distinct PID.
 
-The source profile is deliberately exact. The configured baseline reference is the Study tap-time verification commit `f15c738b7fcbae51e7fb54cba9cf6d1a1c571453`; the current byte profile binds Controller SHA-256 `72aa7e8f9ff0e40a4291e5a1d2fd8f7d68919f17302f0a24f18242989bc0ed6a`, Store SHA-256 `178a455f14ea2166885a63d5d346a6f421bb815e49a650fe29e202158fcf379b` (Git blob `c80f99d8e4d8076c6149251e88ba87737e40f75e`), checkpoint-only patch SHA-256 `a55d4b4be18fd87a0393d44504d8cf99b56e69165cb2d27cd57177c6ea123bb9`, resulting Controller SHA-256 `cebf3ed305c01ce1f7da7f58057681b48f353df0840c557b4ebcabcedd0c2b51`, and this fixture entrypoint SHA-256 `7a705fdf4ab6e3407f44e3f6b0a26596db5e35cd1362c0ebdb93054d1e3568ff`. The generated pending reviews use the same 15-field payload and fake `.invalid` HTTP in both variants. The checked-out harness commit is the **current** `$GITHUB_SHA`, passed as `RECALL_SOURCE_COMMIT`; it is intentionally different from `RECALL_BASE_COMMIT=f15c738b...`, the frozen baseline reference. The preparer verifies both bindings and copies only technical source into new runner-temporary directories. It never replaces the production Controller or Store.
+The source profile is deliberately exact. The configured baseline reference is the pre-merge Recall#222 commit `4eac9a9b397ba6509ab87fd66c61d3c1d9f6a37a`; the current byte profile binds Controller SHA-256 `72aa7e8f9ff0e40a4291e5a1d2fd8f7d68919f17302f0a24f18242989bc0ed6a`, Store SHA-256 `59ec9bd265eae9816278c23673a27598594d93e083c0f21666025a35c98edc12` (Git blob `afed19667175511fe97b5860b7aff2308b0487d5`), checkpoint-only patch SHA-256 `a55d4b4be18fd87a0393d44504d8cf99b56e69165cb2d27cd57177c6ea123bb9`, resulting Controller SHA-256 `cebf3ed305c01ce1f7da7f58057681b48f353df0840c557b4ebcabcedd0c2b51`, and this fixture entrypoint SHA-256 `e44ce52bf7314d2cbd98fc2c08f3f60495caf8a7da3df6c02a76ac1745b24363`. The generated pending reviews use the same 15-field payload and fake `.invalid` HTTP in both variants. The checked-out harness commit is the **current** `$GITHUB_SHA`, passed as `RECALL_SOURCE_COMMIT`; it is intentionally different from `RECALL_BASE_COMMIT=4eac9a9b...`, the frozen baseline reference. The preparer verifies both bindings and copies only technical source into new runner-temporary directories. It never replaces the production Controller or Store.
 
 The workflow's source preparation and driver correspond to these commands (the workflow supplies fresh `$COST_SOURCE` and `$COST_RESULTS` paths under `$RUNNER_TEMP`):
 
 ```sh
-python3 tool/prepare_native_checkpoint_cost.py --source "$GITHUB_WORKSPACE" --destination "$COST_SOURCE/baseline" --source-commit "$GITHUB_SHA" --variant baseline --patch tool/fixtures/checkpoint-drain-only.patch --fixture-sha 7a705fdf4ab6e3407f44e3f6b0a26596db5e35cd1362c0ebdb93054d1e3568ff > "$COST_RESULTS/base-provenance.json"
-python3 tool/prepare_native_checkpoint_cost.py --source "$GITHUB_WORKSPACE" --destination "$COST_SOURCE/checkpoint" --source-commit "$GITHUB_SHA" --variant checkpoint --patch tool/fixtures/checkpoint-drain-only.patch --fixture-sha 7a705fdf4ab6e3407f44e3f6b0a26596db5e35cd1362c0ebdb93054d1e3568ff > "$COST_RESULTS/checkpoint-provenance.json"
+python3 tool/prepare_native_checkpoint_cost.py --source "$GITHUB_WORKSPACE" --destination "$COST_SOURCE/baseline" --source-commit "$GITHUB_SHA" --variant baseline --patch tool/fixtures/checkpoint-drain-only.patch --fixture-sha e44ce52bf7314d2cbd98fc2c08f3f60495caf8a7da3df6c02a76ac1745b24363 > "$COST_RESULTS/base-provenance.json"
+python3 tool/prepare_native_checkpoint_cost.py --source "$GITHUB_WORKSPACE" --destination "$COST_SOURCE/checkpoint" --source-commit "$GITHUB_SHA" --variant checkpoint --patch tool/fixtures/checkpoint-drain-only.patch --fixture-sha e44ce52bf7314d2cbd98fc2c08f3f60495caf8a7da3df6c02a76ac1745b24363 > "$COST_RESULTS/checkpoint-provenance.json"
 python3 tool/run_native_checkpoint_cost.py --source-commit "$GITHUB_SHA" --baseline-apk "$COST_SOURCE/baseline/build/app/outputs/flutter-apk/app-debug.apk" --checkpoint-apk "$COST_SOURCE/checkpoint/build/app/outputs/flutter-apk/app-debug.apk" --baseline-provenance "$COST_RESULTS/base-provenance.json" --checkpoint-provenance "$COST_RESULTS/checkpoint-provenance.json" --output "$COST_RESULTS/native" --phase-timeout 90
 ```
 
@@ -91,7 +91,16 @@ Recall#199 refreshes the source profile for the Android correction window and qu
 
 The Android background replay change keeps the checkpoint on the shared drain inside the Controller source. The experiment still batches 32 acknowledged reviews at a time, persists their receipts before removal, and uses the same synthetic inputs and completion checks. The refreshed pins establish no new timing result.
 
+Recall#222 refreshes the Store and fixture pins for owner-scoped snapshot
+search and image caching. The Controller, checkpoint patch and generated
+workload retain their existing byte pins.
+
 The Study interval preview refreshes the Controller and fixture pins. The three
 checkpoint hunks move to their new line positions with their experimental edits
 intact. The Store and generated workload are unchanged. This refresh establishes
 no new timing result.
+
+The Recall#222 merge combines the Study interval Controller and checkpoint
+patch with the owner-scoped snapshot Store. The file hashes bind the merged
+source, and `RECALL_SOURCE_COMMIT` records the actual checkout used by the run.
+This refresh establishes no new timing result.

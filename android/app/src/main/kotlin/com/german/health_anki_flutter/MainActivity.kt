@@ -28,6 +28,13 @@ class MainActivity : FlutterActivity() {
         reviewEngineLocks = locks
         flutterEngine.plugins.add(locks)
         val messenger = flutterEngine.dartExecutor.binaryMessenger
+        MethodChannel(messenger, RecallContracts.cardImageCacheChannel)
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "cacheDirectory" -> result.success(applicationContext.cacheDir.absolutePath)
+                    else -> result.notImplemented()
+                }
+            }
         MethodChannel(messenger, ReviewUploadWorker.channelName)
             .setMethodCallHandler { call, result ->
                 if (call.method != "enqueue") {
