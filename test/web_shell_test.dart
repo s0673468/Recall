@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:fsrs/fsrs.dart' show Rating;
 import 'package:house_style/house_style.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -9,6 +10,7 @@ import 'package:health_anki_flutter/features/review/data/local_review_store.dart
 import 'package:health_anki_flutter/features/review/data/models.dart';
 import 'package:health_anki_flutter/features/review/domain/stats_models.dart';
 import 'package:health_anki_flutter/features/review/presentation/screens/study_screen.dart';
+import 'package:health_anki_flutter/features/review/presentation/widgets/rating_bar.dart';
 import 'package:health_anki_flutter/features/settings/application/recall_prefs_controller.dart';
 import 'package:health_anki_flutter/navigation/app_shell.dart';
 import 'package:health_anki_flutter/navigation/recall_deep_links.dart';
@@ -32,6 +34,8 @@ void main() {
     bool nativeIos = false,
     double textScale = 1,
     bool relatedReading = false,
+    bool scheduledCard = false,
+    DateTime Function()? clock,
     Future<void> Function()? foregroundSync,
   }) async {
     tester.view.physicalSize = size;
@@ -54,13 +58,15 @@ void main() {
             back: 'The current study session and library state.',
             hasLatex: false,
             tags: relatedReading ? 'node::rotation' : null,
-            stability: null,
-            difficulty: null,
-            due: null,
-            state: 0,
+            stability: scheduledCard ? 17 : null,
+            difficulty: scheduledCard ? 8.2 : null,
+            due: scheduledCard ? now : null,
+            state: scheduledCard ? 2 : 0,
             reps: 0,
             lapses: 0,
-            lastReview: null,
+            lastReview: scheduledCard
+                ? now.subtract(const Duration(days: 13))
+                : null,
           ),
         ],
         reviews: const [],
@@ -88,7 +94,7 @@ void main() {
       api: api,
       engine: FsrsEngine(),
       store: LocalReviewStore(),
-      clock: () => now,
+      clock: clock ?? () => now,
     );
     addTearDown(() {
       controller.dispose();
@@ -355,11 +361,20 @@ void main() {
     tester,
   ) async {
     var resumes = 0;
-    await pumpShell(
+    var now = DateTime.utc(2026, 10, 5, 12);
+    final controller = await pumpShell(
       tester,
       size: const Size(390, 844),
+      scheduledCard: true,
+      clock: () => now,
       foregroundSync: () async => resumes++,
     );
+    await tester.tap(find.text('Show answer'));
+    await tester.pumpAndSettle();
+    final ratingBar = find.byType(RatingBar);
+    final before = tester.widget<RatingBar>(ratingBar).intervals[Rating.good];
+    // The wall clock advances while the widget timer has not run.
+    now = now.add(const Duration(days: 30));
     for (final state in [
       AppLifecycleState.inactive,
       AppLifecycleState.hidden,
@@ -372,6 +387,16 @@ void main() {
     }
     await tester.pumpAndSettle();
     expect(resumes, 1);
+    final after = tester.widget<RatingBar>(ratingBar).intervals[Rating.good];
+    expect(after, isNot(before));
+    expect(
+      after,
+      controller.engine
+          .review(controller.state.current!, Rating.good, now: now)
+          .due
+          .difference(now),
+    );
     expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
   });
 }
