@@ -56,6 +56,7 @@ class RecallApi implements ReviewReplayGateway {
   final SupabaseClient client;
   final Future<void> Function(String)? _persistSession;
   final Future<void> Function()? _removePersistedSession;
+  final Future<void> Function(Future<void> Function())? _withAuthChange;
   final bool _requireReviewRpc;
 
   /// Shared instant for queue cutoffs, daily budgets and review history.
@@ -71,12 +72,14 @@ class RecallApi implements ReviewReplayGateway {
     this.client, {
     Future<void> Function(String)? persistSession,
     Future<void> Function()? removePersistedSession,
+    Future<void> Function(Future<void> Function())? withAuthChange,
     bool requireReviewRpc = false,
     DateTime Function()? clock,
     DateTime Function()? localNow,
     DateTime Function(int year, int month, int day)? localMidnight,
   }) : _persistSession = persistSession,
        _removePersistedSession = removePersistedSession,
+       _withAuthChange = withAuthChange,
        _requireReviewRpc = requireReviewRpc,
        _localNow = clock ?? localNow ?? DateTime.now,
        // Explicit legacy calendar injection is retained for date/DST tests.
@@ -100,7 +103,14 @@ class RecallApi implements ReviewReplayGateway {
   // --- Auth ---
   User? get currentUser => client.auth.currentUser;
   Stream<AuthState> get onAuthStateChange => client.auth.onAuthStateChange;
-  Future<void> signIn({required String email, required String password}) async {
+  Future<void> signIn({required String email, required String password}) {
+    final guard = _withAuthChange;
+    return guard == null
+        ? _signIn(email, password)
+        : guard(() => _signIn(email, password));
+  }
+
+  Future<void> _signIn(String email, String password) async {
     final response = await client.auth.signInWithPassword(
       email: email,
       password: password,
@@ -125,7 +135,12 @@ class RecallApi implements ReviewReplayGateway {
     }
   }
 
-  Future<void> signOut() async {
+  Future<void> signOut() {
+    final guard = _withAuthChange;
+    return guard == null ? _signOut() : guard(_signOut);
+  }
+
+  Future<void> _signOut() async {
     try {
       await client.auth.signOut();
     } catch (_) {

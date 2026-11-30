@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:http/http.dart' as http;
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../core/background/background_sync_coordinator.dart';
@@ -9,8 +10,10 @@ import '../core/background/browser_foreground_sync_coordinator.dart';
 import '../core/background/browser_sync_platform.dart';
 import '../core/config/recall_config.dart';
 import '../core/diagnostics/operational_diagnostics.dart';
+import '../core/platform/recall_platform.dart';
 import '../features/auth/data/secure_session_storage.dart';
 import '../features/reminders/application/study_reminder_controller.dart';
+import '../features/reminders/application/recall_reminder_auth.dart';
 import '../features/review/application/fsrs_engine.dart';
 import '../features/review/application/review_controller.dart';
 import '../features/review/data/local_review_store.dart';
@@ -47,16 +50,34 @@ class RecallDependencies {
       }
 
       startupStage = OperationalCauseCode.startupSupabaseFailed;
+      final studyReminder = StudyReminderController(clock: clock);
+      final reminderAuth = recallRunsAsNativeAndroid()
+          ? RecallReminderAuth(
+              reminder: studyReminder,
+              readSession: () {
+                try {
+                  return Supabase.instance.client.auth.currentSession;
+                } catch (_) {
+                  return null;
+                }
+              },
+            )
+          : null;
+      if (reminderAuth != null) studyReminder.invalidateOwner().ignore();
       final secureSessionStorage =
           supportsRecallSecureSession(
             isWeb: kIsWeb,
             targetPlatform: defaultTargetPlatform,
           )
-          ? SecureRecallSupabaseLocalStorage.forSupabaseUrl(config.url)
+          ? SecureRecallSupabaseLocalStorage.forSupabaseUrl(
+              config.url,
+              readRestorableSession: reminderAuth?.readRestorableSession,
+            )
           : null;
       final client = await _client(
         config,
         secureSessionStorage: secureSessionStorage,
+        reminderAuth: reminderAuth,
         onStage: (stage) => startupStage = stage,
       );
 
@@ -64,6 +85,7 @@ class RecallDependencies {
         client,
         clock: clock,
         persistSession: secureSessionStorage?.persistSessionStrict,
+        withAuthChange: reminderAuth?.withAuthChange,
         removePersistedSession:
             secureSessionStorage?.removePersistedSessionStrict,
       );
@@ -73,22 +95,75 @@ class RecallDependencies {
       );
       final prefs = RecallPrefsController(api: api);
       final store = LocalReviewStore();
+      void activateReminder(String ownerId) {
+        if (api.currentUser?.id != ownerId || !prefs.isActiveOwner(ownerId)) {
+          return;
+        }
+        (reminderAuth?.activateOwner(ownerId) ??
+                studyReminder.activateOwner(ownerId))
+            .ignore();
+      }
+
       final restoredOwner = api.currentUser;
       startupStage = OperationalCauseCode.startupPreferencesFailed;
       if (restoredOwner == null) {
+        studyReminder.releaseOwner().ignore();
         await prefs.releaseOwner();
       } else {
+        final ownerId = restoredOwner.id;
+        (reminderAuth?.recordOwner(ownerId) ??
+                studyReminder.recordOwner(ownerId))
+            .ignore();
         // Only the owner-scoped local mirror is on the startup critical path.
-        await store.activateOwner(restoredOwner.id);
-        await prefs.activateOwner(restoredOwner.id);
+        await store.activateOwner(ownerId);
+        await prefs.activateOwner(ownerId);
+        activateReminder(ownerId);
       }
-      startupStage = OperationalCauseCode.startupReminderFailed;
-      final studyReminder = StudyReminderController();
-      await studyReminder.initialize(ownerId: restoredOwner?.id);
       startupStage = OperationalCauseCode.startupControllerFailed;
       // The controller subscribes to auth changes in its constructor and loads
       // the queue once there's a session, so it must exist before sign-in.
-      final controller = ReviewController(
+      Future<void> prepareOwner() async {
+        final owner = api.currentUser;
+        if (owner == null) return;
+        await reminderAuth?.waitForInteractiveAuth();
+        if (api.currentUser?.id != owner.id) return;
+        (reminderAuth?.recordOwner(owner.id) ??
+                studyReminder.recordOwner(owner.id))
+            .ignore();
+        await store.activateOwner(owner.id);
+        await prefs.activateOwner(owner.id);
+        if (api.currentUser?.id != owner.id) return;
+        activateReminder(owner.id);
+        unawaited(prefs.syncOwner());
+      }
+
+      Future<void> releaseOwner() async {
+        studyReminder.releaseOwner().ignore();
+        try {
+          await prefs.releaseOwner();
+        } finally {
+          await store.releaseOwner();
+        }
+      }
+
+      late final ReviewController controller;
+      controller = ReviewController(
+        withDueChange: reminderAuth == null
+            ? null
+            : (change) => studyReminder.withDueChange(
+                change,
+                readCurrentCount: (ownerId) {
+                  if (api.currentUser?.id != ownerId ||
+                      !store.isActiveOwner(ownerId)) {
+                    return null;
+                  }
+                  final review = controller.state;
+                  return (
+                    count: review.globalDueCount,
+                    updatedAt: review.globalDueUpdatedAt,
+                  );
+                },
+              ),
         api: api,
         engine: engine,
         store: store,
@@ -97,28 +172,11 @@ class RecallDependencies {
         reviewSyncDelay: ReviewController.interactiveReviewSyncDelay,
         onReviewEnqueued: scheduleAndroidReviewUpload,
         reviewUndoLimit: ReviewController.interactiveReviewUndoLimit,
-        beforeSessionLoad: () async {
-          final owner = api.currentUser;
-          if (owner == null) return;
-          await store.activateOwner(owner.id);
-          await prefs.activateOwner(owner.id);
-          unawaited(prefs.syncOwner());
-        },
-        afterSignOut: () async {
-          try {
-            await studyReminder.releaseOwner();
-          } finally {
-            try {
-              await prefs.releaseOwner();
-            } finally {
-              await store.releaseOwner();
-            }
-          }
-        },
-        afterSignIn: () async {
-          final owner = api.currentUser;
-          if (owner != null) await studyReminder.activateOwner(owner.id);
-        },
+        beforeSessionLoad: prepareOwner,
+        onTokenRefreshedDuringSetup: reminderAuth == null
+            ? null
+            : activateReminder,
+        afterSignOut: releaseOwner,
       );
       final backgroundSync = BackgroundSyncCoordinator(
         platform: const MethodChannelBackgroundSyncPlatform(),
@@ -134,6 +192,23 @@ class RecallDependencies {
         refreshIfIdle: () => controller.refreshIfIdle(maxAge: Duration.zero),
       )..start();
 
+      if (reminderAuth != null) {
+        MethodChannelStudyReminderPlatform.setDeliveryVerifier((candidate) {
+          final ownerId = api.currentUser?.id;
+          if (ownerId == null ||
+              !store.isActiveOwner(ownerId) ||
+              candidate is! Map) {
+            return false;
+          }
+          // The alarm and the reminder's queued reconciliation can both trail
+          // the live review state. Independently check the current snapshot.
+          final review = controller.state;
+          return candidate['dueCount'] == review.globalDueCount &&
+              candidate['dueCountUpdatedAt'] ==
+                  review.globalDueUpdatedAt?.millisecondsSinceEpoch &&
+              reminderAuth.verifyDelivery(candidate);
+        });
+      }
       return RecallDependencies(
         reviewController: controller,
         api: api,
@@ -160,6 +235,7 @@ class RecallDependencies {
   static Future<SupabaseClient> _client(
     RecallConfig config, {
     SecureRecallSupabaseLocalStorage? secureSessionStorage,
+    RecallReminderAuth? reminderAuth,
     required void Function(OperationalCauseCode stage) onStage,
   }) async {
     try {
@@ -173,8 +249,14 @@ class RecallDependencies {
       await Supabase.initialize(
         url: config.url,
         publishableKey: config.anonKey,
+        httpClient: reminderAuth == null
+            ? null
+            : RecallReminderAuthClient(http.Client(), reminderAuth),
         authOptions: FlutterAuthClientOptions(
           localStorage: secureSessionStorage,
+          // Recall's Android links open Study. Password sign-in is fenced
+          // above; Study links must not also be interpreted as auth callbacks.
+          detectSessionInUri: reminderAuth == null,
         ),
       );
       return Supabase.instance.client;
@@ -185,6 +267,9 @@ class RecallDependencies {
     browserSync?.dispose();
     reviewController.dispose();
     recallPrefs.dispose();
+    if (recallRunsAsNativeAndroid()) {
+      MethodChannelStudyReminderPlatform.setDeliveryVerifier(null);
+    }
     studyReminder.dispose();
   }
 }

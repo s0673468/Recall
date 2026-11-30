@@ -1,13 +1,13 @@
 """Closed synthetic native-outbox cost receipts; contains no runtime I/O."""
-import re
 import hashlib
 import json
+import re
 from pathlib import PurePosixPath
 
 SCHEMA='recall-native-outbox-cost/v1'
 PACKAGE='com.german.recall.syntheticbenchmark'
-FIXTURE_SHA='e44ce52bf7314d2cbd98fc2c08f3f60495caf8a7da3df6c02a76ac1745b24363'
-SOURCE='4eac9a9b397ba6509ab87fd66c61d3c1d9f6a37a'
+FIXTURE_SHA='31b7012414404e3706f0e056350c612737c0e1bd963169cceed7dafa0c9e17d7'
+SOURCE='78657e17b8b868a6e5587e5c45fa61798b4ff140'
 BASE_CONTROLLER='72aa7e8f9ff0e40a4291e5a1d2fd8f7d68919f17302f0a24f18242989bc0ed6a'
 CHECKPOINT_CONTROLLER='cebf3ed305c01ce1f7da7f58057681b48f353df0840c557b4ebcabcedd0c2b51'
 STORE_SHA='59ec9bd265eae9816278c23673a27598594d93e083c0f21666025a35c98edc12'

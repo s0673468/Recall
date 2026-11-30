@@ -23,7 +23,8 @@ class RecallReminderRecurrenceTest {
     private lateinit var context: Context
     private lateinit var alarms: AlarmManager
     private lateinit var originalZone: TimeZone
-    private val settings = RecallReminderSettings(true, 19, 0, 3, false)
+    private val owner = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    private val settings = RecallReminderSettings(true, 19, 0, 3, false, ownerKey = owner)
     private var deliveries = 0
 
     @Before
@@ -33,6 +34,7 @@ class RecallReminderRecurrenceTest {
         context = RuntimeEnvironment.getApplication()
         alarms = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
         context.getSharedPreferences("recall_reminder", Context.MODE_PRIVATE).edit().clear().commit()
+        RecallReminderScheduler.setOwner(context, owner)
         ShadowAlarmManager.setCanScheduleExactAlarms(false)
     }
 
@@ -69,17 +71,41 @@ class RecallReminderRecurrenceTest {
     }
 
     @Test
-    fun zeroUnknownOrDisabledWorkCannotDeliverOrRestore() {
-        for (ineligible in listOf(
-            settings.copy(dueCount = 0), settings.copy(dueCount = null), settings.copy(enabled = false),
-        )) {
-            RecallReminderScheduler.apply(context, settings, at(23, 10))
-            RecallReminderScheduler.apply(context, ineligible, at(23, 12))
-            fire(at(23, 19))
-            RecallReminderScheduler.restore(context, at(24, 10))
-            assertEquals(0, deliveries)
-            assertEquals(0, shadowOf(alarms).scheduledAlarms.size)
-        }
+    fun disabledReminderCannotDeliverOrRestore() {
+        RecallReminderScheduler.apply(context, settings, at(23, 10))
+        RecallReminderScheduler.apply(context, settings.copy(enabled = false), at(23, 12))
+        fire(at(23, 19))
+        RecallReminderScheduler.restore(context, at(24, 10))
+        assertEquals(0, deliveries)
+        assertEquals(0, shadowOf(alarms).scheduledAlarms.size)
+    }
+
+    @Test
+    fun freshZeroSkipsOnlyTheCurrentSlot() {
+        RecallReminderScheduler.apply(
+            context, settings.copy(dueCount = 0, dueCountUpdatedAt = at(23, 18)), at(23, 18),
+        )
+        assertEquals(at(23, 19), nextAlarm())
+        fire(at(23, 19))
+        assertEquals(0, deliveries)
+        assertEquals(at(24, 19), nextAlarm())
+        fire(at(24, 19))
+        assertEquals(1, deliveries)
+    }
+
+    @Test
+    fun undatedZeroAndStaleZeroDeliverGenericReminders() {
+        RecallReminderScheduler.apply(context, settings.copy(dueCount = 0), at(23, 18))
+        assertEquals(null, RecallReminderScheduler.currentDueCount(context, at(23, 19)))
+        fire(at(23, 19))
+        assertEquals(1, deliveries)
+
+        RecallReminderScheduler.apply(
+            context, settings.copy(dueCount = 0, dueCountUpdatedAt = at(24, 6)), at(24, 6),
+        )
+        assertEquals(null, RecallReminderScheduler.currentDueCount(context, at(24, 19)))
+        fire(at(24, 19))
+        assertEquals(2, deliveries)
     }
 
     @Test
@@ -172,7 +198,10 @@ class RecallReminderRecurrenceTest {
     }
 
     private fun fire(now: Long, readiness: RecallNotificationReadiness = RecallNotificationReadiness.READY) {
-        RecallReminderReceiver().deliver(context, now, readiness) { deliveries++ }
+        RecallReminderReceiver().deliver(
+            context, now, readiness,
+            verifiedCount = RecallReminderScheduler.currentDueCount(context, now),
+        ) { deliveries++ }
     }
 
     private fun nextAlarm(): Long {

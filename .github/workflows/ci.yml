@@ -51,6 +51,9 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@v7
+        with:
+          # The benchmark source-pin test hashes files from a frozen main commit.
+          fetch-depth: 0
 
       - uses: ./.github/actions/setup-flutter
 

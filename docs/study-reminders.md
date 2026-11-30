@@ -5,19 +5,33 @@ app, a network request, or another count refresh to schedule tomorrow.
 
 ## Eligibility and daily suppression
 
-- An enabled setting plus a known positive workload and known review activity
-  permits daily reminders. Native preferences retain only eligibility, the local
-  reminder time, the pending alarm time and a study-day suppression marker.
-- Zero or unknown workload, unknown review activity, account release and disabling
-  reminders cancel delivery and remove recurrence eligibility. No work is inferred
-  from an unknown count. A later positive refresh can enable recurrence again.
-- A reminder always uses the existing neutral message without a count. Yesterday's
-  positive workload permits tomorrow's neutral nudge until a later reconciliation
-  says otherwise; it is not a claim that the old count is still accurate. Android
-  neither refreshes server data nor estimates when future cards become due.
-- Studying with work remaining dismisses a posted reminder and suppresses the rest
-  of that study day, while leaving the next eligible day's alarm scheduled. If the
-  last known workload becomes zero, reminders remain silent until a positive refresh.
+- Enabled reminders stay scheduled while the account is active. Recall
+  reconciles its local count after loading or changing review state. Account
+  release and disabling reminders cancel the alarm.
+- Android rereads the most recent local count and its source timestamp when the
+  alarm fires. A positive count is shown only within 12 hours of the snapshot
+  and on the same São Paulo study day. Android asks the running app to confirm
+  the owner and count within 500 ms. When the activity is closed, a read-only
+  Flutter engine has up to three seconds to confirm the saved session and
+  its latest owner-scoped review snapshot. An eligible alarm with an unknown,
+  stale or unverified count uses the generic message. A confirmed fresh zero
+  skips that delivery and keeps the next day scheduled. Verification uses
+  local count, timestamp and review activity and makes no network request.
+- Sign-in, sign-out, account switches and token refresh revoke the old owner's
+  confirmation before changing the session. Review loads, syncs, ratings, hides
+  and Undo revoke count confirmation while their local state changes. The native
+  clear and reschedule run alongside the app's work. A hung or failed channel
+  call cannot block auth or review. When sync finishes, the current count is
+  reconciled even if nothing changed in the review queue.
+- A new Android process can restore the alarm and verify its saved count.
+  A saved session with a refresh token can still prove local ownership after
+  its access token expires.
+  The reminder stores an opaque marker derived from the access token, so a
+  replacement session cannot verify the previous session's count. The token
+  and account identifier stay out of the alarm. A completed sign-out attempts
+  cancellation independently of the attempt to clear the owner marker.
+- Studying with work remaining dismisses a posted reminder and suppresses the
+  rest of that study day. The next eligible day's alarm stays scheduled.
 - Study-day suppression resets at midnight America/Sao_Paulo, matching Recall's
   study-day contract. The reminder's configured wall-clock time uses the device's
   local timezone. Delivery records the study day durably before posting; a failed
@@ -48,11 +62,16 @@ writes are added.
 `RecallReminderRecurrenceTest` uses real Android preferences and Robolectric alarms
 on API 28/35, with repeated receiver dispatch and no further Dart apply. It covers
 several ignored days, daily deduplication, study suppression with tomorrow retained,
-zero/unknown/disabled state, reboot/update restore, blocked notifications, permission
+zero and disabled state, reboot/update restore, blocked notifications, permission
 revocation during posting, stale/early alarms, changed time and device-zone differences.
 The controller/bridge tests cover transfer of today's study suppression, the BRT
 boundary, settings, unknown state, permission denial and persistence failures.
-Tests assert state and delivery behavior, not text or layout. Instrumentation tests
+The reconciliation test also checks count freshness and the notification copy
+selected for known and unknown counts across synthetic sign-ins, sign-outs,
+switches, syncs, ratings, setup failures and deliveries. Dart and Kotlin probe
+alarms at each transition boundary and after simulated process restarts. The
+Kotlin receiver tests retain the actual native preferences and alarm while
+replacing the in-memory owner proof. Instrumentation tests
 also cover actual notification posting when permitted, but require a device run.
 
 A real two-day delivery is not proven by clock-controlled tests. To prove it:

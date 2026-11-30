@@ -22,12 +22,20 @@ class _RefusingPreferences extends InMemorySharedPreferencesStore {
 class _ReminderPlatform implements StudyReminderPlatform {
   bool scheduled = false;
   @override
+  Future<void> setOwner(String? ownerKey) async {}
+
+  @override
+  Future<void> invalidateCount() async {}
+
+  @override
   Future<void> apply(
     StudyReminderSettings settings, {
     required int? dueCount,
     required bool studiedToday,
+    DateTime? dueCountUpdatedAt,
+    String? ownerKey,
   }) async {
-    scheduled = settings.enabled && (dueCount ?? 0) > 0 && !studiedToday;
+    scheduled = settings.enabled;
   }
 
   @override
@@ -59,6 +67,7 @@ void main() {
       addTearDown(controller.dispose);
       await controller.initialize(ownerId: 'invented-owner');
       await controller.reconcile(
+        ownerId: 'invented-owner',
         dueCount: 3,
         lastReviewedAt: null,
         reviewActivityKnown: true,
@@ -100,6 +109,7 @@ void main() {
           addTearDown(controller.dispose);
           await controller.initialize(ownerId: 'invented-owner');
           await controller.reconcile(
+            ownerId: 'invented-owner',
             dueCount: 3,
             lastReviewedAt: null,
             reviewActivityKnown: true,

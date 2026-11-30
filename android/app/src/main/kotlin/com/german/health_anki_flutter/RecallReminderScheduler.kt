@@ -4,6 +4,9 @@ import android.app.AlarmManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.content.SharedPreferences
+import java.util.concurrent.Executor
+import java.util.concurrent.Executors
 
 internal object RecallReminderDeliveryEligibility {
     fun canAttemptDelivery(readiness: RecallNotificationReadiness): Boolean =
@@ -13,28 +16,71 @@ internal object RecallReminderDeliveryEligibility {
         wasActive && recordCommitted
 }
 
-object RecallReminderScheduler {
-    private const val preferencesName = "recall_reminder"
-    private const val activeKey = "active"
-    private const val hourKey = "hour"
-    private const val minuteKey = "minute"
-    private const val triggerAtKey = "trigger_at_ms"
-    private const val suppressedDayKey = "suppressed_study_day_ms"
-    private const val requestCode = 5103
+internal object RecallReminderScheduler : RecallReminderSchedule() {
+    // Channel writes and alarm changes share one order, even across activities.
+    val worker: Executor = Executors.newSingleThreadExecutor { task ->
+        Thread(task, "recall-reminder")
+    }
+}
+
+internal data class RecallReminderCount(
+    val ownerKey: String,
+    val count: Int,
+    val updatedAt: Long,
+)
+
+/// Writes require a live owner. A cold receiver may read a candidate, but
+/// needs independent proof from the saved session before using its count.
+internal open class RecallReminderSchedule {
+    private var verifiedOwner: String? = null
+
+    private companion object {
+        private const val preferencesName = "recall_reminder"
+        private const val activeKey = "active"
+        private const val hourKey = "hour"
+        private const val minuteKey = "minute"
+        private const val ownerKey = "owner_key"
+        private const val countOwnerKey = "count_owner_key"
+        private const val dueCountKey = "due_count"
+        private const val dueCountUpdatedAtKey = "due_count_updated_at_ms"
+        private const val triggerAtKey = "trigger_at_ms"
+        private const val suppressedDayKey = "suppressed_study_day_ms"
+        private const val requestCode = 5103
+    }
+
+    fun setOwner(context: Context, signedInOwner: String?) {
+        val prefs = preferences(context)
+        if (signedInOwner != null && verifiedOwner == signedInOwner &&
+            prefs.getString(ownerKey, null) == signedInOwner
+        ) return
+        verifiedOwner = null
+        // Invalidation preserves the alarm and atomically clears both of the
+        // durable count fields and the previous owner.
+        val ownerSaved = prefs.edit().putString(ownerKey, signedInOwner).clearCount().commit()
+        RecallReminderNotifications.dismiss(context)
+        check(ownerSaved) { "Reminder owner was not saved" }
+        verifiedOwner = signedInOwner
+    }
+
+    fun invalidateCount(context: Context) {
+        check(preferences(context).edit().clearCount().commit()) {
+            "Reminder count invalidation was not saved"
+        }
+    }
 
     fun apply(
         context: Context,
         settings: RecallReminderSettings,
         nowMillis: Long = System.currentTimeMillis(),
     ) {
-        // A positive last-known workload permits future neutral nudges. Never
-        // persist/repeat a count, infer work from unknown data, or fetch cards here.
-        if (!settings.enabled || (settings.dueCount ?: 0) <= 0) {
+        val prefs = preferences(context)
+        val signedInOwner = prefs.getString(ownerKey, null)
+        // An apply queued by a replaced session cannot affect the new session.
+        if (settings.ownerKey != signedInOwner) return
+        if (!settings.enabled) {
             cancel(context)
             return
         }
-        cancelAlarm(context)
-        val prefs = preferences(context)
         val pendingTriggerAt = if (prefs.getBoolean(activeKey, false)) {
             prefs.getLong(triggerAtKey, 0L).takeIf { it > 0L }
         } else {
@@ -44,27 +90,54 @@ object RecallReminderScheduler {
             .putBoolean(activeKey, true)
             .putInt(hourKey, settings.hour)
             .putInt(minuteKey, settings.minute)
+            .clearCount()
         if (settings.studiedToday) {
-            RecallReminderNotifications.dismiss(context)
             edit.putLong(
                 suppressedDayKey,
                 maxOf(suppressedDay(context), RecallReminderTime.studyDay(nowMillis)),
             )
         }
         check(edit.commit()) { "Reminder eligibility was not saved" }
+        if (settings.studiedToday) RecallReminderNotifications.dismiss(context)
+        // The same PendingIntent replaces the existing alarm. If scheduling
+        // fails, the prior count has already been cleared.
         schedule(context, settings.hour, settings.minute, nowMillis, pendingTriggerAt)
+        val dueCount = settings.dueCount
+        val updatedAt = settings.dueCountUpdatedAt
+        if (signedInOwner != null && signedInOwner == verifiedOwner &&
+            dueCount != null && updatedAt != null
+        ) {
+            val saved = prefs.edit()
+                .putString(countOwnerKey, signedInOwner)
+                .putInt(dueCountKey, dueCount)
+                .putLong(dueCountUpdatedAtKey, updatedAt)
+                .commit()
+            if (!saved) {
+                // A failed commit can still have changed SharedPreferences in
+                // memory. The earlier durable edit already cleared this count.
+                prefs.edit().clearCount().apply()
+                error("Reminder count was not saved")
+            }
+        }
+        if (!settings.studiedToday && currentDueCount(context, nowMillis) == 0) {
+            RecallReminderNotifications.dismiss(context)
+        }
     }
 
     fun cancel(context: Context) {
+        val prefs = preferences(context)
+        val owner = prefs.getString(ownerKey, null)
+        val day = suppressedDay(context)
+        // Keep the signed-in owner and the anonymous daily suppression marker.
+        // Settings changes can cancel an alarm without releasing the session.
+        check(prefs.edit().clear().putString(ownerKey, owner)
+            .putLong(suppressedDayKey, day).commit()) { "Reminder cancellation was not saved" }
         RecallReminderNotifications.dismiss(context)
         cancelAlarm(context)
-        // Keep only the daily suppression marker: toggling off/on, signing out
-        // or a zero-work refresh must not permit a second nudge on the same day.
-        val day = suppressedDay(context)
-        check(preferences(context).edit().clear().putLong(suppressedDayKey, day).commit()) {
-            "Reminder cancellation was not saved"
-        }
     }
+
+    private fun SharedPreferences.Editor.clearCount() =
+        remove(countOwnerKey).remove(dueCountKey).remove(dueCountUpdatedAtKey)
 
     fun restore(context: Context, nowMillis: Long = System.currentTimeMillis()) {
         val prefs = preferences(context)
@@ -77,18 +150,47 @@ object RecallReminderScheduler {
         )
     }
 
-    fun consume(context: Context, nowMillis: Long = System.currentTimeMillis()): Boolean {
+    fun canConsume(context: Context, nowMillis: Long): Boolean {
         val prefs = preferences(context)
-        val wasActive = prefs.getBoolean(activeKey, false)
         val triggerAt = prefs.getLong(triggerAtKey, 0L)
         val day = RecallReminderTime.studyDay(nowMillis)
-        if (!wasActive || triggerAt <= 0L || triggerAt > nowMillis ||
-            RecallReminderTime.studyDay(triggerAt) != day || suppressedDay(context) >= day
-        ) return false
-        // Record the day BEFORE posting. If persistence fails, fail closed.
-        // Keep the recurrence and time so native delivery can rearm without Dart.
-        val recordCommitted = prefs.edit().putLong(suppressedDayKey, day).commit()
-        return RecallReminderDeliveryEligibility.canDeliver(wasActive, recordCommitted)
+        return prefs.getBoolean(activeKey, false) && triggerAt in 1..nowMillis &&
+            RecallReminderTime.studyDay(triggerAt) == day && suppressedDay(context) < day
+    }
+
+    fun consume(
+        context: Context,
+        nowMillis: Long = System.currentTimeMillis(),
+        verifiedCount: Int? = null,
+    ): Boolean {
+        if (!canConsume(context, nowMillis) || verifiedCount == 0) return false
+        // Record the day BEFORE posting. Keep recurrence armed without Dart.
+        val day = RecallReminderTime.studyDay(nowMillis)
+        val recordCommitted = preferences(context).edit().putLong(suppressedDayKey, day).commit()
+        return RecallReminderDeliveryEligibility.canDeliver(true, recordCommitted)
+    }
+
+    internal fun currentDueCount(context: Context, nowMillis: Long): Int? =
+        countCandidate(context, nowMillis)?.count
+
+    internal fun countCandidate(
+        context: Context,
+        nowMillis: Long,
+        allowSavedOwner: Boolean = false,
+    ): RecallReminderCount? {
+        val prefs = preferences(context)
+        if (!prefs.getBoolean(activeKey, false)) return null
+        val signedInOwner = prefs.getString(ownerKey, null) ?: return null
+        if ((!allowSavedOwner && verifiedOwner != signedInOwner) ||
+            prefs.getString(countOwnerKey, null) != signedInOwner
+        ) return null
+        val dueCount = prefs.getInt(dueCountKey, -1)
+        val updatedAt = prefs.getLong(dueCountUpdatedAtKey, 0L)
+        if (dueCount < 0 || updatedAt !in 1..nowMillis ||
+            RecallWidgetFreshness.isStale(true, updatedAt, nowMillis) ||
+            RecallReminderTime.studyDay(updatedAt) != RecallReminderTime.studyDay(nowMillis)
+        ) return null
+        return RecallReminderCount(signedInOwner, dueCount, updatedAt)
     }
 
     private fun suppressedDay(context: Context): Long =

@@ -50,10 +50,17 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 40
     env:
+      COST_SOURCE_COMMIT: 78657e17b8b868a6e5587e5c45fa61798b4ff140
       GRADLE_OPTS: -Dorg.gradle.workers.max=2
     steps:
       - uses: actions/checkout@v7
         with:
+          persist-credentials: false
+      - name: Check out the frozen main source
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ env.COST_SOURCE_COMMIT }}
+          path: .benchmark-source
           persist-credentials: false
       - name: Require disposable hosted Linux and own output paths
         run: |
@@ -84,16 +91,16 @@ jobs:
         run: |
           mkdir -m 700 -p "$COST_RESULTS"
           python3 tool/prepare_native_checkpoint_cost.py \
-            --source "$GITHUB_WORKSPACE" --destination "$COST_SOURCE/baseline" \
-            --source-commit "$GITHUB_SHA" --variant baseline \
+            --source "$GITHUB_WORKSPACE/.benchmark-source" --destination "$COST_SOURCE/baseline" \
+            --source-commit "$COST_SOURCE_COMMIT" --variant baseline \
             --patch tool/fixtures/checkpoint-drain-only.patch \
-            --fixture-sha e44ce52bf7314d2cbd98fc2c08f3f60495caf8a7da3df6c02a76ac1745b24363 \
+            --fixture-sha 31b7012414404e3706f0e056350c612737c0e1bd963169cceed7dafa0c9e17d7 \
             > "$COST_RESULTS/base-provenance.json"
           python3 tool/prepare_native_checkpoint_cost.py \
-            --source "$GITHUB_WORKSPACE" --destination "$COST_SOURCE/checkpoint" \
-            --source-commit "$GITHUB_SHA" --variant checkpoint \
+            --source "$GITHUB_WORKSPACE/.benchmark-source" --destination "$COST_SOURCE/checkpoint" \
+            --source-commit "$COST_SOURCE_COMMIT" --variant checkpoint \
             --patch tool/fixtures/checkpoint-drain-only.patch \
-            --fixture-sha e44ce52bf7314d2cbd98fc2c08f3f60495caf8a7da3df6c02a76ac1745b24363 \
+            --fixture-sha 31b7012414404e3706f0e056350c612737c0e1bd963169cceed7dafa0c9e17d7 \
             > "$COST_RESULTS/checkpoint-provenance.json"
       - name: Build isolated baseline debug APK
         working-directory: ${{ env.COST_SOURCE }}/baseline
@@ -102,12 +109,12 @@ jobs:
           flutter build apk --debug --no-pub \
             --target tool/fixtures/synthetic_native_outbox_cost_main.dart \
             --dart-define=RECALL_SYNTHETIC_NATIVE_OUTBOX_COST=true \
-            --dart-define=RECALL_SOURCE_COMMIT="$GITHUB_SHA" \
-            --dart-define=RECALL_BASE_COMMIT=4eac9a9b397ba6509ab87fd66c61d3c1d9f6a37a \
+            --dart-define=RECALL_SOURCE_COMMIT="$COST_SOURCE_COMMIT" \
+            --dart-define=RECALL_BASE_COMMIT=78657e17b8b868a6e5587e5c45fa61798b4ff140 \
             --dart-define=RECALL_VARIANT=baseline \
             --dart-define=RECALL_CONTROLLER_SHA256=72aa7e8f9ff0e40a4291e5a1d2fd8f7d68919f17302f0a24f18242989bc0ed6a \
             --dart-define=RECALL_PATCH_SHA256=none \
-            --dart-define=RECALL_FIXTURE_SHA256=e44ce52bf7314d2cbd98fc2c08f3f60495caf8a7da3df6c02a76ac1745b24363
+            --dart-define=RECALL_FIXTURE_SHA256=31b7012414404e3706f0e056350c612737c0e1bd963169cceed7dafa0c9e17d7
       - name: Build isolated checkpoint debug APK
         working-directory: ${{ env.COST_SOURCE }}/checkpoint
         run: |
@@ -115,12 +122,12 @@ jobs:
           flutter build apk --debug --no-pub \
             --target tool/fixtures/synthetic_native_outbox_cost_main.dart \
             --dart-define=RECALL_SYNTHETIC_NATIVE_OUTBOX_COST=true \
-            --dart-define=RECALL_SOURCE_COMMIT="$GITHUB_SHA" \
-            --dart-define=RECALL_BASE_COMMIT=4eac9a9b397ba6509ab87fd66c61d3c1d9f6a37a \
+            --dart-define=RECALL_SOURCE_COMMIT="$COST_SOURCE_COMMIT" \
+            --dart-define=RECALL_BASE_COMMIT=78657e17b8b868a6e5587e5c45fa61798b4ff140 \
             --dart-define=RECALL_VARIANT=checkpoint \
             --dart-define=RECALL_CONTROLLER_SHA256=cebf3ed305c01ce1f7da7f58057681b48f353df0840c557b4ebcabcedd0c2b51 \
             --dart-define=RECALL_PATCH_SHA256=a55d4b4be18fd87a0393d44504d8cf99b56e69165cb2d27cd57177c6ea123bb9 \
-            --dart-define=RECALL_FIXTURE_SHA256=e44ce52bf7314d2cbd98fc2c08f3f60495caf8a7da3df6c02a76ac1745b24363
+            --dart-define=RECALL_FIXTURE_SHA256=31b7012414404e3706f0e056350c612737c0e1bd963169cceed7dafa0c9e17d7
       - name: Stop only these two disposable Gradle daemons before emulator
         run: |
           (cd "$COST_SOURCE/baseline/android" && ./gradlew --stop)
@@ -144,7 +151,7 @@ jobs:
           disable-animations: true
           script: >-
             python3 "$GITHUB_WORKSPACE/tool/run_native_checkpoint_cost.py"
-            --source-commit "$GITHUB_SHA"
+            --source-commit "$COST_SOURCE_COMMIT"
             --baseline-apk "$COST_SOURCE/baseline/build/app/outputs/flutter-apk/app-debug.apk"
             --checkpoint-apk "$COST_SOURCE/checkpoint/build/app/outputs/flutter-apk/app-debug.apk"
             --baseline-provenance "$COST_RESULTS/base-provenance.json"

@@ -72,10 +72,18 @@ class _ReminderPlatform implements StudyReminderPlatform {
   final applied = <StudyReminderSettings>[];
 
   @override
+  Future<void> setOwner(String? ownerKey) async {}
+
+  @override
+  Future<void> invalidateCount() async {}
+
+  @override
   Future<void> apply(
     StudyReminderSettings settings, {
     required int? dueCount,
     required bool studiedToday,
+    DateTime? dueCountUpdatedAt,
+    String? ownerKey,
   }) async {
     applied.add(settings);
   }
@@ -246,6 +254,7 @@ void main() {
       expect(controller.value.enabled, isTrue);
       expect(controller.value.formattedTime, '20:45');
       await controller.reconcile(
+        ownerId: owner,
         dueCount: 2,
         lastReviewedAt: null,
         reviewActivityKnown: true,

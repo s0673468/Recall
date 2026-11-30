@@ -11,6 +11,7 @@ import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
     private var notificationPermissionResult: MethodChannel.Result? = null
+    private var reminderChannel: MethodChannel? = null
     private var backgroundSyncChannel: MethodChannel? = null
     private var connectivityManager: ConnectivityManager? = null
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
@@ -47,6 +48,10 @@ class MainActivity : FlutterActivity() {
             }
 
         MethodChannel(messenger, RecallContracts.studyReminderChannel)
+            .also {
+                reminderChannel = it
+                RecallReminderReceiver.attachDeliveryChannel(it)
+            }
             .setMethodCallHandler { call, result ->
                 when (call.method) {
                     "requestPermission" -> requestNotificationPermission(result)
@@ -61,24 +66,7 @@ class MainActivity : FlutterActivity() {
                             )
                         }
                     }
-                    "apply" -> {
-                        val settings = RecallContracts.reminderSettings(call.arguments)
-                        if (settings == null) {
-                            result.error(
-                                "invalid_reminder_settings",
-                                "Expected a complete, bounded reminder request.",
-                                null,
-                            )
-                        } else {
-                            RecallReminderScheduler.apply(applicationContext, settings)
-                            result.success(null)
-                        }
-                    }
-                    "cancel" -> {
-                        RecallReminderScheduler.cancel(applicationContext)
-                        result.success(null)
-                    }
-                    else -> result.notImplemented()
+                    else -> RecallReminderWrites.handle(applicationContext, call, result)
                 }
             }
 
@@ -285,6 +273,11 @@ class MainActivity : FlutterActivity() {
 
     override fun onDestroy() {
         ReviewUploadWorker.visibleActivities -= this
+        reminderChannel?.let {
+            RecallReminderReceiver.detachDeliveryChannel(it)
+            it.setMethodCallHandler(null)
+        }
+        reminderChannel = null
         notificationPermissionResult?.success(false)
         notificationPermissionResult = null
         val manager = connectivityManager

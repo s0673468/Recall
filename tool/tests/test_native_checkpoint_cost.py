@@ -3,13 +3,13 @@ import hashlib
 import importlib.util
 import json
 import os
-from pathlib import Path
 import re
 import subprocess
 import sys
 import tempfile
 import types
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 TOOL=Path(__file__).resolve().parents[1]
@@ -18,6 +18,7 @@ sys.path.insert(0,str(TOOL))
 # reads of current production controller/Store/pubspec are test prerequisites.
 import native_checkpoint_contract as contract
 import prepare_native_checkpoint_cost as prepare
+
 
 def _private_module(name, filename):
     spec=importlib.util.spec_from_file_location(name,TOOL/filename)
@@ -297,15 +298,47 @@ class PreparerTests(unittest.TestCase):
           'assets/private/never-read.txt':b'invented excluded corpus','config/secret.env':b'invented excluded config','android/key.properties':b'invented excluded signing'}
         for rel,data in files.items():
             path=source/rel;path.parent.mkdir(parents=True,exist_ok=True);path.write_bytes(data)
+        git = ['git', '-C', str(source)]
+        subprocess.run([*git, 'init', '-q'], check=True)
+        subprocess.run([*git, 'add', prepare.CONTROLLER, prepare.STORE], check=True)
+        subprocess.run(
+            [*git, '-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid',
+             'commit', '--quiet', '--no-gpg-sign', '-m', 'Pinned fixture'],
+            check=True,
+        )
+        commit = subprocess.check_output([*git, 'rev-parse', 'HEAD'], text=True).strip()
+        self.mocks.enter_context(patch.object(contract, 'SOURCE', commit))
         payload=root/'invented.patch';payload.write_bytes(self.PATCH)
         return source,files,payload
+
+    def test_matching_worktree_hash_cannot_replace_the_pinned_commit_bytes(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            source, _, payload = self.source(root)
+            extra = b'// A later worktree change.\n'
+            (source / prepare.CONTROLLER).write_bytes(self.BASE + extra)
+            args = types.SimpleNamespace(
+                source=source, destination=root / 'copy',
+                source_commit=contract.SOURCE, variant='baseline',
+                fixture_sha=H(self.FIXTURE), patch=payload, fixture=source / prepare.ENTRY,
+            )
+            with (
+                patch.dict(os.environ, {'RUNNER_TEMP': temp}),
+                patch.object(cold, 'require_ci', lambda: None),
+                patch.object(contract, 'BASE_CONTROLLER', H(self.BASE + extra)),
+                patch.object(contract, 'CHECKPOINT_CONTROLLER', H(self.RESULT + extra)),
+                self.assertRaises(contract.Refused) as caught,
+            ):
+                prepare.prepare(args)
+            self.assertEqual(caught.exception.code, 'baseline_source_pin_invalid')
+            self.assertFalse(args.destination.exists())
 
     def test_both_variant_technical_copies_preserve_source_and_exclude_data(self):
         with tempfile.TemporaryDirectory() as temp:
             root=Path(temp);source,before,payload=self.source(root)
             read=cold.regular_bytes
             for variant in ['baseline','checkpoint']:
-                args=types.SimpleNamespace(source=source,destination=root/(variant+'-copy'),source_commit=contract.SOURCE,variant=variant,fixture_sha=H(self.FIXTURE),patch=payload)
+                args=types.SimpleNamespace(source=source,destination=root/(variant+'-copy'),source_commit=contract.SOURCE,variant=variant,fixture_sha=H(self.FIXTURE),patch=payload,fixture=source/prepare.ENTRY)
                 with patch.dict(os.environ,{'RUNNER_TEMP':temp}),patch.object(cold,'require_ci',lambda:None),patch.object(cold,'regular_bytes',wraps=read) as reads:
                     proof=prepare.prepare(args)
                 self.assertEqual(proof['variant'],variant)
@@ -321,7 +354,7 @@ class PreparerTests(unittest.TestCase):
     def test_destination_symlink_escape_and_modified_store_refuse_before_copy(self):
         with tempfile.TemporaryDirectory() as temp:
             root=Path(temp);source,_,payload=self.source(root);owned=root/'owned';owned.mkdir();(owned/'escape').symlink_to(root,target_is_directory=True)
-            args=types.SimpleNamespace(source=source,destination=owned/'escape'/'copy',source_commit=contract.SOURCE,variant='baseline',fixture_sha=H(self.FIXTURE),patch=payload)
+            args=types.SimpleNamespace(source=source,destination=owned/'escape'/'copy',source_commit=contract.SOURCE,variant='baseline',fixture_sha=H(self.FIXTURE),patch=payload,fixture=source/prepare.ENTRY)
             with patch.dict(os.environ,{'RUNNER_TEMP':str(owned)}),patch.object(cold,'require_ci',lambda:None),self.assertRaises(contract.Refused):prepare.prepare(args)
             args.destination=owned/'copy';(source/prepare.STORE).write_bytes(b'not pinned')
             with patch.dict(os.environ,{'RUNNER_TEMP':str(owned)}),patch.object(cold,'require_ci',lambda:None),self.assertRaises(contract.Refused):prepare.prepare(args)
@@ -418,7 +451,9 @@ class GuardTests(unittest.TestCase):
                 self.assertEqual(hasattr(args,'_qualified_output'),mode=='valid');self.assertFalse(args.output.exists())
 
     def test_unknown_exception_code_and_text_are_never_emitted(self):
-        import contextlib,io
+        import contextlib
+        import io
+
         with tempfile.TemporaryDirectory() as temp:
             args=['driver','--source-commit',contract.SOURCE,'--output',temp+'/result','--baseline-apk','base.apk','--checkpoint-apk','next.apk','--baseline-provenance','base.json','--checkpoint-provenance','next.json']
             out=io.StringIO()
