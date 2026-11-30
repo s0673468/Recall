@@ -198,8 +198,7 @@ class ReviewController extends ChangeNotifier {
     _appliedPrefs = next;
 
     engine.setDesiredRetention(next.desiredRetention);
-    _previewForCard = null; // rating-button intervals must re-price
-    _previewAt = null;
+    _invalidateRatingPreview();
 
     // Only reload once a session-driven load has happened. On the initial
     // startup hydration (prefs.load() before any queue load) the auth-driven
@@ -248,6 +247,7 @@ class ReviewController extends ChangeNotifier {
     if (!hasListeners) {
       _studyDayTimer?.cancel();
       _studyDayTimer = null;
+      _invalidateRatingPreview();
     }
   }
 
@@ -315,6 +315,11 @@ class ReviewController extends ChangeNotifier {
     if (current?.id != _timedCardId) {
       _timedCardId = current?.id;
       _cardShownAt = current == null ? null : clock();
+    }
+    if (!identical(current, _state.current) ||
+        next.showBack != _state.showBack ||
+        next.loading != _state.loading) {
+      _invalidateRatingPreview();
     }
     _state = _withUndoState(next.copyWith(reviewedToday: _reviewedToday));
     notifyListeners();
@@ -795,9 +800,6 @@ class ReviewController extends ChangeNotifier {
         aheadExhausted: false,
       ),
     );
-    _previewForCard = null;
-    _previewAt = null;
-
     // Cold start: paint the cached snapshot immediately (a card in hand beats
     // a spinner) and let the network fetch below replace it in the background.
     // Not on a deck switch — the snapshot holds the previous filter's queue.
@@ -1069,8 +1071,6 @@ class ReviewController extends ChangeNotifier {
           ),
         );
       }
-      _previewForCard = null;
-      _previewAt = null;
       // Persist off the critical path — the UI shouldn't wait on storage.
       unawaited(
         _saveSnapshotQuietly(
@@ -1528,6 +1528,7 @@ class ReviewController extends ChangeNotifier {
       engine.setDesiredRetention(p.value.desiredRetention);
       _appliedPrefs = p.value;
     }
+    refreshRatingPreview();
   }
 
   /// Retry/reload uses the startup recovery path: a corrupt outbox shows the
@@ -1706,8 +1707,6 @@ class ReviewController extends ChangeNotifier {
         .clear(); // the finished queue's positions stop meaning anything
     _hideUndo = null;
     _set(_state.copyWith(loading: true, error: null));
-    _previewForCard = null;
-    _previewAt = null;
 
     try {
       await _flushOutbox();
@@ -1746,8 +1745,6 @@ class ReviewController extends ChangeNotifier {
           aheadExhausted: queue.isEmpty,
         ),
       );
-      _previewForCard = null;
-      _previewAt = null;
     } catch (error) {
       debugPrint('Recall: keep-going fetch failed (offline?)');
       if (loadToken != _loadSequence) return;
@@ -1810,20 +1807,39 @@ class ReviewController extends ChangeNotifier {
   void flip() {
     if (_state.current != null && !_state.showBack) {
       _interactionGeneration++;
-      _previewForCard = null;
-      _previewAt = null;
       _set(_state.copyWith(showBack: true));
       haptics.reveal();
     }
   }
 
-  /// FSRS interval preview for the four rating buttons, cached per card so a
-  /// rebuild (e.g. a pending-sync tick) doesn't re-run the scheduler 4×.
+  // An interval stays valid for the current card, scheduler configuration
+  // and elapsed-day bucket. Sync badge rebuilds reuse the four calculations.
   ReviewCard? _previewForCard;
   Map<Rating, DateTime> _preview = const {};
   DateTime? _previewAt;
+  DateTime? _previewExpiresAt;
+  Timer? _ratingPreviewTimer;
 
   DateTime? get previewCurrentAt => _previewAt;
+
+  void _invalidateRatingPreview() {
+    _ratingPreviewTimer?.cancel();
+    _ratingPreviewTimer = null;
+    _previewForCard = null;
+    _previewAt = null;
+    _previewExpiresAt = null;
+    _preview = const {};
+  }
+
+  /// Refresh after a foreground resume or a scheduler configuration change.
+  void refreshRatingPreview() {
+    _invalidateRatingPreview();
+    if (_disposed || !hasListeners || !_state.showBack || _state.loading) {
+      return;
+    }
+    previewCurrent();
+    notifyListeners();
+  }
 
   Map<Rating, DateTime> previewCurrent() {
     final card = _state.current;
@@ -1835,8 +1851,13 @@ class ReviewController extends ChangeNotifier {
       // reliable next interval until that save is resolved.
       return const {};
     }
-    if (!identical(_previewForCard, card)) {
-      final at = clock().toUtc();
+    final at = clock().toUtc();
+    final needsPreview =
+        !identical(_previewForCard, card) ||
+        at.isBefore(_previewAt!) ||
+        _previewExpiresAt?.isAfter(at) == false;
+    if (needsPreview) {
+      _invalidateRatingPreview();
       _previewForCard = card;
       _previewAt = at;
       try {
@@ -1846,6 +1867,32 @@ class ReviewController extends ChangeNotifier {
         // the answer usable and omit the interval instead of guessing.
         _preview = const {};
       }
+      final lastReview = card.lastReview;
+      if (_preview.isNotEmpty &&
+          !card.isNew &&
+          (card.stability ?? 0) > 0 &&
+          lastReview != null) {
+        // FSRS uses whole 24-hour periods since the last review. A
+        // future-dated review remains in the same bucket until its first day.
+        final elapsedDays = math.max(0, at.difference(lastReview).inDays);
+        _previewExpiresAt = lastReview.add(Duration(days: elapsedDays + 1));
+      }
+    }
+    final expiresAt = _previewExpiresAt;
+    if (expiresAt != null &&
+        _ratingPreviewTimer == null &&
+        hasListeners &&
+        _state.showBack &&
+        !_state.loading) {
+      // Round up to the timer resolution so the callback does not spin just
+      // before the elapsed-day boundary. A future-dated review can exceed
+      // the browser's signed 32-bit timer delay.
+      final remainingMicros = expiresAt.difference(at).inMicroseconds;
+      final delayMs = math.min((remainingMicros + 999) ~/ 1000, 0x7fffffff);
+      _ratingPreviewTimer = Timer(
+        Duration(milliseconds: delayMs),
+        refreshRatingPreview,
+      );
     }
     return _preview;
   }
@@ -3541,6 +3588,7 @@ class ReviewController extends ChangeNotifier {
   void dispose() {
     _studyDayTimer?.cancel();
     _reviewSyncTimer?.cancel();
+    _invalidateRatingPreview();
     _disposed = true;
     _flagNoticeTimer?.cancel();
     _authSub?.cancel();
