@@ -15,3 +15,32 @@ ACCEPT WITH CHANGES on the family style sheet (house-style STYLE.md + tokens.jso
 - Changed: sand never in data marks; chart series blue-grey/teal/peach, max three; score fair = dim teal #6F857A (marks only); missing = hollow outline; scrim as black at 70%.
 - Switch on = sand-wash track + sand outline + sand thumb (no solid sand); slider 2 dp sand line; disabled main button = raised + disabled text; destructive = peach outlined label + dialog.
 - Added component rules: field, sheet, dialog, snackbar, rules inset in panels, charts (≤4 gridlines, square bars, 2 dp lines, no area fill), progress bar 4 dp.
+
+## 2026-11-30 08:00 UTC | moment 2 (phone note, build 1) | judges: claude-fable
+Recall 1.1.0 (2020) — note from Fable
+
+hold: No
+
+Direction: Recall now wears the family look: charcoal, one sand colour, the same bottom bar as Track, and the new matching R./T. icons. It is calmer than 1.0.9 and nothing in the pictures looks broken.
+
+Element by element:
+- Study: the best screen. One sand button ("Show answer"), then four ratings with the wait under each (10m, 10d, 20d, 1mo). Four small icons in the header is two too many.
+- Stats: opens on the 91% panel with Activity already open. Right call. Large numbers have no comma ("11113", "1915").
+- Decks and Read: clean ruled rows, one main button each.
+- Card search and offline pictures: both work. A picture sits tight under the answer text.
+- Settings: plain, but talks like a machine in places ("America/Sao_Paulo (UTC-03:00)", "workload ×1.0").
+
+Proposals:
+1. Move like and dislike into the "..." menu; the Study header keeps undo and the menu.
+2. Write large numbers the family way: "11,113".
+3. Settings in everyday words: "resets at midnight, São Paulo time".
+4. Give card pictures a little air above.
+
+Cut from this build: the reminder still shows a general line, not "N cards due". That returns in a later build.
+
+Try on the phone:
+1. On the home screen, put Recall next to Track. Check both icons are a sand letter with a full stop on charcoal ("R." and "T."), same size and weight.
+2. Open Recall, Study tab. Tap "Show answer". Check each of the four buttons shows a wait time under its name. Tap "Good", check the next card appears, then tap the undo arrow and check the first card comes back.
+3. Tap "..." at the top right. Check the sheet lists Session options, Flag card and Settings, then tap Cancel.
+4. Tap Stats. Check the big percentage and the Activity grid are both visible without opening anything.
+5. Turn on airplane mode. Tap Decks, then "Search cards", type a word from a card you know. Check results appear and a card opens; if it has a picture, check the picture shows. Turn airplane mode off.

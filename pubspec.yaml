@@ -1,7 +1,7 @@
 name: health_anki_flutter
 description: "Recall — cross-device spaced-repetition review for German's Anki collection."
 publish_to: 'none'
-version: 1.0.9+2016
+version: 1.1.0+2020
 
 environment:
   sdk: ^3.11.0
@@ -22,7 +22,6 @@ dependencies:
   shared_preferences: ^2.5.4
   shared_preferences_platform_interface: ^2.4.2
   shared_preferences_web: 2.4.3
-  fl_chart: ^1.2.0
   fsrs: ^2.0.0
   flutter_math_fork: ^0.7.3
   # Small, web+Android-safe SVG renderer for the server-side `latex_svg`

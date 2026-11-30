@@ -54,7 +54,7 @@ class TechnicalAssetManifestTests(unittest.TestCase):
         self.assertIn(sdk_test, manifest.split(b'dev_dependencies:', 1)[1])
         before_media_search = manifest.replace(b'  unorm_dart: 0.3.2\n', b'', 1)
         self.assertEqual(consumer.pubspec_pin_sha(before_media_search),
-                         '69a6e06cc5a27c06c4132de6de054f6be6ef3bc5291a3667a0c412c8b449c255')
+                         'b46773a3cd45292b1a72f2c08746be78cf986c188a225cc8ef3441cafeb5e854')
         runtime, dev = before_media_search.split(b'dev_dependencies:', 1)
         http_dependency = b'  http: ^1.4.0\n'
         old_http = (
@@ -67,10 +67,10 @@ class TechnicalAssetManifestTests(unittest.TestCase):
         previous = (runtime.replace(http_dependency, b'', 1) + b'dev_dependencies:'
                     + dev.replace(b'  flutter_lints: ^6.0.0\n', b'  flutter_lints: ^6.0.0\n' + old_http, 1))
         self.assertEqual(consumer.pubspec_pin_sha(previous),
-                         '9c4c0a4da72cf03738f4eb0f94ac62e25c4f34e3bb52a152a17db13737b95c84')
+                         '3461bfd7970be2bff9e445e0ccebbc6c82754bb4170fa4419b207393394eadbc')
         superseded = previous.replace(sdk_test, b'', 1)
         self.assertEqual(consumer.pubspec_pin_sha(superseded),
-                         '32eacb7116265a187d4e1e1a0b0e4010a1943935f874341491fa41689ba692b5')
+                         'b6ec8753ed4f07e32589c5c64ed7a8905d54e4cf5260e7832509953187345b1a')
         changed_dev = manifest.replace(sdk_test,
             sdk_test + b'  unapproved_fixture_dependency: 1.0.0\n', 1)
         changed_runtime = manifest.replace(b'  shared_preferences: ^2.5.4\n',
