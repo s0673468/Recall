@@ -274,6 +274,81 @@ class RecallReminderReconciliationTest {
         }
     }
 
+    @Test
+    fun alarmAtEveryTransitionBoundaryWithOrWithoutAColdProcess() {
+        val random = Random(1044)
+        val replacement = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        for (operation in listOf("sign-in", "switch", "sign-out", "sync", "rating")) {
+            for (boundary in 0..4) {
+                for (restart in -1..boundary) {
+                    resetReminder()
+                    val changesOwner = operation in listOf("sign-in", "switch", "sign-out")
+                    val oldOwner = if (operation == "sign-in") null else owner
+                    val newOwner = when (operation) {
+                        "sign-out" -> null
+                        "sign-in", "switch" -> replacement
+                        else -> owner
+                    }
+                    val oldCount = if (operation == "sync") 0 else random.nextInt(3, 40)
+                    val newCount = if (operation == "rating") 0 else random.nextInt(40, 80)
+                    var schedule = RecallReminderSchedule()
+                    schedule.setOwner(context, oldOwner)
+                    schedule.apply(context, settings.copy(
+                        ownerKey = oldOwner, dueCount = oldCount, dueCountUpdatedAt = nowMillis,
+                    ), nowMillis)
+                    var currentOwner = oldOwner
+                    var currentCount = oldCount
+                    var hasProof = oldOwner != null
+                    var storedCount = hasProof
+                    for (step in 0..boundary) {
+                        when (step) {
+                            1 -> {
+                                if (changesOwner) {
+                                    schedule.setOwner(context, null)
+                                    hasProof = false
+                                } else {
+                                    schedule.invalidateCount(context)
+                                }
+                                storedCount = false
+                            }
+                            2 -> {
+                                currentOwner = newOwner
+                                currentCount = newCount
+                            }
+                            3 -> if (changesOwner && currentOwner != null) {
+                                schedule.setOwner(context, currentOwner)
+                                hasProof = true
+                            }
+                            4 -> if (currentOwner != null) {
+                                schedule.apply(context, settings.copy(
+                                    ownerKey = currentOwner,
+                                    dueCount = currentCount,
+                                    dueCountUpdatedAt = nowMillis,
+                                ), nowMillis)
+                                storedCount = hasProof
+                            }
+                        }
+                        if (step == restart) {
+                            // A new scheduler is the receiver in a new process.
+                            // The actual SharedPreferences and alarm are retained.
+                            schedule = RecallReminderSchedule()
+                            hasProof = false
+                        }
+                    }
+                    val expected = when {
+                        !hasProof || !storedCount -> generic
+                        currentCount == 0 -> null
+                        else -> "$currentCount cards due"
+                    }
+                    assertEquals("$operation boundary=$boundary restart=$restart",
+                        expected, deliveredText(at(19, 0), schedule))
+                    assertEquals(at(19, 0, day = 24), nextAlarm())
+                    assertEquals(1, shadowOf(manager).scheduledAlarms.size)
+                }
+            }
+        }
+    }
+
     private val generic = "A short review now keeps tomorrow’s queue lighter."
 
     private fun resetReminder() {
@@ -281,16 +356,20 @@ class RecallReminderReconciliationTest {
         context.getSharedPreferences("recall_reminder", Context.MODE_PRIVATE).edit().clear().commit()
     }
 
-    private fun textAt(now: Long): String = RecallReminderNotifications.body(
-        RecallReminderScheduler.currentDueCount(context, now),
+    private fun textAt(now: Long, schedule: RecallReminderSchedule = RecallReminderScheduler): String =
+        RecallReminderNotifications.body(
+        schedule.currentDueCount(context, now),
         generic = { generic },
         counted = { if (it == 1) "1 card due" else "$it cards due" },
     )
 
-    private fun deliveredText(now: Long): String? {
+    private fun deliveredText(
+        now: Long,
+        schedule: RecallReminderSchedule = RecallReminderScheduler,
+    ): String? {
         var text: String? = null
-        RecallReminderReceiver().deliver(context, now, RecallNotificationReadiness.READY) {
-            text = textAt(now)
+        RecallReminderReceiver().deliver(context, now, RecallNotificationReadiness.READY, schedule) {
+            text = textAt(now, schedule)
         }
         return text
     }

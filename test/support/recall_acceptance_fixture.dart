@@ -641,6 +641,9 @@ class AcceptanceReminderPlatform implements StudyReminderPlatform {
   Future<void> setOwner(String? ownerKey) async {}
 
   @override
+  Future<void> invalidateCount() async {}
+
+  @override
   Future<void> apply(
     StudyReminderSettings settings, {
     required int? dueCount,
@@ -670,6 +673,7 @@ Future<RecallDependencies> createSanitizedAcceptanceDependencies({
   required AcceptanceScenario scenario,
   DateTime? now,
   bool resetPreferences = true,
+  StudyReminderPlatform? reminderPlatform,
 }) async {
   // This separate acceptance entrypoint must never hydrate or mutate ordinary
   // app preferences from the localhost origin.
@@ -680,14 +684,17 @@ Future<RecallDependencies> createSanitizedAcceptanceDependencies({
   final store = LocalReviewStore();
   final prefs = RecallPrefsController(api: api);
   final reminder = StudyReminderController(
-    platform: AcceptanceReminderPlatform(),
+    platform: reminderPlatform ?? AcceptanceReminderPlatform(),
     clock: () => dataset.now.toLocal(),
   );
   final ownerId = api.currentUser?.id;
   if (ownerId != null) {
     await store.activateOwner(ownerId);
     await prefs.activateOwner(ownerId);
-    await reminder.initialize(ownerId: ownerId, apply: false);
+    await reminder.initialize(
+      ownerId: ownerId,
+      apply: reminderPlatform != null,
+    );
   } else {
     await prefs.releaseOwner();
     await reminder.initialize(apply: false);
@@ -699,6 +706,7 @@ Future<RecallDependencies> createSanitizedAcceptanceDependencies({
     store: store,
     prefs: prefs,
     clock: () => dataset.now,
+    withDueChange: reminderPlatform == null ? null : reminder.withDueChange,
     beforeSessionLoad: () async {
       final owner = api.currentUser;
       if (owner != null) {

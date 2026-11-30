@@ -25,6 +25,9 @@ class _FakeStudyReminderPlatform implements StudyReminderPlatform {
   Future<void> setOwner(String? ownerKey) async {}
 
   @override
+  Future<void> invalidateCount() async {}
+
+  @override
   Future<bool> requestPermission() async {
     permissionRequests++;
     return permissionGranted;
@@ -344,10 +347,12 @@ void main() {
     await controller.reconcile(
       ownerId: 'user-1',
       dueCount: 3,
+      dueCountUpdatedAt: controller.clock(),
       lastReviewedAt: null,
       reviewActivityKnown: true,
     );
     await controller.setEnabled(true);
+    expect(platform.appliedContexts.last.dueCount, 3);
     final cancellations = platform.cancellations;
 
     await controller.reconcile(
