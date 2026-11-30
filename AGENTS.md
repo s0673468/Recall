@@ -90,6 +90,11 @@ number must exceed the installed build. Web review ships from Recall Hub.
 - Any screen change: `visual-acceptance`, against the look-and-feel list above
   and `docs/design-language.md` (the house-style kit defines the family design).
 - Android build to put on German's phone: `job-android-delivery`.
+  Before a build goes to German's phone, run the `job-android-delivery` upgrade check
+  (`android-upgrade-check --old <his current build> --new <candidate> --start-emulator
+  --package com.german.health_anki_flutter`): same signer, higher versionCode, installed over the old build on a
+  throwaway no-GPU emulator, app data still there, app starts. Its PASS replaces the GPU
+  emulator + Terra hands-on for this personal app (German, 2026-11-30).
 - Pull request ready or stuck: `git-pr-babysit`; failing CI shard:
   `git-ci-flake-failure-miner`.
 - Project-local: `skills/anki-revision` for any card, flashcard, library or
