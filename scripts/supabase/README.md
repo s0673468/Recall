@@ -7,9 +7,9 @@ runtime directory, or an archived planning document.
 The files describe the deployed contract used by the Flutter client, the Anki
 importer, concept sync, flag tools, and review replay. They contain no project
 URL, API key, service-role key, or production data. The established owner UUID
-is schema data: mobile review/flag inserts omit `user_id`, and SQL-editor or
-service-role verification has no `auth.uid()`, so those two tables preserve the
-same owner default as the deployed single-user project and importer.
+is schema data. The six user-owned tables default to the signed-in account
+when `user_id` is omitted. SQL-editor and service-role sessions without an
+authenticated user keep the established sync owner as their fallback.
 
 ## Contract at a glance
 
@@ -24,7 +24,7 @@ same owner default as the deployed single-user project and importer.
 | `concept_nodes` | `node_id`, title, module, difficulty, update time | service-role concept sync |
 | `concept_pages` | title, HTML primer, optional SVG hero figure, `extra_figures` (JSON array of at most 3 `{svg, after_paragraph}` inline figures, default `[]`), update time | service-role primer authoring |
 | `deck_counts()` | due/new counts excluding deleted notes/cards and suspended cards | database RPC |
-| `apply_review(...)` | atomic newest-review-wins merge with accumulated counters; a review for a hard-deleted card is acknowledged with `0` and no log row | database RPC |
+| `apply_review(...)` | atomic newest-review-wins merge with accumulated counters; a review for a deleted card or one outside the resolved owner's account is acknowledged with `0` and no log row | database RPC |
 | `daily_review_stats(p_from date, p_to date)` | authenticated owner’s review counts, new cards, study seconds, and true retention per São Paulo study day | read-only database RPC |
 
 User-owned tables have row-level security. `concept_nodes` and `concept_pages`
@@ -58,6 +58,7 @@ Apply each file as one transaction, in this order:
 11. [`migrations/010_note_flags_like_reason.sql`](migrations/010_note_flags_like_reason.sql)
 12. [`migrations/011_notes_guid_c_collation.sql`](migrations/011_notes_guid_c_collation.sql)
 13. [`migrations/012_daily_review_stats.sql`](migrations/012_daily_review_stats.sql)
+14. [`migrations/013_owner_defaults.sql`](migrations/013_owner_defaults.sql)
 
 All migrations are idempotent. Re-running them preserves rows. `000` uses
 `CREATE TABLE IF NOT EXISTS`; it intentionally does not guess how to repair a
@@ -67,16 +68,18 @@ reports drift instead.
 
 ### Fresh project
 
-Create the isolated Recall Supabase project and configure Auth. Apply all thirteen
-migrations before running the importer or releasing a client. Then create the
+Create the isolated Recall Supabase project and configure Auth. Apply every
+migration before running the importer or releasing a client. Then create the
 private runtime environment with only `SUPABASE_URL`,
 `SUPABASE_SERVICE_KEY`, and `SUPABASE_USER_ID`; do not commit it.
 
 Create or restore the established owner in `auth.users` before applying the
 base migration, and keep the private runtime’s `SUPABASE_USER_ID` equal to the
-checked-in importer/schema owner. The importer supplies `user_id` explicitly;
-authenticated review and flag inserts rely on the table default while RLS still
-requires that owner to equal `auth.uid()`.
+checked-in importer/schema owner. The importer supplies `user_id` explicitly.
+`apply_review` writes the caller's owner ID explicitly, and signed-in flag
+inserts can use the table default. Row-level security still requires the row
+owner to equal `auth.uid()`. Review and flag rows must also match the card's
+owner, including writes made by maintenance tools without a signed-in user.
 
 ### Existing production project
 
@@ -94,6 +97,9 @@ Before an approved apply:
    every reported gap; do not treat a failure as permission to apply everything.
 3. Review only the migration files needed to close those gaps, in order.
 4. Apply one file at a time and stop on the first error.
+
+`013` validates existing review and flag links. If any link has a different
+owner from its card, the migration rolls back and preserves the rows.
 
 ## Verification
 
@@ -140,12 +146,20 @@ queued, and the pre-008 failure), checks that `009` backfills existing primers
 with `[]`, enforces the array/at-most-3 shape and leaves clients read-only, checks
 `011` mixed-case GUID paging, idempotency, rollback and collation drift, and
 checks `012` per-day calculations, account isolation, range validation, and
-rollback. The suite deletes the cluster. Without PostgreSQL binaries it skips
-unless `RECALL_REQUIRE_PG=1`. It never contacts Supabase.
+rollback. It checks `013` signed-in and no-JWT ownership, cross-account
+isolation, and rollback. The suite deletes the cluster. Without PostgreSQL
+binaries it skips unless `RECALL_REQUIRE_PG=1`. It never contacts Supabase.
 
 ## Rollback policy
 
 The safe rollback is intentionally asymmetric:
+
+- Roll back `013` with
+  [`rollback/013_restore_owner_defaults.sql`](rollback/013_restore_owner_defaults.sql).
+  It restores the deployed fixed defaults on all six owner columns and the
+  pre-013 review function and card links. Historical fresh installs had fixed
+  defaults only on `review_log` and `note_flags`; the rollback targets the
+  deployed schema. The verifier reports the old defaults until `013` is re-applied.
 
 - Roll back `012` with
   [`rollback/012_drop_daily_review_stats.sql`](rollback/012_drop_daily_review_stats.sql).
@@ -204,6 +218,5 @@ or column removal is destructive data work and outside these scripts.
 | `verify_apply_review.sql` and RPC rollback | matching Health verification/rollback SQL |
 
 The canonical copies remove machine/project identifiers, add explicit grants,
-and make DDL replayable. They retain the deployed single-user owner default
-because the app/RPC write shape and SQL-editor verification depend on it. The
-data model and shipped client/RPC behavior remain the same.
+and make DDL replayable. Migration `013` uses the signed-in owner for new rows
+and preserves the established fallback for sync and SQL-editor sessions.

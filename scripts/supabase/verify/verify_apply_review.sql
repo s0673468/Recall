@@ -15,6 +15,7 @@
 
 do $verify$
 declare
+  v_owner_id uuid := coalesce(auth.uid(), 'a0000000-0000-4000-8000-000000000001'::uuid);
   v_card_id bigint;
   v_reps0 integer; v_lapses0 integer; v_lr0 timestamptz;
   v_reps integer; v_lapses integer; v_lr timestamptz; v_stab real;
@@ -35,12 +36,13 @@ begin
     into v_card_id, v_reps0, v_lapses0, v_lr0
     from public.cards
    where deleted = false
+     and user_id = v_owner_id
    order by id
    limit 1
    for update;
 
   if v_card_id is null then
-    raise exception 'VERIFY FAILED: no non-deleted card to exercise';
+    raise exception 'VERIFY FAILED: no non-deleted card for the resolved owner to exercise';
   end if;
 
   ev := 'verify-' || gen_random_uuid()::text;

@@ -37,13 +37,13 @@ from pathlib import Path
 # The importer and Anki schema helpers are versioned together. Production may
 # invoke this file from a thin runtime wrapper, but it never imports mutable
 # installed-skill code.
-from anki_common import connect, deck_name_to_id
+from anki_common import DEFAULT_SUPABASE_OWNER, connect, deck_name_to_id
 
 LIVE_DB = os.environ.get(
     "ANKI_COLLECTION",
     os.path.expanduser("~/Library/Application Support/Anki2/User 1/collection.anki2"),
 )
-USER_ID = os.environ.get("SUPABASE_USER_ID", "a0000000-0000-4000-8000-000000000001")
+USER_ID = os.environ.get("SUPABASE_USER_ID", DEFAULT_SUPABASE_OWNER)
 LATEX = re.compile(
     r"\\\(|\\\[|\$\$"
 )  # math delimiters: inline \( … \), display \[ … \] / $$ … $$
