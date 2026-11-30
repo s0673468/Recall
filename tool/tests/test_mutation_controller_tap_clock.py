@@ -11,17 +11,23 @@ import mutation_sweep_recall as sweep
 
 
 class ControllerTapClockMutationTests(unittest.TestCase):
-    def test_c03_preserves_the_review_entry_and_retry_branches(self):
+    def test_c03_preserves_the_interval_check_and_retry_branches(self):
         mutation = next(m for m in sweep.MUTATIONS if m.id == 'C03')
-        before = '''final entry = retry == null
-    ? api.reviewEntry(
-        card,
-        engine.review(card, rating, now: reviewedAt),
-        elapsedMs: elapsedMs,
-      )
+        before = '''final outcome = retry == null
+    ? engine.review(card, rating, now: tapAt)
+    : null;
+final displayedInterval = presentation?.interval;
+if (displayedInterval != null &&
+    outcome?.due.difference(tapAt) != displayedInterval) {
+  _invalidateRatingPreview();
+  _showFlagNotice(ratingIntervalsChangedNotice);
+  return;
+}
+final entry = retry == null
+    ? api.reviewEntry(card, outcome!, elapsedMs: elapsedMs)
     : Map<String, dynamic>.from(retry.entry);
 '''
-        expected = before.replace('engine.review(card, rating, now: reviewedAt)',
+        expected = before.replace('engine.review(card, rating, now: tapAt)',
                                   'engine.review(card, rating)')
         workspace = TOOL.parent / '.dart_tool'
         workspace.mkdir(exist_ok=True)

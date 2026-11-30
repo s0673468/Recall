@@ -39,7 +39,12 @@ class StudyScreen extends StatelessWidget {
     this.nativeIos,
   });
 
-  KeyEventResult _handleReviewKey(FocusNode node, KeyEvent event) {
+  KeyEventResult _handleReviewKey(
+    FocusNode node,
+    KeyEvent event, {
+    required bool answerShown,
+    required ValueChanged<Rating> onRate,
+  }) {
     final keyboard = HardwareKeyboard.instance;
     if (keyboard.isControlPressed ||
         keyboard.isAltPressed ||
@@ -65,19 +70,19 @@ class StudyScreen extends StatelessWidget {
       // A focused button owns Space for activation. Only the study surface
       // consumes the review shortcut, preventing the default scroll action.
       if (!node.hasPrimaryFocus) return KeyEventResult.ignored;
-      if (controller.state.showBack) {
-        unawaited(_absorbRefusedSave(controller.rate(Rating.good)));
+      if (answerShown) {
+        onRate(Rating.good);
       } else {
         controller.flip();
       }
     } else if (event.logicalKey == LogicalKeyboardKey.digit1) {
-      unawaited(_absorbRefusedSave(controller.rate(Rating.again)));
+      onRate(Rating.again);
     } else if (event.logicalKey == LogicalKeyboardKey.digit2) {
-      unawaited(_absorbRefusedSave(controller.rate(Rating.hard)));
+      onRate(Rating.hard);
     } else if (event.logicalKey == LogicalKeyboardKey.digit3) {
-      unawaited(_absorbRefusedSave(controller.rate(Rating.good)));
+      onRate(Rating.good);
     } else if (event.logicalKey == LogicalKeyboardKey.digit4) {
-      unawaited(_absorbRefusedSave(controller.rate(Rating.easy)));
+      onRate(Rating.easy);
     } else {
       return KeyEventResult.ignored;
     }
@@ -298,6 +303,21 @@ class StudyScreen extends StatelessWidget {
         // Both controls participate in layout, so the real rating buttons
         // reserve their final height at every width and text scale. Inactive
         // controls are excluded from paint, semantics, pointer and focus input.
+        final intervals = s.showBack
+            ? controller.previewCurrentIntervals()
+            : const <Rating, Duration>{};
+        void rateFromPresentation(Rating rating) {
+          if (!s.showBack) return;
+          unawaited(
+            _absorbRefusedSave(
+              controller.rate(
+                rating,
+                presentation: (card: card, interval: intervals[rating]),
+              ),
+            ),
+          );
+        }
+
         final actions = IndexedStack(
           index: s.showBack ? 1 : 0,
           alignment: Alignment.topCenter,
@@ -322,9 +342,9 @@ class StudyScreen extends StatelessWidget {
               excluding: !s.showBack,
               child: RatingBar(
                 key: const ValueKey('study_rating_bar'),
-                onRate: (rating) =>
-                    unawaited(_absorbRefusedSave(controller.rate(rating))),
+                onRate: rateFromPresentation,
                 enabled: !controller.rateInFlight,
+                intervals: intervals,
               ),
             ),
           ],
@@ -382,7 +402,12 @@ class StudyScreen extends StatelessWidget {
         );
         return Focus(
           autofocus: true,
-          onKeyEvent: _handleReviewKey,
+          onKeyEvent: (node, event) => _handleReviewKey(
+            node,
+            event,
+            answerShown: s.showBack,
+            onRate: rateFromPresentation,
+          ),
           child: Builder(
             builder: (focusContext) => Listener(
               behavior: HitTestBehavior.opaque,

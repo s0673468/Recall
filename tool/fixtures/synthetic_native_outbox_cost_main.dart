@@ -30,11 +30,11 @@ const _enabled = bool.fromEnvironment('RECALL_SYNTHETIC_NATIVE_OUTBOX_COST');
 const _package = 'com.german.recall.syntheticbenchmark';
 const _storeBlob = 'afed19667175511fe97b5860b7aff2308b0487d5';
 const _baselineControllerSha =
-    '6103dc14520e25d78db349fa6ed19d74fe9e481f5e1cd6da3d3177a2eb483f07';
+    '72aa7e8f9ff0e40a4291e5a1d2fd8f7d68919f17302f0a24f18242989bc0ed6a';
 const _checkpointControllerSha =
-    '8d5f27704b2adb0a28e5bb91d4d39f2516c1d78b5703521c239ae6321fc0f5d2';
+    'cebf3ed305c01ce1f7da7f58057681b48f353df0840c557b4ebcabcedd0c2b51';
 const _checkpointPatchSha =
-    'c930d2ba8651460aa5ec0e12889b697b6be537d9a85f266418dcb248d112c05c';
+    'a55d4b4be18fd87a0393d44504d8cf99b56e69165cb2d27cd57177c6ea123bb9';
 
 void _require(bool condition) {
   if (!condition) throw StateError('synthetic_outbox_contract_refused');
@@ -355,7 +355,7 @@ Future<void> main() async {
   try {
     _require(_enabled && kDebugMode && Platform.isAndroid);
     _require(RegExp(r'^[0-9a-f]{40}$').hasMatch(_sourceCommit));
-    _require(_baseCommit == 'b37ceb4294b08a2d76d71091adeef6d72cae716d');
+    _require(_baseCommit == '4eac9a9b397ba6509ab87fd66c61d3c1d9f6a37a');
     _require(RegExp(r'^[0-9a-f]{64}$').hasMatch(_fixtureSha));
     _require(
       (_variant == 'baseline' &&
