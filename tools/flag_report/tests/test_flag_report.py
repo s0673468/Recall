@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import contextlib
 import io
+import os
 from pathlib import Path
 import sys
 import unittest
@@ -15,6 +16,7 @@ sys.path.insert(0, str(SCRIPT_DIR))
 import flag_report as report
 
 
+OWNER = "b0000000-0000-4000-8000-000000000002"
 FIXED_FLAGS = [
     {
         "card_id": 4,
@@ -175,12 +177,18 @@ class CollectionTests(unittest.TestCase):
     def test_collects_only_required_context_after_schema_preflight(self) -> None:
         calls: list[tuple[str, dict[str, str]]] = []
         with mock.patch.object(report, "_request", side_effect=self.request_fixture(calls)):
-            records = report.collect_records("https://example.invalid", "service-key")
+            records = report.collect_records("https://example.invalid", "service-key", OWNER)
 
         self.assertEqual([table for table, _ in calls[:3]], ["note_flags", "notes", "decks"])
-        self.assertEqual(calls[0][1], {"select": "card_id,guid,reason,flagged_at", "limit": "0"})
-        self.assertEqual(calls[1][1], {"select": "guid,front,deck_id", "limit": "0"})
-        self.assertEqual(calls[2][1], {"select": "deck_id,name", "limit": "0"})
+        self.assertEqual(calls[0][1], {
+            "select": "card_id,guid,reason,flagged_at", "user_id": f"eq.{OWNER}", "limit": "0",
+        })
+        self.assertEqual(calls[1][1], {
+            "select": "guid,front,deck_id", "user_id": f"eq.{OWNER}", "limit": "0",
+        })
+        self.assertEqual(calls[2][1], {
+            "select": "deck_id,name", "user_id": f"eq.{OWNER}", "limit": "0",
+        })
         self.assertEqual([record.reason for record in records], [
             "wrong", "wrong", "confusing", "too_long", "duplicate",
         ])
@@ -191,6 +199,68 @@ class CollectionTests(unittest.TestCase):
             self.assertIn(f"## {reason}", output)
         self.assertNotIn("private-user", output)
         self.assertNotIn("client_event_id", output)
+
+    def test_report_uses_only_the_configured_owner_for_shared_note_and_deck_ids(self) -> None:
+        for setting, owner in (
+            ({}, "a0000000-0000-4000-8000-000000000001"),
+            ({"SUPABASE_USER_ID": OWNER.upper()}, OWNER),
+            ({"SUPABASE_USER_ID": "invalid"}, None),
+            ({"SUPABASE_USER_ID": ""}, None),
+        ):
+            with self.subTest(setting=setting):
+                self.check_report_owner(setting, owner)
+
+    def check_report_owner(self, setting, owner) -> None:
+        owner_rows = {
+            "note_flags": [{**FIXED_FLAGS[2], "user_id": owner}],
+            "notes": [{**FIXED_NOTES[3], "user_id": owner}],
+            "decks": [{**FIXED_DECKS[0], "user_id": owner}],
+        }
+        other_owner = "c0000000-0000-4000-8000-000000000003"
+        other_rows = {
+            "note_flags": [
+                {**FIXED_FLAGS[2], "card_id": 6, "reason": "delete", "user_id": other_owner},
+            ],
+            "notes": [{**FIXED_NOTES[3], "front": "Other account front", "user_id": other_owner}],
+            "decks": [{**FIXED_DECKS[0], "name": "Other account deck", "user_id": other_owner}],
+        }
+
+        def request(url, key, *, table, params):
+            if params.get("limit") == "0":
+                return []
+            owner_filter = params.get("user_id")
+            return [
+                row for row in owner_rows[table] + other_rows[table]
+                if owner_filter is None or owner_filter == f"eq.{row['user_id']}"
+            ]
+
+        env = {
+            "SUPABASE_URL": "https://example.invalid",
+            "SUPABASE_SERVICE_KEY": "fixture",
+            **setting,
+        }
+        stdout = io.StringIO()
+        stderr = io.StringIO()
+        with (
+            mock.patch.dict(os.environ, env, clear=True),
+            mock.patch.object(report, "_load_local_env"),
+            mock.patch.object(report, "_request", side_effect=request) as requested,
+            contextlib.redirect_stdout(stdout),
+            contextlib.redirect_stderr(stderr),
+        ):
+            result = report.main([])
+
+        if owner is None:
+            self.assertEqual(result, 2)
+            self.assertIn("SUPABASE_USER_ID must be a valid owner UUID", stderr.getvalue())
+            requested.assert_not_called()
+            return
+
+        self.assertEqual(result, 0)
+        self.assertIn("Wrong front", stdout.getvalue())
+        self.assertIn("Portuguese", stdout.getvalue())
+        self.assertNotIn("Other account", stdout.getvalue())
+        self.assertNotIn("## delete (1)", stdout.getvalue())
 
     def test_one_tap_hide_reasons_are_part_of_the_live_set(self) -> None:
         rows = [{**FIXED_FLAGS[0], "reason": reason} for reason in ("dislike", "delete")]
@@ -212,7 +282,7 @@ class CollectionTests(unittest.TestCase):
 
         with mock.patch.object(report, "_request", side_effect=request):
             with self.assertRaisesRegex(report.DataContractError, "fixed live set"):
-                report.collect_records("https://example.invalid", "service-key")
+                report.collect_records("https://example.invalid", "service-key", OWNER)
 
         self.assertEqual([table for table, _ in calls], ["note_flags", "notes", "decks", "note_flags"])
 
@@ -227,7 +297,7 @@ class CollectionTests(unittest.TestCase):
 
         with mock.patch.object(report, "_request", side_effect=missing_note):
             with self.assertRaisesRegex(report.DataContractError, "missing note context"):
-                report.collect_records("https://example.invalid", "service-key")
+                report.collect_records("https://example.invalid", "service-key", OWNER)
 
 
 class PreflightTests(unittest.TestCase):
@@ -239,7 +309,7 @@ class PreflightTests(unittest.TestCase):
             side_effect=report.SupabaseRequestError("note_flags", 404),
         ):
             with self.assertRaisesRegex(report.SchemaPreflightError, "no report was written") as raised:
-                report.preflight_schema("https://example.invalid", "service-key")
+                report.preflight_schema("https://example.invalid", "service-key", OWNER)
 
         self.assertNotIn(secret_response, str(raised.exception))
 
@@ -272,7 +342,7 @@ class MainTests(unittest.TestCase):
 
         self.assertEqual(result, 0)
         request.assert_not_called()
-        self.assertIn("note_flags: card_id, guid, reason, flagged_at", stdout.getvalue())
+        self.assertIn("note_flags: card_id, guid, reason, flagged_at, user_id", stdout.getvalue())
 
 
 if __name__ == "__main__":

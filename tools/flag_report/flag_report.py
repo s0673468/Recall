@@ -22,7 +22,11 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from typing import Iterable, Mapping, Sequence
+from uuid import UUID
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "anki_revision"))
+
+from anki_common import DEFAULT_SUPABASE_OWNER
 
 FLAG_REASONS = ("wrong", "confusing", "too_long", "duplicate", "dislike", "delete", "like")
 REQUIRED_SCHEMA = {
@@ -168,7 +172,7 @@ def _request(
     return [dict(row) for row in payload]
 
 
-def preflight_schema(url: str, key: str) -> None:
+def preflight_schema(url: str, key: str, owner: str) -> None:
     """Prove the read-only table projections before fetching any report data."""
     for table, columns in REQUIRED_SCHEMA.items():
         try:
@@ -176,10 +180,10 @@ def preflight_schema(url: str, key: str) -> None:
                 url,
                 key,
                 table=table,
-                params={"select": ",".join(columns), "limit": "0"},
+                params={"select": ",".join(columns), "user_id": f"eq.{owner}", "limit": "0"},
             )
         except SupabaseRequestError as error:
-            required = ", ".join(columns)
+            required = ", ".join((*columns, "user_id"))
             raise SchemaPreflightError(
                 f"schema preflight failed for {table}; required columns: {required}; "
                 "no report was written",
@@ -228,7 +232,7 @@ def _parse_flag_rows(rows: Iterable[Mapping[str, object]]) -> list[tuple[str, st
     return parsed
 
 
-def fetch_flags(url: str, key: str) -> list[tuple[str, str, datetime]]:
+def fetch_flags(url: str, key: str, owner: str) -> list[tuple[str, str, datetime]]:
     """Read all flags in a stable page order without exposing raw rows."""
     rows: list[dict[str, object]] = []
     offset = 0
@@ -238,6 +242,7 @@ def fetch_flags(url: str, key: str) -> list[tuple[str, str, datetime]]:
             key,
             table="note_flags",
             params={
+                "user_id": f"eq.{owner}",
                 "status": "eq.open",
                 "select": "card_id,guid,reason,flagged_at",
                 "order": "flagged_at.asc,guid.asc",
@@ -281,6 +286,7 @@ def _as_deck_id(value: object) -> int:
 def fetch_context(
     url: str,
     key: str,
+    owner: str,
     guids: Iterable[str],
 ) -> tuple[dict[str, tuple[str, int]], dict[int, str]]:
     """Read only the flagged note fronts and the referenced deck names."""
@@ -295,6 +301,7 @@ def fetch_context(
             key,
             table="notes",
             params={
+                "user_id": f"eq.{owner}",
                 "select": "guid,front,deck_id",
                 "guid": _postgrest_in(batch),
                 "order": "guid.asc",
@@ -322,6 +329,7 @@ def fetch_context(
             key,
             table="decks",
             params={
+                "user_id": f"eq.{owner}",
                 "select": "deck_id,name",
                 "deck_id": _postgrest_in([str(deck_id) for deck_id in batch]),
                 "order": "deck_id.asc",
@@ -336,11 +344,11 @@ def fetch_context(
     return notes, decks
 
 
-def collect_records(url: str, key: str) -> list[FlagRecord]:
+def collect_records(url: str, key: str, owner: str) -> list[FlagRecord]:
     """Fetch and validate the complete report input before rendering."""
-    preflight_schema(url, key)
-    flags = fetch_flags(url, key)
-    notes, decks = fetch_context(url, key, (guid for guid, _, _ in flags))
+    preflight_schema(url, key, owner)
+    flags = fetch_flags(url, key, owner)
+    notes, decks = fetch_context(url, key, owner, (guid for guid, _, _ in flags))
 
     missing_notes = sum(guid not in notes for guid, _, _ in flags)
     if missing_notes:
@@ -463,7 +471,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.dry_run:
         print("flag_report: dry-run; no Supabase request made")
         for table, columns in REQUIRED_SCHEMA.items():
-            print(f"requires {table}: {', '.join(columns)}")
+            print(f"requires {table}: {', '.join((*columns, 'user_id'))}")
         return 0
 
     _load_local_env()
@@ -476,9 +484,14 @@ def main(argv: Sequence[str] | None = None) -> int:
             file=sys.stderr,
         )
         return 2
+    try:
+        owner = str(UUID(os.environ.get("SUPABASE_USER_ID", DEFAULT_SUPABASE_OWNER)))
+    except ValueError:
+        print("flag_report: SUPABASE_USER_ID must be a valid owner UUID", file=sys.stderr)
+        return 2
 
     try:
-        report = render_markdown(collect_records(supabase_url.rstrip("/"), service_key))
+        report = render_markdown(collect_records(supabase_url.rstrip("/"), service_key, owner))
     except FlagReportError as error:
         print(f"flag_report: {error}", file=sys.stderr)
         return 2
