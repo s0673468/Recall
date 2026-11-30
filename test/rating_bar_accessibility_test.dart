@@ -1,15 +1,19 @@
+import 'dart:async';
 import 'dart:math';
 import 'dart:ui' show SemanticsAction, Tristate;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:fsrs/fsrs.dart' show Rating;
+import 'package:fsrs/fsrs.dart' show Rating, defaultParameters;
 import 'package:health_anki_flutter/features/review/application/fsrs_engine.dart';
 import 'package:health_anki_flutter/features/review/application/review_controller.dart';
 import 'package:health_anki_flutter/features/review/application/review_state.dart';
 import 'package:health_anki_flutter/features/review/data/local_review_store.dart';
+import 'package:health_anki_flutter/features/review/data/models.dart';
 import 'package:health_anki_flutter/features/review/presentation/screens/study_screen.dart';
 import 'package:health_anki_flutter/features/review/presentation/widgets/rating_bar.dart';
+import 'package:health_anki_flutter/features/settings/application/recall_prefs_controller.dart';
+import 'package:health_anki_flutter/features/settings/domain/recall_prefs.dart';
 import 'package:house_style/house_style.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -170,12 +174,69 @@ void main() {
     },
   );
 
+  testWidgets('fetched FSRS settings refresh a revealed cached card', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    final now = DateTime.utc(2026, 10, 24, 12);
+    final card = testCard(
+      state: 2,
+      stability: 17,
+      difficulty: 8.2,
+      due: now,
+      lastReview: now.subtract(const Duration(days: 13)),
+    );
+    final api = _GatedFsrsApi([card]);
+    final queue = Completer<void>();
+    api.beforeQueue = () => queue.future;
+    final store = LocalReviewStore();
+    await store.saveSnapshot(decks: api.decks, queue: [card]);
+    final controller = ReviewController(
+      api: api,
+      store: store,
+      engine: FsrsEngine(),
+      clock: () => now,
+    );
+    addTearDown(controller.dispose);
+    final load = controller.load();
+    await api.started.future;
+    try {
+      controller.flip();
+      await tester.pumpWidget(_studySurface(controller));
+      final current = controller.state.current;
+      final bar = find.byType(RatingBar);
+      final before = tester.widget<RatingBar>(bar).intervals[Rating.good];
+      expect(before, isNotNull);
+      final weights = [...defaultParameters];
+      weights[8] = weights[8] / 2;
+      api.settings.complete(FsrsSettings(parameters: weights));
+      await tester.pump();
+      final after = tester.widget<RatingBar>(bar).intervals[Rating.good];
+      expect(after, isNot(before));
+      expect(
+        after,
+        controller.engine
+            .review(card, Rating.good, now: now)
+            .due
+            .difference(now),
+      );
+      expect(controller.state.current, same(current));
+      expect(await store.outbox(), isEmpty);
+    } finally {
+      if (!api.settings.isCompleted) api.settings.complete(null);
+      queue.complete();
+      await load;
+      await tester.pumpWidget(const SizedBox.shrink());
+    }
+  });
+
   for (final (rating, label) in _ratings) {
     testWidgets(
       'generated previews for $label match applied FSRS without writes',
       (tester) async {
         SharedPreferences.setMockInitialValues({});
         final now = DateTime.utc(2026, 10, 24, 12);
+        var wallClock = now;
         final random = Random(2817);
         final cards = [
           for (var i = 0; i < 24; i++)
@@ -200,11 +261,16 @@ void main() {
         ];
         final api = FakeRecallApi(cards)..failApplyReview = true;
         final store = LocalReviewStore();
+        final prefs = RecallPrefsController(api: api);
+        addTearDown(prefs.dispose);
+        await prefs.load();
+        await prefs.update(const RecallPrefs());
         final controller = ReviewController(
           api: api,
           engine: FsrsEngine(),
           store: store,
-          clock: () => now,
+          prefs: prefs,
+          clock: () => wallClock,
         );
         addTearDown(controller.dispose);
         await controller.load();
@@ -212,25 +278,59 @@ void main() {
             throw StateError('Synthetic offline fetch');
         await controller.refresh();
 
-        final surface = MaterialApp(
-          theme: buildHouseTheme(),
-          home: Scaffold(
-            body: StudyScreen(controller: controller, nativeIos: false),
-          ),
-        );
+        final surface = _studySurface(controller);
+        final ratingBar = find.byType(RatingBar);
         final ratedCards = <int>{};
+        var clockChangedAnInterval = false;
+        var configChangedAnInterval = false;
         for (var i = 0; i < cards.length; i++) {
           final card = controller.state.current!;
           ratedCards.add(card.id);
           final reviews = await store.outbox();
           final flags = await store.flagOutbox();
           final cardData = card.toJson();
+          final lastReview = card.lastReview;
+          final lead = Duration(seconds: 1 + random.nextInt(4));
+          if (lastReview != null) {
+            final elapsedDays = wallClock.difference(lastReview).inDays;
+            wallClock = lastReview
+                .add(Duration(days: elapsedDays + 1))
+                .subtract(lead);
+          }
           controller.flip();
-          final counts = _counts(controller.state);
           await tester.pumpWidget(surface);
-          final bar = tester.widget<RatingBar>(find.byType(RatingBar));
-          final shown = bar.intervals[rating]!;
-          expect(bar.intervals.keys, unorderedEquals(Rating.values));
+          final beforeAdvance = tester.widget<RatingBar>(ratingBar).intervals;
+          expect(beforeAdvance.keys, unorderedEquals(Rating.values));
+          final advance = lead + Duration(seconds: 1 + random.nextInt(4));
+          wallClock = wallClock.add(advance);
+          final counts = _counts(controller.state);
+          await tester.pump(advance);
+          final afterAdvance = tester.widget<RatingBar>(ratingBar).intervals;
+          clockChangedAnInterval |= _intervalsChanged(
+            beforeAdvance,
+            afterAdvance,
+          );
+          expect(afterAdvance, {
+            for (final choice in Rating.values)
+              choice: controller.engine
+                  .review(card, choice, now: wallClock)
+                  .due
+                  .difference(wallClock),
+          });
+          expect(_counts(controller.state), counts);
+          expect(await store.outbox(), reviews);
+          expect(await store.flagOutbox(), flags);
+
+          if (i % 3 != 0) {
+            final retention = prefs.value.desiredRetention == 0.97
+                ? 0.74
+                : 0.97;
+            await prefs.update(RecallPrefs(desiredRetention: retention));
+            await tester.pump();
+          }
+          final atTap = tester.widget<RatingBar>(ratingBar).intervals;
+          configChangedAnInterval |= _intervalsChanged(afterAdvance, atTap);
+          final shown = atTap[rating]!;
           final button = find.widgetWithText(FilledButton, label);
           expect(
             find.descendant(
@@ -250,13 +350,15 @@ void main() {
           final entry = (await store.outbox()).last;
           expect(entry['card_id'], card.id);
           expect(entry['rating'], rating.value);
-          expect(entry['last_review'], now.toIso8601String());
+          expect(entry['last_review'], wallClock.toIso8601String());
           expect(
-            DateTime.parse(entry['due'] as String).difference(now),
+            DateTime.parse(entry['due'] as String).difference(wallClock),
             shown,
             reason: 'card ${card.id}, state ${card.state}',
           );
         }
+        expect(clockChangedAnInterval, isTrue);
+        expect(configChangedAnInterval, isTrue);
         expect(ratedCards, unorderedEquals(cards.map((card) => card.id)));
         expect(controller.state.isDone, isTrue);
         await tester.pumpWidget(const SizedBox.shrink());
@@ -264,6 +366,29 @@ void main() {
     );
   }
 }
+
+class _GatedFsrsApi extends FakeRecallApi {
+  _GatedFsrsApi(super.queue);
+
+  final started = Completer<void>();
+  final settings = Completer<FsrsSettings?>();
+
+  @override
+  Future<FsrsSettings?> fetchFsrsSettings() {
+    started.complete();
+    return settings.future;
+  }
+}
+
+Widget _studySurface(ReviewController controller) => MaterialApp(
+  theme: buildHouseTheme(),
+  home: Scaffold(body: StudyScreen(controller: controller, nativeIos: false)),
+);
+
+bool _intervalsChanged(
+  Map<Rating, Duration> before,
+  Map<Rating, Duration> after,
+) => Rating.values.any((rating) => before[rating] != after[rating]);
 
 Object _counts(ReviewState state) => (
   state.dueRemaining,

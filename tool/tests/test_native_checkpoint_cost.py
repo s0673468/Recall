@@ -130,6 +130,16 @@ class ContractTests(unittest.TestCase):
     def test_wrong_variant_source_store_fixture_pid_count_refuse(self):
         for key,value in [('variant','checkpoint'),('source_commit','a'*40),('store_git_blob','b'*40),('fixture_sha256','c'*64),('pid',102),('pending_seeded',True),('patch_sha256',contract.PATCH_SHA)]:
             with self.subTest(key=key),self.assertRaises(contract.Refused):contract.validate({**receipt(),key:value},variant='baseline',count=128,pid=101,fixture_sha=FIXTURE)
+    def test_superseded_study_preview_profile_is_refused(self):
+        prior = {
+            'baseline_source_commit': 'b124cdce1c5d4e62e61ea12c10e8dbca9f96a644',
+            'controller_sha256': '6103dc14520e25d78db349fa6ed19d74fe9e481f5e1cd6da3d3177a2eb483f07',
+            'fixture_sha256': '459ea0bc4b6701f1c1c7b39cf5020e6df97fc7491b1952ad465ae371decc7db7',
+        }
+        for key, value in prior.items():
+            with self.subTest(key=key), self.assertRaises(contract.Refused):
+                contract.validate({**receipt(), key: value}, variant='baseline',
+                                  count=128, pid=101, fixture_sha=FIXTURE)
     def test_ack_counts_and_completion_are_required(self):
         for key in contract.COUNTS:
             data=receipt();data['counts'][key]=True
@@ -258,7 +268,7 @@ class PreparerTests(unittest.TestCase):
         # loading production files into the invented unit fixture. The pinned
         # ACK-batch experiment is independently source-bound before compilation.
         real=(TOOL/'fixtures/checkpoint-drain-only.patch').read_bytes()
-        self.assertEqual(H(real),'c930d2ba8651460aa5ec0e12889b697b6be537d9a85f266418dcb248d112c05c')
+        self.assertEqual(H(real),'651acbe539ba1e63a59143f5cfeb3d45ee754b55dd8a247e38497914dacc1844')
         self.assertEqual(prepare.apply_checkpoint(self.BASE,self.PATCH),self.RESULT)
         for data,payload in [(self.BASE+b'\n',self.PATCH),(self.BASE,self.PATCH+b'\n')]:
             with self.assertRaises(contract.Refused):prepare.apply_checkpoint(data,payload)
