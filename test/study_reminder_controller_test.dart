@@ -1,15 +1,18 @@
 import 'dart:async';
+import 'dart:math';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:health_anki_flutter/features/reminders/application/study_reminder_controller.dart';
+import 'package:health_anki_flutter/features/review/data/local_review_store.dart';
 
 class _FakeStudyReminderPlatform implements StudyReminderPlatform {
   bool permissionGranted = true;
   var permissionRequests = 0;
   final applied = <StudyReminderSettings>[];
   final appliedContexts = <({int? dueCount, bool studiedToday})>[];
+  DateTime? appliedCountTime;
   var cancellations = 0;
   var settingsOpens = 0;
   Object? cancelError;
@@ -17,6 +20,9 @@ class _FakeStudyReminderPlatform implements StudyReminderPlatform {
 
   int get operationCount =>
       permissionRequests + applied.length + cancellations + settingsOpens;
+
+  @override
+  Future<void> setOwner(String? ownerKey) async {}
 
   @override
   Future<bool> requestPermission() async {
@@ -32,8 +38,11 @@ class _FakeStudyReminderPlatform implements StudyReminderPlatform {
     StudyReminderSettings settings, {
     required int? dueCount,
     required bool studiedToday,
+    DateTime? dueCountUpdatedAt,
+    String? ownerKey,
   }) async {
     applied.add(settings);
+    appliedCountTime = dueCountUpdatedAt;
     appliedContexts.add((dueCount: dueCount, studiedToday: studiedToday));
     await beforeApply?.call();
   }
@@ -83,7 +92,9 @@ void main() {
     addTearDown(controller.dispose);
     await controller.initialize(ownerId: 'user-1');
     await controller.reconcile(
+      ownerId: 'user-1',
       dueCount: 3,
+      dueCountUpdatedAt: controller.clock(),
       lastReviewedAt: DateTime(2026, 8, 4, 12),
       reviewActivityKnown: true,
     );
@@ -129,6 +140,7 @@ void main() {
     addTearDown(controller.dispose);
     await controller.initialize(ownerId: 'user-1');
     await controller.reconcile(
+      ownerId: 'user-1',
       dueCount: 3,
       lastReviewedAt: DateTime(2026, 8, 4, 12),
       reviewActivityKnown: true,
@@ -185,6 +197,7 @@ void main() {
       addTearDown(controller.dispose);
       await controller.initialize(ownerId: 'user-1');
       await controller.reconcile(
+        ownerId: 'user-1',
         dueCount: 3,
         lastReviewedAt: DateTime(2026, 8, 4, 12),
         reviewActivityKnown: true,
@@ -194,6 +207,7 @@ void main() {
 
       await controller.activateOwner('user-1');
       await controller.reconcile(
+        ownerId: 'user-1',
         dueCount: 3,
         lastReviewedAt: DateTime(2026, 8, 4, 12),
         reviewActivityKnown: true,
@@ -204,43 +218,99 @@ void main() {
     },
   );
 
-  test('due zero cancels an already eligible reminder', () async {
+  test('only a fresh zero is sent to a scheduled reminder', () async {
     final platform = _FakeStudyReminderPlatform();
-    final controller = StudyReminderController(platform: platform);
+    final now = DateTime.utc(2026, 10, 23, 18);
+    final controller = StudyReminderController(
+      platform: platform,
+      clock: () => now,
+    );
     addTearDown(controller.dispose);
     await controller.initialize(ownerId: 'user-1');
     await controller.setEnabled(true);
-    await controller.reconcile(
-      dueCount: 4,
-      lastReviewedAt: DateTime(2026, 8, 4, 12),
-      reviewActivityKnown: true,
-    );
-    final cancellationsBeforeZero = platform.cancellations;
+    final cancellations = platform.cancellations;
 
-    await controller.reconcile(
-      dueCount: 0,
-      lastReviewedAt: null,
-      reviewActivityKnown: true,
-    );
-
-    expect(platform.cancellations, cancellationsBeforeZero + 1);
+    for (final stamp in <DateTime?>[
+      null,
+      now,
+      now.subtract(const Duration(days: 1)),
+    ]) {
+      await controller.reconcile(
+        ownerId: 'user-1',
+        dueCount: 0,
+        dueCountUpdatedAt: stamp,
+        lastReviewedAt: null,
+        reviewActivityKnown: true,
+      );
+      expect(platform.applied.last.enabled, isTrue);
+      expect(platform.appliedContexts.last.dueCount, stamp == now ? 0 : null);
+      expect(platform.appliedCountTime, stamp == now ? now : null);
+    }
+    expect(platform.cancellations, cancellations);
   });
 
-  test('unknown review activity suppresses reminder scheduling', () async {
-    final platform = _FakeStudyReminderPlatform();
-    final controller = StudyReminderController(platform: platform);
-    addTearDown(controller.dispose);
-    await controller.initialize(ownerId: 'user-1');
-    await controller.setEnabled(true);
+  test(
+    'an enabled reminder can be scheduled with unknown review activity',
+    () async {
+      final platform = _FakeStudyReminderPlatform();
+      final controller = StudyReminderController(platform: platform);
+      addTearDown(controller.dispose);
+      await controller.initialize(ownerId: 'user-1');
+      await controller.setEnabled(true);
 
-    await controller.reconcile(
-      dueCount: 4,
-      lastReviewedAt: null,
-      reviewActivityKnown: false,
-    );
+      await controller.reconcile(
+        ownerId: 'user-1',
+        dueCount: null,
+        lastReviewedAt: null,
+        reviewActivityKnown: false,
+      );
 
-    expect(platform.appliedContexts, isEmpty);
-  });
+      expect(platform.appliedContexts.single, (
+        dueCount: null,
+        studiedToday: false,
+      ));
+    },
+  );
+
+  test(
+    'a new owner starts with a generic reminder after another owner had zero',
+    () async {
+      SharedPreferences.setMockInitialValues({
+        'recall_study_reminder_enabled:sample-a': true,
+        'recall_study_reminder_enabled:sample-b': true,
+      });
+      final platform = _FakeStudyReminderPlatform();
+      final now = DateTime.utc(2026, 10, 23, 18);
+      final controller = StudyReminderController(
+        platform: platform,
+        clock: () => now,
+      );
+      addTearDown(controller.dispose);
+      await controller.activateOwner('sample-a');
+      await controller.reconcile(
+        ownerId: 'sample-a',
+        dueCount: 0,
+        dueCountUpdatedAt: now,
+        lastReviewedAt: null,
+        reviewActivityKnown: true,
+      );
+      expect(platform.appliedContexts.last.dueCount, 0);
+
+      await controller.activateOwner('sample-b');
+      await controller.reconcile(
+        ownerId: 'sample-a',
+        dueCount: 0,
+        dueCountUpdatedAt: now,
+        lastReviewedAt: null,
+        reviewActivityKnown: true,
+      );
+      expect(platform.applied.last.enabled, isTrue);
+      expect(platform.appliedContexts.last, (
+        dueCount: null,
+        studiedToday: false,
+      ));
+    },
+  );
 
   test(
     'studied today passes suppression while preserving future work',
@@ -253,7 +323,9 @@ void main() {
       final cancellationsBeforeToday = platform.cancellations;
 
       await controller.reconcile(
+        ownerId: 'user-1',
         dueCount: 4,
+        dueCountUpdatedAt: controller.clock(),
         lastReviewedAt: DateTime.now(),
         reviewActivityKnown: true,
       );
@@ -264,12 +336,13 @@ void main() {
     },
   );
 
-  test('unknown due work cancels a previously active reminder', () async {
+  test('unknown due work drops the count from an active reminder', () async {
     final platform = _FakeStudyReminderPlatform();
     final controller = StudyReminderController(platform: platform);
     addTearDown(controller.dispose);
     await controller.initialize(ownerId: 'user-1');
     await controller.reconcile(
+      ownerId: 'user-1',
       dueCount: 3,
       lastReviewedAt: null,
       reviewActivityKnown: true,
@@ -278,12 +351,77 @@ void main() {
     final cancellations = platform.cancellations;
 
     await controller.reconcile(
+      ownerId: 'user-1',
       dueCount: null,
       lastReviewedAt: null,
       reviewActivityKnown: true,
     );
-    expect(platform.cancellations, cancellations + 1);
+    expect(platform.cancellations, cancellations);
+    expect(platform.appliedContexts.last, (
+      dueCount: null,
+      studiedToday: false,
+    ));
   });
+
+  test(
+    'the latest owner snapshot supplies the reminder count, even with a short queue',
+    () async {
+      final platform = _FakeStudyReminderPlatform();
+      var now = DateTime.utc(2026, 10, 23, 16);
+      final updatedAt = now.subtract(const Duration(minutes: 10));
+      final controller = StudyReminderController(
+        platform: platform,
+        clock: () => now,
+      );
+      addTearDown(controller.dispose);
+      final store = LocalReviewStore(androidLocks: false);
+      const owner = 'sample-a';
+      await store.activateOwner(owner);
+      await controller.initialize(ownerId: owner);
+      await controller.setEnabled(true);
+
+      final random = Random(12);
+      for (var i = 0; i < 40; i++) {
+        final due = random.nextInt(20000) + 1;
+        await store.saveSnapshot(
+          decks: const [],
+          queue: const [],
+          globalDueCount: due,
+          globalDueUpdatedAt: updatedAt,
+        );
+        final snapshot = (await store.loadSnapshot())!;
+        await controller.reconcile(
+          ownerId: owner,
+          dueCount: snapshot.globalDueCount,
+          dueCountUpdatedAt: snapshot.globalDueUpdatedAt,
+          lastReviewedAt: null,
+          reviewActivityKnown: true,
+        );
+        expect(platform.appliedContexts.last.dueCount, due);
+        expect(platform.appliedCountTime, updatedAt);
+      }
+
+      await controller.reconcile(
+        ownerId: 'sample-b',
+        dueCount: 4,
+        dueCountUpdatedAt: updatedAt,
+        lastReviewedAt: null,
+        reviewActivityKnown: true,
+      );
+      expect(platform.appliedContexts.last.dueCount, isNot(4));
+
+      now = now.add(const Duration(days: 1));
+      await controller.reconcile(
+        ownerId: owner,
+        dueCount: 0,
+        dueCountUpdatedAt: updatedAt,
+        lastReviewedAt: null,
+        reviewActivityKnown: true,
+      );
+      expect(platform.appliedContexts.last.dueCount, isNull);
+      expect(platform.appliedCountTime, isNull);
+    },
+  );
 
   test('disabling forwards cancellation despite remaining work', () async {
     final platform = _FakeStudyReminderPlatform();
@@ -291,6 +429,7 @@ void main() {
     addTearDown(controller.dispose);
     await controller.initialize(ownerId: 'user-1');
     await controller.reconcile(
+      ownerId: 'user-1',
       dueCount: 3,
       lastReviewedAt: null,
       reviewActivityKnown: true,
@@ -311,6 +450,7 @@ void main() {
     await controller.initialize(ownerId: 'user-1');
     await controller.setEnabled(true);
     await controller.reconcile(
+      ownerId: 'user-1',
       dueCount: 3,
       lastReviewedAt: DateTime.utc(2026, 10, 23, 22),
       reviewActivityKnown: true,
@@ -328,7 +468,9 @@ void main() {
       await controller.setEnabled(true);
 
       await controller.reconcile(
+        ownerId: 'user-1',
         dueCount: 4,
+        dueCountUpdatedAt: controller.clock(),
         lastReviewedAt: DateTime.now().subtract(const Duration(days: 1)),
         reviewActivityKnown: true,
       );
@@ -345,7 +487,9 @@ void main() {
     addTearDown(controller.dispose);
     await controller.initialize(ownerId: 'user-1');
     await controller.reconcile(
+      ownerId: 'user-1',
       dueCount: 2,
+      dueCountUpdatedAt: controller.clock(),
       lastReviewedAt: DateTime.now().subtract(const Duration(days: 1)),
       reviewActivityKnown: true,
     );
@@ -364,6 +508,7 @@ void main() {
     addTearDown(controller.dispose);
     await controller.initialize(ownerId: 'user-1');
     await controller.reconcile(
+      ownerId: 'user-1',
       dueCount: 2,
       lastReviewedAt: DateTime.now().subtract(const Duration(days: 1)),
       reviewActivityKnown: true,
@@ -372,6 +517,7 @@ void main() {
     final appliedBeforeForce = platform.applied.length;
 
     await controller.reconcile(
+      ownerId: 'user-1',
       dueCount: 2,
       lastReviewedAt: DateTime.now().subtract(const Duration(days: 1)),
       reviewActivityKnown: true,
@@ -401,6 +547,7 @@ void main() {
             addTearDown(controller.dispose);
             await controller.initialize(ownerId: 'user-1');
             await controller.reconcile(
+              ownerId: 'user-1',
               dueCount: 3,
               lastReviewedAt: null,
               reviewActivityKnown: true,
@@ -416,6 +563,7 @@ void main() {
             final inFlight = changingSettings
                 ? controller.setTime(hour: 20, minute: 45)
                 : controller.reconcile(
+                    ownerId: 'user-1',
                     dueCount: 3,
                     lastReviewedAt: null,
                     reviewActivityKnown: true,
@@ -423,12 +571,14 @@ void main() {
                   );
             await applyStarted.future;
             final queuedCancellation = controller.reconcile(
+              ownerId: 'user-1',
               dueCount: 0,
               lastReviewedAt: null,
               reviewActivityKnown: true,
               force: true,
             );
             final queuedApply = controller.reconcile(
+              ownerId: 'user-1',
               dueCount: 7,
               lastReviewedAt: null,
               reviewActivityKnown: true,
@@ -454,6 +604,7 @@ void main() {
             }
 
             await controller.reconcile(
+              ownerId: 'user-1',
               dueCount: 9,
               lastReviewedAt: null,
               reviewActivityKnown: true,

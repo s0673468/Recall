@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -32,10 +33,13 @@ class StudyReminderSettings {
 abstract class StudyReminderPlatform {
   Future<bool> requestPermission();
   Future<void> openNotificationSettings();
+  Future<void> setOwner(String? ownerKey);
   Future<void> apply(
     StudyReminderSettings settings, {
     required int? dueCount,
     required bool studiedToday,
+    DateTime? dueCountUpdatedAt,
+    String? ownerKey,
   });
   Future<void> cancel();
 }
@@ -60,10 +64,18 @@ class MethodChannelStudyReminderPlatform implements StudyReminderPlatform {
   }
 
   @override
+  Future<void> setOwner(String? ownerKey) async {
+    if (!recallRunsAsNativeAndroid()) return;
+    await _channel.invokeMethod<void>('setOwner', ownerKey);
+  }
+
+  @override
   Future<void> apply(
     StudyReminderSettings settings, {
     required int? dueCount,
     required bool studiedToday,
+    DateTime? dueCountUpdatedAt,
+    String? ownerKey,
   }) async {
     if (!_isNativeMobile) return;
     await _channel.invokeMethod<void>('apply', {
@@ -72,6 +84,11 @@ class MethodChannelStudyReminderPlatform implements StudyReminderPlatform {
       'minute': settings.minute,
       'dueCount': dueCount,
       'studiedToday': studiedToday,
+      if (recallRunsAsNativeAndroid()) ...{
+        'ownerKey': ownerKey,
+        if (dueCountUpdatedAt != null)
+          'dueCountUpdatedAt': dueCountUpdatedAt.millisecondsSinceEpoch,
+      },
     });
   }
 
@@ -93,7 +110,11 @@ class StudyReminderController extends ChangeNotifier {
   final Future<SharedPreferences> Function() _prefsLoader;
   final DateTime Function() clock;
   String? _ownerId;
+  String? _ownerKey;
+  int _ownerGeneration = 0;
+  Future<void>? _nativeOwnerUpdate;
   int? _dueCount;
+  DateTime? _dueCountUpdatedAt;
   DateTime? _lastReviewedAt;
   bool _reviewActivityKnown = false;
   bool _initialized = false;
@@ -120,42 +141,83 @@ class StudyReminderController extends ChangeNotifier {
   Future<void> openNotificationSettings() =>
       platform.openNotificationSettings();
 
-  Future<void> initialize({String? ownerId, bool apply = true}) =>
-      _enqueue(() => _initialize(ownerId: ownerId, apply: apply));
-
-  Future<void> _initialize({String? ownerId, required bool apply}) async {
-    if (_initialized && _ownerId == ownerId) {
-      // Auth emits token-refresh and repeated signed-in events for the same
-      // account. Preserve the already reconciled local signals in that case;
-      // resetting them would cancel a valid reminder until the next refresh.
-      return;
+  Future<void> initialize({String? ownerId, bool apply = true}) {
+    if (_disposed || (_initialized && _ownerId == ownerId)) {
+      return Future<void>.value();
     }
-    if (apply) await platform.cancel();
-    _resetOwnerState();
-    if (ownerId == null) {
+    _selectOwner(ownerId);
+    final generation = _ownerGeneration;
+    final ownerUpdate = apply ? _recordNativeOwner() : Future<void>.value();
+    ownerUpdate.ignore();
+    return _enqueue(() async {
+      await ownerUpdate;
+      if (!_isCurrent(generation) || _initialized) return;
+      if (ownerId == null) {
+        if (apply) await platform.cancel();
+      } else {
+        final prefs = await _prefsLoader();
+        if (!_isCurrent(generation)) return;
+        final enabled = prefs.get(_key(_enabledKey, ownerId));
+        final hour = prefs.get(_key(_hourKey, ownerId));
+        final minute = prefs.get(_key(_minuteKey, ownerId));
+        final settings = StudyReminderSettings(
+          enabled: enabled is bool ? enabled : false,
+          hour: (hour is int ? hour : defaultHour).clamp(0, 23),
+          minute: (minute is int ? minute : defaultMinute).clamp(0, 59),
+        );
+        if (apply) {
+          if (settings.enabled) {
+            await _applyEligibility(settings: settings, force: true);
+          } else {
+            await platform.cancel();
+          }
+        }
+        if (!_isCurrent(generation)) return;
+        _value = settings;
+      }
+      if (!_isCurrent(generation)) return;
       _initialized = true;
       notifyListeners();
-      return;
-    }
-    final prefs = await _prefsLoader();
-    _ownerId = ownerId;
-    final enabled = prefs.get(_key(_enabledKey, ownerId));
-    final hour = prefs.get(_key(_hourKey, ownerId));
-    final minute = prefs.get(_key(_minuteKey, ownerId));
-    _value = StudyReminderSettings(
-      enabled: enabled is bool ? enabled : false,
-      hour: (hour is int ? hour : defaultHour).clamp(0, 23),
-      minute: (minute is int ? minute : defaultMinute).clamp(0, 59),
-    );
-    _initialized = true;
-    notifyListeners();
+    });
   }
 
-  void _resetOwnerState() {
+  /// Starts the native owner update immediately and waits for its receipt.
+  /// Account setup can start after it has safely forgotten the old count.
+  Future<void> recordOwner(String ownerId) {
+    if (_disposed) return Future<void>.value();
+    _selectOwner(ownerId);
+    return _recordNativeOwner();
+  }
+
+  Future<void> _recordNativeOwner() async {
+    final update = _nativeOwnerUpdate ??= platform.setOwner(_ownerKey);
+    try {
+      await update;
+    } catch (_) {
+      if (identical(_nativeOwnerUpdate, update)) _nativeOwnerUpdate = null;
+      rethrow;
+    }
+  }
+
+  void _selectOwner(String? ownerId) {
+    if (_ownerGeneration != 0 && _ownerId == ownerId) return;
+    _ownerGeneration++;
+    _nativeOwnerUpdate = null;
+    _initialized = false;
     _dayBoundaryTimer?.cancel();
     _dayBoundaryTimer = null;
-    _ownerId = null;
+    _ownerId = ownerId;
+    // Android only needs a per-session equality check. It never receives an
+    // account identifier or a token that can authenticate to the service.
+    final random = ownerId == null ? null : Random.secure();
+    _ownerKey = random == null
+        ? null
+        : List.generate(
+            16,
+            (_) => random.nextInt(256).toRadixString(16).padLeft(2, '0'),
+          ).join();
     _dueCount = null;
+    _dueCountUpdatedAt = null;
     _lastReviewedAt = null;
     _reviewActivityKnown = false;
     _lastAppliedSignature = null;
@@ -166,106 +228,114 @@ class StudyReminderController extends ChangeNotifier {
     );
   }
 
+  bool _isCurrent(int generation) =>
+      !_disposed && _ownerGeneration == generation;
+
   Future<void> activateOwner(String ownerId) => initialize(ownerId: ownerId);
 
-  Future<void> releaseOwner() => _enqueue(_releaseOwner);
+  Future<void> releaseOwner() => initialize();
 
-  Future<void> _releaseOwner() async {
-    try {
-      await platform.cancel();
-    } finally {
-      _dayBoundaryTimer?.cancel();
-      _dayBoundaryTimer = null;
-      _ownerId = null;
-      _dueCount = null;
-      _lastReviewedAt = null;
-      _reviewActivityKnown = false;
-      _lastAppliedSignature = null;
-      _initialized = true;
-      _value = const StudyReminderSettings(
-        enabled: false,
-        hour: defaultHour,
-        minute: defaultMinute,
-      );
-      notifyListeners();
-    }
+  Future<bool> setEnabled(bool enabled) {
+    final generation = _ownerGeneration;
+    return _enqueue(() => _setEnabled(enabled, generation));
   }
 
-  Future<bool> setEnabled(bool enabled) => _enqueue(() => _setEnabled(enabled));
-
-  Future<bool> _setEnabled(bool enabled) async {
+  Future<bool> _setEnabled(bool enabled, int generation) async {
+    if (!_isCurrent(generation)) return false;
     final ownerId = _requireOwner();
-    if (enabled && !await platform.requestPermission()) {
+    final allowed = !enabled || await platform.requestPermission();
+    if (!_isCurrent(generation)) return false;
+    if (!allowed) {
       _lastAppliedSignature = null;
       await platform.apply(
         _value.copyWith(enabled: false),
         dueCount: null,
         studiedToday: true,
+        ownerKey: _ownerKey,
       );
       return false;
     }
-    await _commit(_value.copyWith(enabled: enabled), ownerId: ownerId);
-    return true;
+    await _commit(_value.copyWith(enabled: enabled), ownerId, generation);
+    return _isCurrent(generation);
   }
 
-  Future<void> setTime({required int hour, required int minute}) =>
-      _enqueue(() => _setTime(hour: hour, minute: minute));
-
-  Future<void> _setTime({required int hour, required int minute}) async {
-    final ownerId = _requireOwner();
-    if (hour < 0 || hour > 23 || minute < 0 || minute > 59) {
-      throw RangeError('Reminder time must be a valid local time.');
-    }
-    await _commit(
-      _value.copyWith(hour: hour, minute: minute),
-      ownerId: ownerId,
-    );
+  Future<void> setTime({required int hour, required int minute}) {
+    final generation = _ownerGeneration;
+    return _enqueue(() async {
+      if (!_isCurrent(generation)) return;
+      final ownerId = _requireOwner();
+      if (hour < 0 || hour > 23 || minute < 0 || minute > 59) {
+        throw RangeError('Reminder time must be a valid local time.');
+      }
+      await _commit(
+        _value.copyWith(hour: hour, minute: minute),
+        ownerId,
+        generation,
+      );
+    });
   }
 
   /// Stops account-scoped delivery without erasing the user's preference.
   /// A later sign-in re-applies the saved setting during initialization.
-  Future<void> cancelPending() => _enqueue(() async {
-    _lastAppliedSignature = null;
-    await platform.cancel();
-  });
+  Future<void> cancelPending() {
+    final generation = _ownerGeneration;
+    return _enqueue(() async {
+      if (!_isCurrent(generation)) return;
+      _lastAppliedSignature = null;
+      await platform.cancel();
+    });
+  }
 
   /// Reconciles the account's preference with the privacy-safe study signals.
-  /// Unknown due count or review activity is treated as ineligible. A positive
-  /// workload allows native daily, count-free nudges until a new reconciliation
-  /// says otherwise. Studying suppresses today without removing tomorrow.
+  /// Android keeps the alarm armed and checks count freshness at delivery.
+  /// Missing or stale data permits a generic nudge. Known study activity
+  /// suppresses today without removing tomorrow.
   Future<void> reconcile({
     required int? dueCount,
     required DateTime? lastReviewedAt,
     required bool reviewActivityKnown,
+    DateTime? dueCountUpdatedAt,
+    required String ownerId,
     bool force = false,
-  }) => _enqueue(() async {
-    if (_disposed || _ownerId == null) return;
-    _dueCount = dueCount;
-    _lastReviewedAt = lastReviewedAt;
-    _reviewActivityKnown = reviewActivityKnown;
-    await _applyEligibility(force: force);
-    _armDayBoundaryTimer();
-  });
+  }) {
+    final generation = _ownerGeneration;
+    return _enqueue(() async {
+      if (!_isCurrent(generation) || !_initialized || ownerId != _ownerId) {
+        return;
+      }
+      _dueCount = dueCount;
+      _dueCountUpdatedAt = dueCountUpdatedAt;
+      _lastReviewedAt = lastReviewedAt;
+      _reviewActivityKnown = reviewActivityKnown;
+      await _applyEligibility(force: force);
+      if (_isCurrent(generation)) _armDayBoundaryTimer();
+    });
+  }
 
   String _requireOwner() {
     final ownerId = _ownerId;
-    if (ownerId == null) throw StateError('A signed-in owner is required.');
+    if (!_initialized || ownerId == null) {
+      throw StateError('A signed-in owner is required.');
+    }
     return ownerId;
   }
 
   String _key(String base, String ownerId) => '$base:$ownerId';
 
   Future<void> _commit(
-    StudyReminderSettings next, {
-    required String ownerId,
-  }) async {
+    StudyReminderSettings next,
+    String ownerId,
+    int generation,
+  ) async {
     // Apply first. If native delivery fails, don't persist a setting the app
     // could misleadingly show as active. Ineligible enabled preferences are
     // retained while the pending request is cancelled.
-    await _applyEligibility(settings: next, force: true, persistDisabled: true);
+    await _applyEligibility(settings: next, force: true);
+    if (_ownerGeneration != generation) return;
     SharedPreferences? prefs;
     try {
       prefs = await _prefsLoader();
+      if (_ownerGeneration != generation) return;
       final saved = await Future.wait([
         prefs.setBool(_key(_enabledKey, ownerId), next.enabled),
         prefs.setInt(_key(_hourKey, ownerId), next.hour),
@@ -275,6 +345,7 @@ class StudyReminderController extends ChangeNotifier {
         throw StateError('Reminder settings were not saved.');
       }
     } catch (_) {
+      if (_ownerGeneration != generation) rethrow;
       _lastAppliedSignature = null;
       // Native apply already ran. A failed save must not leave an alarm for
       // a change the caller will report as failed. Retry remains possible.
@@ -291,6 +362,7 @@ class StudyReminderController extends ChangeNotifier {
       }
       rethrow;
     }
+    if (_ownerGeneration != generation) return;
     _value = next;
     _armDayBoundaryTimer();
     notifyListeners();
@@ -299,19 +371,28 @@ class StudyReminderController extends ChangeNotifier {
   Future<void> _applyEligibility({
     StudyReminderSettings? settings,
     required bool force,
-    bool persistDisabled = false,
   }) async {
+    final generation = _ownerGeneration;
     final next = settings ?? _value;
+    if (!next.enabled && settings == null) return;
     final now = clock().toLocal();
     final studiedToday =
         _reviewActivityKnown &&
         _lastReviewedAt != null &&
         StudyDay.contains(_lastReviewedAt!, now);
+    final updatedAt = _dueCountUpdatedAt;
+    final fresh =
+        updatedAt != null &&
+        !updatedAt.isAfter(now) &&
+        now.difference(updatedAt) < const Duration(hours: 12) &&
+        StudyDay.contains(updatedAt, now);
+    final dueCount = fresh ? _dueCount : null;
     final signature = [
       next.enabled,
       next.hour,
       next.minute,
-      _dueCount,
+      dueCount,
+      updatedAt,
       _reviewActivityKnown,
       studiedToday,
       now.year,
@@ -322,25 +403,16 @@ class StudyReminderController extends ChangeNotifier {
     if (!force && signature == _lastAppliedSignature) return;
 
     try {
-      final dueCount = _dueCount;
-      if (!next.enabled) {
-        if (persistDisabled) {
-          await platform.apply(next, dueCount: dueCount, studiedToday: true);
-        } else {
-          await platform.cancel();
-        }
-      } else if (dueCount == null || dueCount <= 0 || !_reviewActivityKnown) {
-        await platform.cancel();
-      } else {
-        await platform.apply(
-          next,
-          dueCount: dueCount,
-          studiedToday: studiedToday,
-        );
-      }
-      _lastAppliedSignature = signature;
+      await platform.apply(
+        next,
+        dueCount: next.enabled ? dueCount : null,
+        studiedToday: studiedToday,
+        dueCountUpdatedAt: next.enabled && dueCount != null ? updatedAt : null,
+        ownerKey: _ownerKey,
+      );
+      if (_isCurrent(generation)) _lastAppliedSignature = signature;
     } catch (_) {
-      _lastAppliedSignature = null;
+      if (_isCurrent(generation)) _lastAppliedSignature = null;
       rethrow;
     }
   }
@@ -348,19 +420,20 @@ class StudyReminderController extends ChangeNotifier {
   void _armDayBoundaryTimer() {
     _dayBoundaryTimer?.cancel();
     // Native apply or preference persistence can finish after disposal.
-    if (_disposed || _ownerId == null) return;
+    final ownerId = _ownerId;
+    if (_disposed || ownerId == null) return;
     final now = clock().toLocal();
     final tomorrow = StudyDay.end(now);
     final delay = tomorrow.difference(now) + const Duration(milliseconds: 1);
     _dayBoundaryTimer = Timer(delay, () {
       _dayBoundaryTimer = null;
-      unawaited(
-        reconcile(
-          dueCount: _dueCount,
-          lastReviewedAt: _lastReviewedAt,
-          reviewActivityKnown: _reviewActivityKnown,
-        ),
-      );
+      reconcile(
+        dueCount: _dueCount,
+        dueCountUpdatedAt: _dueCountUpdatedAt,
+        ownerId: ownerId,
+        lastReviewedAt: _lastReviewedAt,
+        reviewActivityKnown: _reviewActivityKnown,
+      ).ignore();
     });
   }
 

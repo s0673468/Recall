@@ -6,6 +6,8 @@ data class RecallReminderSettings(
     val minute: Int,
     val dueCount: Int?,
     val studiedToday: Boolean,
+    val dueCountUpdatedAt: Long? = null,
+    val ownerKey: String? = null,
 )
 
 data class RecallWidgetSnapshot(val dueCount: Int, val updatedAtEpochMs: Long)
@@ -21,7 +23,10 @@ object RecallContracts {
 
     fun reminderSettings(arguments: Any?): RecallReminderSettings? {
         val values = arguments as? Map<*, *> ?: return null
-        if (values.keys != setOf("enabled", "hour", "minute", "dueCount", "studiedToday")) {
+        val requiredKeys = setOf("enabled", "hour", "minute", "dueCount", "studiedToday")
+        if (!values.keys.containsAll(requiredKeys) ||
+            !((requiredKeys + setOf("ownerKey", "dueCountUpdatedAt")).containsAll(values.keys))
+        ) {
             return null
         }
         val enabled = values["enabled"] as? Boolean ?: return null
@@ -33,8 +38,19 @@ object RecallContracts {
         if (hour !in 0..23 || minute !in 0..59 || (dueCount != null && dueCount < 0)) {
             return null
         }
-        return RecallReminderSettings(enabled, hour, minute, dueCount, studiedToday)
+        val ownerKey = reminderOwnerKey(values["ownerKey"])
+        if (values["ownerKey"] != null && ownerKey == null) return null
+        val updatedAt = values["dueCountUpdatedAt"]?.let(::exactLong)
+        if ("dueCountUpdatedAt" in values &&
+            (updatedAt == null || updatedAt <= 0 || dueCount == null || ownerKey == null)
+        ) return null
+        return RecallReminderSettings(enabled, hour, minute, dueCount, studiedToday, updatedAt, ownerKey)
     }
+
+    private val reminderOwnerKeyPattern = Regex("[0-9a-f]{32}")
+
+    fun reminderOwnerKey(value: Any?): String? =
+        (value as? String)?.takeIf(reminderOwnerKeyPattern::matches)
 
     fun widgetSnapshot(arguments: Any?): RecallWidgetSnapshot? {
         val values = arguments as? Map<*, *> ?: return null

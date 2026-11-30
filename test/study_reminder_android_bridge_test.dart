@@ -1,3 +1,5 @@
+import 'dart:async';
+
 // Synthetic owner/settings and a mocked Android method channel only.
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -49,24 +51,32 @@ void main() {
   test(
     'Android receives the exact eligibility and local reminder time',
     () async {
+      final updatedAt = DateTime.utc(2026, 10, 23, 18);
+      const ownerKey = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
+      await platform.setOwner(ownerKey);
       await platform.apply(
         const StudyReminderSettings(enabled: true, hour: 23, minute: 59),
         dueCount: 7,
         studiedToday: false,
+        dueCountUpdatedAt: updatedAt,
+        ownerKey: ownerKey,
       );
       await platform.apply(
         const StudyReminderSettings(enabled: false, hour: 0, minute: 0),
         dueCount: null,
         studiedToday: true,
       );
-      expect(calls.map((call) => call.method), ['apply', 'apply']);
+      expect(calls.map((call) => call.method), ['setOwner', 'apply', 'apply']);
       expect(calls.map((call) => call.arguments), [
+        ownerKey,
         {
           'enabled': true,
           'hour': 23,
           'minute': 59,
           'dueCount': 7,
           'studiedToday': false,
+          'ownerKey': ownerKey,
+          'dueCountUpdatedAt': updatedAt.millisecondsSinceEpoch,
         },
         {
           'enabled': false,
@@ -74,6 +84,7 @@ void main() {
           'minute': 0,
           'dueCount': null,
           'studiedToday': true,
+          'ownerKey': null,
         },
       ]);
     },
@@ -99,6 +110,7 @@ void main() {
         await platform.requestPermission();
       },
       platform.openNotificationSettings,
+      () => platform.setOwner(null),
       () => platform.apply(
         const StudyReminderSettings(enabled: true, hour: 19, minute: 0),
         dueCount: 7,
@@ -120,6 +132,7 @@ void main() {
     expect(calls.map((call) => call.method), [
       'requestPermission',
       'openSettings',
+      'setOwner',
       'apply',
       'cancel',
     ]);
@@ -136,6 +149,7 @@ void main() {
       addTearDown(controller.dispose);
       await controller.initialize(ownerId: 'synthetic-owner');
       await controller.reconcile(
+        ownerId: 'synthetic-owner',
         dueCount: 7,
         lastReviewedAt: null,
         reviewActivityKnown: true,
@@ -144,6 +158,7 @@ void main() {
 
       await controller.cancelPending();
       await controller.reconcile(
+        ownerId: 'synthetic-owner',
         dueCount: 7,
         lastReviewedAt: null,
         reviewActivityKnown: true,
@@ -168,7 +183,7 @@ void main() {
         clock: () => now,
       );
       addTearDown(controller.dispose);
-      var failApply = true;
+      var failApply = false;
       messenger.setMockMethodCallHandler(channel, (call) async {
         calls.add(call);
         if (call.method == 'apply' && failApply) {
@@ -177,8 +192,12 @@ void main() {
         return null;
       });
       await controller.initialize(ownerId: 'synthetic-owner');
+      calls.clear();
+      failApply = true;
       Future<void> reconcile() => controller.reconcile(
+        ownerId: 'synthetic-owner',
         dueCount: 7,
+        dueCountUpdatedAt: now,
         lastReviewedAt: null,
         reviewActivityKnown: true,
       );
@@ -187,9 +206,109 @@ void main() {
       failApply = false;
       await reconcile();
 
-      expect(calls.map((call) => call.method), ['cancel', 'apply', 'apply']);
-      expect(calls[1].arguments, calls[2].arguments);
+      expect(calls.map((call) => call.method), ['apply', 'apply']);
+      expect(calls[0].arguments, calls[1].arguments);
       expect(controller.value.enabled, isTrue);
+    },
+  );
+
+  for (final aCount in [0, 12]) {
+    test(
+      'owner changes before failed B preference setup (A count: $aCount)',
+      () async {
+        final now = DateTime.utc(2026, 10, 23, 18);
+        final bPrefsStarted = Completer<void>();
+        final bPrefs = Completer<SharedPreferences>();
+        var loadB = false;
+        final controller = StudyReminderController(
+          platform: platform,
+          clock: () => now,
+          prefsLoader: () {
+            if (!loadB) return SharedPreferences.getInstance();
+            // When B's own preference lookup starts, Android has already been
+            // told to replace the owner and invalidate any scheduled count.
+            expect(calls.single.method, 'setOwner');
+            bPrefsStarted.complete();
+            return bPrefs.future;
+          },
+        );
+        addTearDown(controller.dispose);
+        const a = 'synthetic-owner';
+        const b = 'synthetic-b';
+        await controller.activateOwner(a);
+        final aKey = calls.first.arguments;
+        await controller.reconcile(
+          ownerId: a,
+          dueCount: aCount,
+          dueCountUpdatedAt: now,
+          lastReviewedAt: null,
+          reviewActivityKnown: true,
+        );
+        expect((calls.last.arguments as Map)['dueCount'], aCount);
+        expect((calls.last.arguments as Map)['ownerKey'], aKey);
+        calls.clear();
+
+        loadB = true;
+        final switchResult = expectLater(
+          controller.activateOwner(b),
+          throwsStateError,
+        );
+        await bPrefsStarted.future;
+        expect(calls.single.arguments, isNot(aKey));
+        expect(calls.single.arguments, matches(RegExp(r'^[0-9a-f]{32}$')));
+        bPrefs.completeError(StateError('sample preference failure'));
+        await switchResult;
+        for (final owner in [a, b]) {
+          await controller.reconcile(
+            ownerId: owner,
+            dueCount: 4,
+            dueCountUpdatedAt: now,
+            lastReviewedAt: null,
+            reviewActivityKnown: true,
+          );
+        }
+        expect(calls.map((call) => call.method), ['setOwner']);
+        expect(controller.value.enabled, isFalse);
+      },
+    );
+  }
+
+  test(
+    'account setup waits for Android to record the replacement owner',
+    () async {
+      final ownerSent = Completer<void>();
+      final ownerSaved = Completer<void>();
+      final controller = StudyReminderController(platform: platform);
+      addTearDown(controller.dispose);
+      await controller.activateOwner('synthetic-owner');
+      final previousOwner = calls.first.arguments;
+      calls.clear();
+
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        calls.add(call);
+        if (call.method == 'setOwner') {
+          ownerSent.complete();
+          await ownerSaved.future;
+        }
+        return null;
+      });
+
+      var setupStarted = false;
+      Future<void> signInWithFailedSetup() async {
+        await controller.recordOwner('synthetic-b');
+        setupStarted = true;
+        throw StateError('sample account preference setup failure');
+      }
+
+      final result = expectLater(signInWithFailedSetup(), throwsStateError);
+      await ownerSent.future;
+      expect(setupStarted, isFalse);
+      expect(calls.single.arguments, isNot(previousOwner));
+      ownerSaved.complete();
+      await result;
+      expect(setupStarted, isTrue);
+      expect(controller.value.enabled, isFalse);
+      expect(calls.map((call) => call.method), ['setOwner']);
     },
   );
 
@@ -204,11 +323,14 @@ void main() {
       try {
         await controller.initialize(ownerId: 'synthetic-owner');
         await controller.reconcile(
+          ownerId: 'synthetic-owner',
           dueCount: 7,
+          dueCountUpdatedAt: now,
           lastReviewedAt: now,
           reviewActivityKnown: true,
         );
         expect(calls.last.method, 'apply');
+        final ownerKey = calls.first.arguments;
         expect((calls.last.arguments as Map)['studiedToday'], isTrue);
         calls.clear();
 
@@ -221,14 +343,19 @@ void main() {
           'enabled': true,
           'hour': 19,
           'minute': 0,
-          'dueCount': 7,
+          'dueCount': null,
           'studiedToday': false,
+          'ownerKey': ownerKey,
         });
         // Signing out must cancel the timer rearmed for the following midnight.
         await controller.releaseOwner();
         now = DateTime.utc(2027, 1, 2, 3);
         await tester.pump(const Duration(days: 1));
-        expect(calls.map((call) => call.method), ['apply', 'cancel']);
+        expect(calls.map((call) => call.method), [
+          'apply',
+          'setOwner',
+          'cancel',
+        ]);
       } finally {
         controller.dispose();
         debugDefaultTargetPlatformOverride = null;

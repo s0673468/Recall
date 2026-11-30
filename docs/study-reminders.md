@@ -5,19 +5,21 @@ app, a network request, or another count refresh to schedule tomorrow.
 
 ## Eligibility and daily suppression
 
-- An enabled setting plus a known positive workload and known review activity
-  permits daily reminders. Native preferences retain only eligibility, the local
-  reminder time, the pending alarm time and a study-day suppression marker.
-- Zero or unknown workload, unknown review activity, account release and disabling
-  reminders cancel delivery and remove recurrence eligibility. No work is inferred
-  from an unknown count. A later positive refresh can enable recurrence again.
-- A reminder always uses the existing neutral message without a count. Yesterday's
-  positive workload permits tomorrow's neutral nudge until a later reconciliation
-  says otherwise; it is not a claim that the old count is still accurate. Android
-  neither refreshes server data nor estimates when future cards become due.
-- Studying with work remaining dismisses a posted reminder and suppresses the rest
-  of that study day, while leaving the next eligible day's alarm scheduled. If the
-  last known workload becomes zero, reminders remain silent until a positive refresh.
+- Enabled reminders stay scheduled while the account is active. Recall
+  reconciles its local count after loading or changing review state. Account
+  release and disabling reminders cancel the alarm.
+- Android rereads the most recent local count and its source timestamp when the
+  alarm fires. A positive count is shown only within 12 hours of the snapshot
+  and on the same São Paulo study day, and only when the count's session marker
+  matches the signed-in owner's marker. An eligible reminder with an unknown,
+  stale or mismatched count uses the generic message. A fresh zero skips that delivery and
+  keeps the next day scheduled. The alarm never reads card content or
+  fetches server data. On a switch the app replaces the random session marker
+  and clears the old count before loading account preferences. A pending alarm
+  can still deliver generic text during setup or if setup fails. Sign-out also
+  cancels the alarm. The reminder does not store an account identifier.
+- Studying with work remaining dismisses a posted reminder and suppresses the
+  rest of that study day. The next eligible day's alarm stays scheduled.
 - Study-day suppression resets at midnight America/Sao_Paulo, matching Recall's
   study-day contract. The reminder's configured wall-clock time uses the device's
   local timezone. Delivery records the study day durably before posting; a failed
@@ -48,11 +50,13 @@ writes are added.
 `RecallReminderRecurrenceTest` uses real Android preferences and Robolectric alarms
 on API 28/35, with repeated receiver dispatch and no further Dart apply. It covers
 several ignored days, daily deduplication, study suppression with tomorrow retained,
-zero/unknown/disabled state, reboot/update restore, blocked notifications, permission
+zero and disabled state, reboot/update restore, blocked notifications, permission
 revocation during posting, stale/early alarms, changed time and device-zone differences.
 The controller/bridge tests cover transfer of today's study suppression, the BRT
 boundary, settings, unknown state, permission denial and persistence failures.
-Tests assert state and delivery behavior, not text or layout. Instrumentation tests
+The reconciliation test also checks count freshness and the notification copy
+selected for known and unknown counts across synthetic sign-ins, sign-outs,
+switches, syncs, ratings, setup failures and deliveries. Instrumentation tests
 also cover actual notification posting when permitted, but require a device run.
 
 A real two-day delivery is not proven by clock-controlled tests. To prove it:

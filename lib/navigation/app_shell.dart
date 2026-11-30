@@ -114,15 +114,21 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
 
   void _reconcileStudyReminder({bool force = false}) {
     final reminder = widget.reminder;
-    if (reminder == null || widget.controller.currentUser == null) return;
-    unawaited(
-      reminder.reconcile(
-        dueCount: widget.controller.state.globalDueCount,
-        lastReviewedAt: widget.controller.state.lastReviewedAt,
-        reviewActivityKnown: widget.controller.state.reviewActivityKnown,
-        force: force,
-      ),
-    );
+    final controller = widget.controller;
+    final ownerId = controller.currentUser?.id;
+    if (reminder == null || ownerId == null) return;
+    final localOwner = controller.store.isActiveOwner(ownerId);
+    final state = controller.state;
+    reminder
+        .reconcile(
+          ownerId: ownerId,
+          dueCount: localOwner ? state.globalDueCount : null,
+          dueCountUpdatedAt: localOwner ? state.globalDueUpdatedAt : null,
+          lastReviewedAt: localOwner ? state.lastReviewedAt : null,
+          reviewActivityKnown: localOwner && state.reviewActivityKnown,
+          force: force,
+        )
+        .ignore();
   }
 
   void _openCardSearch() {

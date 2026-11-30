@@ -2,11 +2,16 @@ package com.german.health_anki_flutter
 
 import android.app.AlarmManager
 import android.content.Context
+import android.content.ContextWrapper
+import java.time.Instant
+import java.time.ZoneId
 import java.util.Calendar
 import java.util.TimeZone
+import kotlin.random.Random
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertThrows
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -25,7 +30,8 @@ class RecallReminderReconciliationTest {
     private lateinit var originalZone: TimeZone
     private var nowMillis = 0L
     private val brt = TimeZone.getTimeZone("America/Sao_Paulo")
-    private val settings = RecallReminderSettings(true, 19, 0, 3, false)
+    private val owner = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    private val settings = RecallReminderSettings(true, 19, 0, 3, false, ownerKey = owner)
 
     @Before
     fun setUp() {
@@ -33,6 +39,7 @@ class RecallReminderReconciliationTest {
         TimeZone.setDefault(brt)
         context = RuntimeEnvironment.getApplication()
         context.getSharedPreferences("recall_reminder", Context.MODE_PRIVATE).edit().clear().commit()
+        RecallReminderScheduler.setOwner(context, owner)
         manager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
         nowMillis = at(18, 0)
         ShadowAlarmManager.setCanScheduleExactAlarms(false)
@@ -120,15 +127,172 @@ class RecallReminderReconciliationTest {
     }
 
     @Test
-    fun disablingOrLosingDueWorkPreventsRestore() {
-        for (ineligible in listOf(settings.copy(enabled = false), settings.copy(dueCount = 0))) {
-            apply(settings)
-            apply(ineligible)
-            RecallReminderScheduler.restore(context, nowMillis)
-
-            assertEquals(0, shadowOf(manager).scheduledAlarms.size)
-            assertFalse(RecallReminderScheduler.consume(context, at(19, 0)))
+    fun notificationReadsTheLatestCountAndNeverPrintsAnUnknownOrStaleCount() {
+        val random = Random(53)
+        val delivery = at(19, 0)
+        for (dueCount in listOf(1, 12) + List(32) { random.nextInt(2, 20_001) }) {
+            apply(settings.copy(dueCount = dueCount, dueCountUpdatedAt = nowMillis))
+            assertEquals(dueCount, RecallReminderScheduler.currentDueCount(context, delivery))
+            val unit = if (dueCount == 1) "card" else "cards"
+            assertEquals("$dueCount $unit due", textAt(delivery))
+            assertEquals(generic, textAt(at(19, 0, day = 24)))
         }
+
+        for (unknown in listOf(
+            settings.copy(dueCount = null),
+            settings.copy(dueCountUpdatedAt = null),
+            settings.copy(dueCountUpdatedAt = at(20, 0)),
+        )) {
+            apply(unknown)
+            assertEquals(generic, textAt(delivery))
+        }
+
+        apply(settings.copy(dueCount = 12, dueCountUpdatedAt = nowMillis))
+        println("Reminder sample: ${textAt(delivery)}")
+        RecallReminderScheduler.cancel(context)
+        assertEquals(generic, textAt(delivery))
+    }
+
+    @Test
+    fun failedNewOwnerSetupCannotDeliverThePreviousOwnersCountOrSuppressWithZero() {
+        for (previousCount in listOf(0, 12)) {
+            for (failScheduling in listOf(false, true)) {
+                resetReminder()
+                RecallReminderScheduler.setOwner(context, owner)
+                val a = settings.copy(dueCount = previousCount, dueCountUpdatedAt = nowMillis)
+                apply(a)
+                assertEquals(previousCount, RecallReminderScheduler.currentDueCount(context, nowMillis))
+
+                val b = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+                RecallReminderScheduler.setOwner(context, b)
+                if (failScheduling) {
+                    val brokenContext = object : ContextWrapper(context) {
+                        override fun getSystemService(name: String): Any? {
+                            check(name != Context.ALARM_SERVICE) { "synthetic alarm failure" }
+                            return super.getSystemService(name)
+                        }
+                    }
+                    assertThrows(IllegalStateException::class.java) {
+                        RecallReminderScheduler.apply(
+                            brokenContext, a.copy(ownerKey = b, dueCount = 7), nowMillis,
+                        )
+                    }
+                }
+                // If B's preferences fail, there is no B apply. A queued A
+                // apply must leave the pending alarm generic in either case.
+                apply(a)
+                val body = deliveredText(at(19, 0))
+                assertEquals(generic, body)
+                println("Reminder sample after owner switch: $body")
+            }
+        }
+    }
+
+    @Test
+    fun countOwnerMustMatchTheCurrentOwnerEvenIfAnOldRecordStillExists() {
+        val prefs = context.getSharedPreferences("recall_reminder", Context.MODE_PRIVATE)
+        apply(settings.copy(dueCount = 12, dueCountUpdatedAt = nowMillis))
+        assertEquals("12 cards due", textAt(nowMillis))
+        prefs.edit().putString("owner_key", "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb").commit()
+        assertEquals(generic, textAt(nowMillis))
+        prefs.edit().remove("owner_key").commit()
+        assertEquals(generic, textAt(nowMillis))
+    }
+
+    @Test
+    fun generatedSessionsOnlyDeliverTheCurrentFreshSnapshot() {
+        val random = Random(711)
+        val zone = ZoneId.of("America/Sao_Paulo")
+        repeat(6) { sequence ->
+            resetReminder()
+            var now = nowMillis
+            var signedIn: String? = null
+            var armed = false
+            var snapshot: Pair<Int, Long>? = null
+            var previous: RecallReminderSettings? = null
+            repeat(36) { step ->
+                when (random.nextInt(7)) {
+                    0, 1 -> {
+                        signedIn = (sequence * 36 + step).toString(16).padStart(32, '0')
+                        RecallReminderScheduler.setOwner(context, signedIn)
+                        snapshot = null
+                        // A failed preference setup leaves any pending alarm generic.
+                        if (random.nextBoolean()) {
+                            RecallReminderScheduler.apply(context, settings.copy(
+                                ownerKey = signedIn, dueCount = null,
+                            ), now)
+                            armed = true
+                        }
+                    }
+                    2 -> {
+                        signedIn = null
+                        RecallReminderScheduler.setOwner(context, null)
+                        RecallReminderScheduler.cancel(context)
+                        armed = false
+                        snapshot = null
+                    }
+                    3, 4 -> if (signedIn != null && armed) {
+                        val old = snapshot
+                        snapshot = if (old != null && random.nextBoolean()) {
+                            // Ratings adjust the locally known count without
+                            // claiming that the full snapshot was fetched again.
+                            (old.first - 1).coerceAtLeast(0) to old.second
+                        } else {
+                            random.nextInt(13) to now
+                        }
+                        val (count, fetchedAt) = requireNotNull(snapshot)
+                        val current = settings.copy(
+                            ownerKey = signedIn, dueCount = count, dueCountUpdatedAt = fetchedAt,
+                        )
+                        RecallReminderScheduler.apply(context, current, now)
+                        previous = current
+                    }
+                    5 -> previous?.takeIf { it.ownerKey != signedIn }?.let {
+                        RecallReminderScheduler.apply(context, it, now)
+                    }
+                    else -> if (armed) {
+                        val target = nextAlarm()
+                        now = target + random.nextInt(45) * 60_000L
+                        val sameDay = { timestamp: Long ->
+                            Instant.ofEpochMilli(timestamp).atZone(zone).toLocalDate() ==
+                                Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
+                        }
+                        val due = snapshot?.takeIf {
+                            signedIn != null && now - it.second in 0 until 12 * 3_600_000L &&
+                                sameDay(it.second)
+                        }?.first
+                        val expected = when {
+                            !sameDay(target) || due == 0 -> null
+                            due == null -> generic
+                            due == 1 -> "1 card due"
+                            else -> "$due cards due"
+                        }
+                        assertEquals("sequence $sequence, step $step", expected, deliveredText(now))
+                    }
+                }
+            }
+        }
+    }
+
+    private val generic = "A short review now keeps tomorrow’s queue lighter."
+
+    private fun resetReminder() {
+        RecallReminderScheduler.cancel(context)
+        context.getSharedPreferences("recall_reminder", Context.MODE_PRIVATE).edit().clear().commit()
+    }
+
+    private fun textAt(now: Long): String = RecallReminderNotifications.body(
+        RecallReminderScheduler.currentDueCount(context, now),
+        generic = { generic },
+        counted = { if (it == 1) "1 card due" else "$it cards due" },
+    )
+
+    private fun deliveredText(now: Long): String? {
+        var text: String? = null
+        RecallReminderReceiver().deliver(context, now, RecallNotificationReadiness.READY) {
+            text = textAt(now)
+        }
+        return text
     }
 
     private fun apply(value: RecallReminderSettings) =
