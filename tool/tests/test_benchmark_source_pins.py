@@ -1,16 +1,9 @@
-"""Benchmark source pins must match the current tree.
-
-The synthetic benchmark workflows are path-filtered and optional, so a PR that
-changes a pinned app file does not run them. These checks run in the required
-tool tests instead: a change to a pinned file fails here, in its own PR, with
-the pin to refresh. Re-pin by regenerating the pinned value; for the review
-controller also regenerate tool/fixtures/checkpoint-drain-only.patch against
-the new controller (see tool/fixtures/README-native-checkpoint-cost.md).
-"""
+"""Check live cold-start inputs and the frozen checkpoint experiment."""
 import hashlib
-from pathlib import Path
+import subprocess
 import sys
 import unittest
+from pathlib import Path
 
 TOOL = Path(__file__).resolve().parents[1]
 ROOT = TOOL.parent
@@ -22,6 +15,12 @@ import prepare_native_checkpoint_cost as prepare
 
 def source(relative: str) -> bytes:
     return (ROOT / relative).read_bytes()
+
+
+def pinned_source(relative: str) -> bytes:
+    return subprocess.check_output(
+        ['git', '-C', str(ROOT), 'show', f'{contract.SOURCE}:{relative}'],
+    )
 
 
 class BenchmarkSourcePinTests(unittest.TestCase):
@@ -36,8 +35,8 @@ class BenchmarkSourcePinTests(unittest.TestCase):
                           cold.pubspec_pin_sha(source('pubspec.yaml')), cold.BASE_PUBSPEC_SHA)
 
     def test_native_cost_controller_store_fixture_and_patch(self):
-        controller = source(prepare.CONTROLLER)
-        store = source(prepare.STORE)
+        controller = pinned_source(prepare.CONTROLLER)
+        store = pinned_source(prepare.STORE)
         self.assertPinned('native_checkpoint_contract.BASE_CONTROLLER', prepare.CONTROLLER,
                           cold.sha(controller), contract.BASE_CONTROLLER)
         self.assertPinned('native_checkpoint_contract.STORE_SHA', prepare.STORE,

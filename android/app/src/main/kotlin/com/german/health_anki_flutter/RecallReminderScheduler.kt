@@ -22,9 +22,8 @@ internal data class RecallReminderCount(
     val updatedAt: Long,
 )
 
-/// Each Android process must get a new owner proof from the running auth
-/// client. A cold receiver can restore the alarm from disk but cannot use the
-/// previous process's account proof, even when both stored keys still match.
+/// Writes require a live owner. A cold receiver may read a candidate, but
+/// needs independent proof from the saved session before using its count.
 internal open class RecallReminderSchedule {
     private var verifiedOwner: String? = null
 
@@ -167,11 +166,15 @@ internal open class RecallReminderSchedule {
     internal fun currentDueCount(context: Context, nowMillis: Long): Int? =
         countCandidate(context, nowMillis)?.count
 
-    internal fun countCandidate(context: Context, nowMillis: Long): RecallReminderCount? {
+    internal fun countCandidate(
+        context: Context,
+        nowMillis: Long,
+        allowSavedOwner: Boolean = false,
+    ): RecallReminderCount? {
         val prefs = preferences(context)
         if (!prefs.getBoolean(activeKey, false)) return null
         val signedInOwner = prefs.getString(ownerKey, null) ?: return null
-        if (verifiedOwner != signedInOwner ||
+        if ((!allowSavedOwner && verifiedOwner != signedInOwner) ||
             prefs.getString(countOwnerKey, null) != signedInOwner
         ) return null
         val dueCount = prefs.getInt(dueCountKey, -1)

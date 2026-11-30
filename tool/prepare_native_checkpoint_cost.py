@@ -1,10 +1,11 @@
 """One new technical source copy per variant, no build or SDK invocation."""
 import argparse
-import hashlib
 import json
 import os
-from pathlib import Path
 import re
+import subprocess
+from pathlib import Path
+
 import measure_android_cold_start as cold
 import native_checkpoint_contract as contract
 
@@ -38,11 +39,23 @@ def apply_checkpoint(data,patch):
 
 
 def prepare(args):
-    cold.require_ci();contract.require(re.fullmatch('[0-9a-f]{40}',args.source_commit) is not None and args.variant in {'baseline','checkpoint'} and args.fixture_sha==contract.FIXTURE_SHA,'pinned_source_required')
+    cold.require_ci();contract.require(args.source_commit==contract.SOURCE and args.variant in {'baseline','checkpoint'} and args.fixture_sha==contract.FIXTURE_SHA,'pinned_source_required')
     source=args.source.resolve(strict=True);destination=args.destination.resolve(strict=False)
     temporary=Path(os.environ.get('RUNNER_TEMP','/missing')).resolve(strict=True)
     contract.require(temporary in destination.parents and not destination.exists() and not destination.is_symlink(),'new_owned_source_copy_required')
-    controller=cold.regular_bytes(source/CONTROLLER);store=cold.regular_bytes(source/STORE);entry=cold.regular_bytes(source/ENTRY)
+    git = ["git", "-C", str(source)]
+    try:
+        head = subprocess.check_output([*git, "rev-parse", "HEAD"], stderr=subprocess.DEVNULL)
+        pinned_controller = subprocess.check_output(
+            [*git, "show", f"{contract.SOURCE}:{CONTROLLER}"], stderr=subprocess.DEVNULL,
+        )
+        pinned_store = subprocess.check_output(
+            [*git, "show", f"{contract.SOURCE}:{STORE}"], stderr=subprocess.DEVNULL,
+        )
+    except subprocess.CalledProcessError:
+        raise contract.Refused('baseline_source_pin_invalid') from None
+    controller=cold.regular_bytes(source/CONTROLLER);store=cold.regular_bytes(source/STORE);entry=cold.regular_bytes(args.fixture)
+    contract.require(head.decode().strip()==contract.SOURCE and controller==pinned_controller and store==pinned_store,'baseline_source_pin_invalid')
     contract.require(cold.sha(controller)==contract.BASE_CONTROLLER and cold.sha(store)==contract.STORE_SHA and cold.sha(entry)==args.fixture_sha,'baseline_source_pin_invalid')
     patch=cold.regular_bytes(args.patch);changed=apply_checkpoint(controller,patch)
     args.destination=destination;args.source=source
@@ -50,6 +63,7 @@ def prepare(args):
     target=destination/CONTROLLER
     contract.require(cold.regular_bytes(target)==controller and cold.regular_bytes(destination/STORE)==store,'technical_copy_changed_source')
     if args.variant=='checkpoint':target.write_bytes(changed)
+    (destination/ENTRY).write_bytes(entry)
     manifest=[]
     for path in sorted(destination.rglob('*')):
         if path.is_file():
@@ -60,12 +74,12 @@ def prepare(args):
     digest=cold.sha(json.dumps(manifest,sort_keys=True,separators=(',',':')).encode())
     proof={'schema':'recall-native-outbox-source/v1','source_commit':args.source_commit,'baseline_source_commit':contract.SOURCE,'variant':args.variant,'package':contract.PACKAGE,'controller_sha256':contract.BASE_CONTROLLER if args.variant=='baseline' else contract.CHECKPOINT_CONTROLLER,'baseline_controller_sha256':contract.BASE_CONTROLLER,'store_sha256':contract.STORE_SHA,'store_git_blob':contract.STORE_BLOB,'patch_sha256':'none' if args.variant=='baseline' else contract.PATCH_SHA,'fixture_sha256':args.fixture_sha,'technical_source_manifest_sha256':digest,'technical_source_files':len(manifest),'technical_source_manifest':manifest,'cold_provenance':base}
     contract.validate_provenance(proof,args.variant,args.source_commit)
-    contract.require(cold.regular_bytes(source/CONTROLLER)==controller and cold.regular_bytes(source/STORE)==store and cold.regular_bytes(source/ENTRY)==entry,'original_source_changed')
+    contract.require(cold.regular_bytes(source/CONTROLLER)==controller and cold.regular_bytes(source/STORE)==store and cold.regular_bytes(args.fixture)==entry,'original_source_changed')
     return proof
 
 
 def main():
-    parser=argparse.ArgumentParser();parser.add_argument('--source',type=Path,required=True);parser.add_argument('--destination',type=Path,required=True);parser.add_argument('--source-commit',required=True);parser.add_argument('--variant',choices=['baseline','checkpoint'],required=True);parser.add_argument('--patch',type=Path,default=Path(__file__).parent/'fixtures/checkpoint-drain-only.patch');parser.add_argument('--fixture-sha',required=True);args=parser.parse_args()
+    parser=argparse.ArgumentParser();parser.add_argument('--source',type=Path,required=True);parser.add_argument('--destination',type=Path,required=True);parser.add_argument('--source-commit',required=True);parser.add_argument('--variant',choices=['baseline','checkpoint'],required=True);parser.add_argument('--patch',type=Path,default=Path(__file__).parent/'fixtures/checkpoint-drain-only.patch');parser.add_argument('--fixture',type=Path,default=Path(__file__).parent/'fixtures/synthetic_native_outbox_cost_main.dart');parser.add_argument('--fixture-sha',required=True);args=parser.parse_args()
     try:value=prepare(args)
     except (contract.Refused,cold.Refused) as error:
         print(json.dumps({'schema':'recall-native-outbox-preparation/v1','prepared':False,'closed_failure_code':contract.closed_code(getattr(error,'code',None),'source_preparation_refused')}));return 1

@@ -223,6 +223,38 @@ void main() {
   }
 
   test(
+    'a sync without state notifications restores the current due count',
+    () async {
+      final platform = _Alarm();
+      final reminder = StudyReminderController(
+        platform: platform,
+        clock: () => now,
+      );
+      addTearDown(reminder.dispose);
+      await reminder.activateOwner(a);
+      await reminder.reconcile(
+        ownerId: a,
+        dueCount: 12,
+        dueCountUpdatedAt: now,
+        lastReviewedAt: null,
+        reviewActivityKnown: true,
+      );
+      final candidate = platform.candidate;
+      await reminder.withDueChange(
+        () async {},
+        readCurrentCount: (ownerId) {
+          expect(ownerId, a);
+          return (count: 12, updatedAt: now);
+        },
+      );
+      // The next queued operation waits for the sync's reminder work.
+      await reminder.setTime(hour: 19, minute: 0);
+      expect(platform.count, 12);
+      expect(reminder.canDeliverCount(a, candidate), isTrue);
+    },
+  );
+
+  test(
     'overlapping changes deny old delivery proof while a native write hangs',
     () async {
       final platform = _Alarm();

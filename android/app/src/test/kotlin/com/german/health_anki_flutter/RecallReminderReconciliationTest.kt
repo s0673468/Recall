@@ -87,6 +87,43 @@ class RecallReminderReconciliationTest {
     }
 
     @Test
+    fun alarmAfterActivityClosesUsesOnlyTheReverifiedSavedCount() {
+        for ((count, approved) in listOf(12 to true, 0 to true, 12 to false, 0 to false)) {
+            resetReminder()
+            RecallReminderScheduler.setOwner(context, owner)
+            apply(settings.copy(dueCount = count, dueCountUpdatedAt = nowMillis))
+            assertEquals(
+                RecallReminderCount(owner, count, nowMillis),
+                RecallReminderSchedule().countCandidate(context, at(19, 0), allowSavedOwner = true),
+            )
+            var stopped = false
+            var broadcastFinished = false
+            var actual: String? = null
+            RecallReminderReceiver().receive(
+                context,
+                RecallNotificationReadiness.READY,
+                clock = { at(19, 0) },
+                beginAsync = { { broadcastFinished = true } },
+                verifySaved = { _, candidate, reply ->
+                    assertEquals(RecallReminderCount(owner, count, nowMillis), candidate)
+                    val stop = { stopped = true }
+                    reply(approved)
+                    stop
+                },
+            ) { actual = notificationText(it) }
+            val expected = when {
+                !approved -> generic
+                count == 0 -> null
+                else -> "12 cards due"
+            }
+            assertEquals(expected, actual)
+            assertEquals(true, broadcastFinished)
+            assertEquals(true, stopped)
+            assertEquals(at(19, 0, day = 24), nextAlarm())
+        }
+    }
+
+    @Test
     fun restoreAfterRebootOrUpdateKeepsOneAlarmAtLocalTime() {
         apply(settings)
         val pending = requireNotNull(shadowOf(manager).peekNextScheduledAlarm())

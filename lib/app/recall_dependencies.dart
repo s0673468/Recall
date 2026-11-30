@@ -102,9 +102,9 @@ class RecallDependencies {
         await prefs.releaseOwner();
       } else {
         final ownerId = restoredOwner.id;
-        if (reminderAuth?.canVerify(ownerId) != false) {
-          studyReminder.recordOwner(ownerId).ignore();
-        }
+        (reminderAuth?.recordOwner(ownerId) ??
+                studyReminder.recordOwner(ownerId))
+            .ignore();
         // Only the owner-scoped local mirror is on the startup critical path.
         await store.activateOwner(ownerId);
         await prefs.activateOwner(ownerId);
@@ -121,9 +121,9 @@ class RecallDependencies {
         if (owner == null) return;
         await reminderAuth?.waitForInteractiveAuth();
         if (api.currentUser?.id != owner.id) return;
-        if (reminderAuth?.canVerify(owner.id) != false) {
-          studyReminder.recordOwner(owner.id).ignore();
-        }
+        (reminderAuth?.recordOwner(owner.id) ??
+                studyReminder.recordOwner(owner.id))
+            .ignore();
         await store.activateOwner(owner.id);
         await prefs.activateOwner(owner.id);
         if (api.currentUser?.id != owner.id) return;
@@ -142,10 +142,24 @@ class RecallDependencies {
         }
       }
 
-      final controller = ReviewController(
+      late final ReviewController controller;
+      controller = ReviewController(
         withDueChange: reminderAuth == null
             ? null
-            : studyReminder.withDueChange,
+            : (change) => studyReminder.withDueChange(
+                change,
+                readCurrentCount: (ownerId) {
+                  if (api.currentUser?.id != ownerId ||
+                      !store.isActiveOwner(ownerId)) {
+                    return null;
+                  }
+                  final review = controller.state;
+                  return (
+                    count: review.globalDueCount,
+                    updatedAt: review.globalDueUpdatedAt,
+                  );
+                },
+              ),
         api: api,
         engine: engine,
         store: store,

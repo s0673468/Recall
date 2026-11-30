@@ -1,10 +1,22 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:crypto/crypto.dart';
 import 'package:http/http.dart' as http;
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'study_reminder_controller.dart';
+
+// A per-token marker that can be reproduced from secure storage after the
+// activity closes. The alarm never receives an account ID or a bearer token.
+String reminderSessionKey(Session session) => sha256
+    .convert(
+      utf8.encode(
+        'recall.reminder.session/v1:${session.user.id}:${session.accessToken}',
+      ),
+    )
+    .toString()
+    .substring(0, 32);
 
 /// A native reminder must forget its owner before GoTrue can change its
 /// session. The auth stream alone arrives after that change.
@@ -33,6 +45,12 @@ class RecallReminderAuth {
     return ownerId != null &&
         canVerify(ownerId) &&
         reminder.canDeliverCount(ownerId, candidate);
+  }
+
+  Future<void> recordOwner(String ownerId) async {
+    final session = readSession();
+    if (session == null || !canVerify(ownerId)) return;
+    await reminder.recordOwner(ownerId, ownerKey: reminderSessionKey(session));
   }
 
   Future<void> waitForInteractiveAuth() async {

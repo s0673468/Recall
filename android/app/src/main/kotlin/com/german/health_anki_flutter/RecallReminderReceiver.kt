@@ -10,54 +10,77 @@ import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import io.flutter.plugin.common.MethodChannel
 
 class RecallReminderReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        val now = System.currentTimeMillis()
-        val readiness = RecallReminderNotifications.readiness(context)
+        receive(context, RecallReminderNotifications.readiness(context)) {
+            postNotification(context, it)
+        }
+    }
+
+    internal fun receive(
+        context: Context,
+        readiness: RecallNotificationReadiness,
+        clock: () -> Long = System::currentTimeMillis,
+        beginAsync: () -> (() -> Unit) = { goAsync()::finish },
+        verifySaved: (Context, RecallReminderCount, (Boolean) -> Unit) -> (() -> Unit) =
+            RecallReminderProof::start,
+        post: (Int?) -> Unit,
+    ) {
+        val now = clock()
         val schedule = RecallReminderScheduler
-        val candidate = schedule.countCandidate(context, now)
         val channel = deliveryChannel
-        if (channel == null || candidate == null ||
+        val channelGeneration = deliveryChannelGeneration
+        val allowSavedOwner = channel == null
+        val candidate = schedule.countCandidate(context, now, allowSavedOwner)
+        if (candidate == null ||
             !RecallReminderDeliveryEligibility.canAttemptDelivery(readiness) ||
             !schedule.canConsume(context, now)
         ) {
-            deliver(context, now, readiness) { postNotification(context, it) }
+            deliver(context, now, readiness, post = post)
             return
         }
 
-        // An outgoing clear can fail while Dart continues into a new account
-        // or changes the queue. Require fresh proof from that engine at delivery.
-        val pending = goAsync()
+        // An outgoing clear can fail while Dart changes accounts or the queue.
+        // The alarm may only use count data after an independent verification.
+        val endBroadcast = beginAsync()
         val handler = Handler(Looper.getMainLooper())
+        val budget = if (allowSavedOwner) savedProofTimeoutMillis else deliveryProofTimeoutMillis
+        val deadline = SystemClock.uptimeMillis() + budget
         var finished = false
+        var stopProof: (() -> Unit)? = null
         lateinit var timeout: Runnable
         fun finish(approved: Boolean) {
             if (finished) return
             finished = true
             handler.removeCallbacks(timeout)
             try {
-                val receivedAt = System.currentTimeMillis()
+                val receivedAt = clock()
                 val verifiedCount = candidate.count.takeIf {
-                    approved && deliveryChannel === channel &&
-                        schedule.countCandidate(context, receivedAt) == candidate
+                    approved && SystemClock.uptimeMillis() < deadline &&
+                        deliveryChannelGeneration == channelGeneration &&
+                        schedule.countCandidate(context, receivedAt, allowSavedOwner) == candidate
                 }
-                deliver(context, receivedAt, readiness, verifiedCount = verifiedCount) {
-                    postNotification(context, it)
-                }
+                deliver(context, receivedAt, readiness, verifiedCount = verifiedCount, post = post)
             } finally {
-                pending.finish()
+                try {
+                    stopProof?.invoke()
+                } finally {
+                    endBroadcast()
+                }
             }
         }
         timeout = Runnable { finish(false) }
-        handler.postDelayed(timeout, deliveryProofTimeoutMillis)
+        handler.postAtTime(timeout, deadline)
         try {
-            channel.invokeMethod("verifyDelivery", mapOf(
-                "ownerKey" to candidate.ownerKey,
-                "dueCount" to candidate.count,
-                "dueCountUpdatedAt" to candidate.updatedAt,
-            ), object : MethodChannel.Result {
+            if (channel == null) {
+                val stop = verifySaved(context.applicationContext, candidate, ::finish)
+                if (finished) stop() else stopProof = stop
+                return
+            }
+            channel.invokeMethod("verifyDelivery", candidate.arguments(), object : MethodChannel.Result {
                 override fun success(result: Any?) = finish(result == true)
                 override fun error(code: String, message: String?, details: Any?) = finish(false)
                 override fun notImplemented() = finish(false)
@@ -84,7 +107,7 @@ class RecallReminderReceiver : BroadcastReceiver() {
         val deliver = RecallReminderDeliveryEligibility.canAttemptDelivery(readiness) &&
             schedule.consume(context, nowMillis, verifiedCount)
         // Every one-shot attempt arms the next slot, including ignored nudges
-        // and blocked permission/channel settings. No Flutter engine is needed.
+        // and blocked permission/channel settings, independent of count proof.
         schedule.restore(context, nowMillis)
         if (!deliver) return
         try {
@@ -126,15 +149,21 @@ class RecallReminderReceiver : BroadcastReceiver() {
     internal companion object {
         private const val notificationRequestCode = 5105
         private const val deliveryProofTimeoutMillis = 500L
+        private const val savedProofTimeoutMillis = 3_000L
         var deliveryChannel: MethodChannel? = null
             private set
+        private var deliveryChannelGeneration = 0L
 
         fun attachDeliveryChannel(channel: MethodChannel) {
             deliveryChannel = channel
+            deliveryChannelGeneration++
         }
 
         fun detachDeliveryChannel(channel: MethodChannel) {
-            if (deliveryChannel === channel) deliveryChannel = null
+            if (deliveryChannel === channel) {
+                deliveryChannel = null
+                deliveryChannelGeneration++
+            }
         }
     }
 }

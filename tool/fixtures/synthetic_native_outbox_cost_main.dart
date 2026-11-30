@@ -30,11 +30,11 @@ const _enabled = bool.fromEnvironment('RECALL_SYNTHETIC_NATIVE_OUTBOX_COST');
 const _package = 'com.german.recall.syntheticbenchmark';
 const _storeBlob = 'afed19667175511fe97b5860b7aff2308b0487d5';
 const _baselineControllerSha =
-    '5b63f74ac9ab3dde17f196b67d2d764af9e0546d36c4cc64ee561bd1928413d7';
+    '72aa7e8f9ff0e40a4291e5a1d2fd8f7d68919f17302f0a24f18242989bc0ed6a';
 const _checkpointControllerSha =
-    '3a50c56e183d810e36b676487ffddebf93693388f01f87b1cea5004c3900e10e';
+    'cebf3ed305c01ce1f7da7f58057681b48f353df0840c557b4ebcabcedd0c2b51';
 const _checkpointPatchSha =
-    'f4797a07c2e3939a92f3401f222e048c5fbb4fba1867776b83e913a2821e22f9';
+    'a55d4b4be18fd87a0393d44504d8cf99b56e69165cb2d27cd57177c6ea123bb9';
 
 void _require(bool condition) {
   if (!condition) throw StateError('synthetic_outbox_contract_refused');

@@ -10,23 +10,26 @@ app, a network request, or another count refresh to schedule tomorrow.
   release and disabling reminders cancel the alarm.
 - Android rereads the most recent local count and its source timestamp when the
   alarm fires. A positive count is shown only within 12 hours of the snapshot
-  and on the same São Paulo study day. The running app must also confirm that
-  the alarm still matches the signed-in owner's current local review state.
-  Android waits up to 500 ms for that confirmation. An eligible alarm with an
-  unknown, stale or mismatched count, or no live confirmation, uses the generic
-  message. A confirmed fresh zero skips that delivery and keeps the next day
-  scheduled. The alarm never reads card content or fetches server data.
+  and on the same São Paulo study day. Android asks the running app to confirm
+  the owner and count within 500 ms. When the activity is closed, a read-only
+  Flutter engine has up to three seconds to confirm the saved session and
+  its latest owner-scoped review snapshot. An eligible alarm with an unknown,
+  stale or unverified count uses the generic message. A confirmed fresh zero
+  skips that delivery and keeps the next day scheduled. Verification uses
+  local count, timestamp and review activity and makes no network request.
 - Sign-in, sign-out, account switches and token refresh revoke the old owner's
   confirmation before changing the session. Review loads, syncs, ratings, hides
   and Undo revoke count confirmation while their local state changes. The native
   clear and reschedule run alongside the app's work. A hung or failed channel
-  call cannot block auth or review, and an old Android count cannot deliver
-  without fresh confirmation.
-- A new Android process can restore the alarm from disk and uses generic text
-  until the app can confirm the current owner and count. Setup failure also
-  leaves an existing alarm generic. A completed sign-out or an explicit disable
-  tells Android to cancel the account's reminder. The reminder stores a random
-  marker and no account identifier.
+  call cannot block auth or review. When sync finishes, the current count is
+  reconciled even if nothing changed in the review queue.
+- A new Android process can restore the alarm and verify its saved count.
+  A saved session with a refresh token can still prove local ownership after
+  its access token expires.
+  The reminder stores an opaque marker derived from the access token, so a
+  replacement session cannot verify the previous session's count. The token
+  and account identifier stay out of the alarm. A completed sign-out attempts
+  cancellation independently of the attempt to clear the owner marker.
 - Studying with work remaining dismisses a posted reminder and suppresses the
   rest of that study day. The next eligible day's alarm stays scheduled.
 - Study-day suppression resets at midnight America/Sao_Paulo, matching Recall's

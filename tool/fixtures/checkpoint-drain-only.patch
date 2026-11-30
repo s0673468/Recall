@@ -1,6 +1,6 @@
 --- a/lib/features/review/application/review_controller.dart
 +++ b/lib/features/review/application/review_controller.dart
-@@ -3758,6 +3758,9 @@
+@@ -3735,6 +3735,9 @@
  class ReviewOutboxDrain {
    final LocalReviewStore store;
 -
@@ -12,7 +12,7 @@
 -
 +
    /// A null result means another engine or controller already owns the drain.
-@@ -3791,6 +3794,7 @@
+@@ -3768,6 +3771,7 @@
      final sentIds = lease.isAndroid ? <Object>{} : null;
      final acknowledged = <Map<String, dynamic>>[];
      var delivered = 0;
@@ -20,7 +20,7 @@
      final uniqueIds = LocalReviewStore.uniqueDeliveryIds(
        pending,
        legacyReviews: true,
-@@ -3856,10 +3860,34 @@
+@@ -3833,10 +3837,34 @@
          if (sending) sendFailure = error;
          break;
        }

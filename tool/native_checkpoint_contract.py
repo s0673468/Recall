@@ -1,18 +1,18 @@
 """Closed synthetic native-outbox cost receipts; contains no runtime I/O."""
-import re
 import hashlib
 import json
+import re
 from pathlib import PurePosixPath
 
 SCHEMA='recall-native-outbox-cost/v1'
 PACKAGE='com.german.recall.syntheticbenchmark'
-FIXTURE_SHA='6addfb3d77ffed6541e8923c0c58b9f559faa545a31e064c1c85bc46154db10b'
+FIXTURE_SHA='31b7012414404e3706f0e056350c612737c0e1bd963169cceed7dafa0c9e17d7'
 SOURCE='78657e17b8b868a6e5587e5c45fa61798b4ff140'
-BASE_CONTROLLER='5b63f74ac9ab3dde17f196b67d2d764af9e0546d36c4cc64ee561bd1928413d7'
-CHECKPOINT_CONTROLLER='3a50c56e183d810e36b676487ffddebf93693388f01f87b1cea5004c3900e10e'
+BASE_CONTROLLER='72aa7e8f9ff0e40a4291e5a1d2fd8f7d68919f17302f0a24f18242989bc0ed6a'
+CHECKPOINT_CONTROLLER='cebf3ed305c01ce1f7da7f58057681b48f353df0840c557b4ebcabcedd0c2b51'
 STORE_SHA='59ec9bd265eae9816278c23673a27598594d93e083c0f21666025a35c98edc12'
 STORE_BLOB='afed19667175511fe97b5860b7aff2308b0487d5'
-PATCH_SHA='f4797a07c2e3939a92f3401f222e048c5fbb4fba1867776b83e913a2821e22f9'
+PATCH_SHA='a55d4b4be18fd87a0393d44504d8cf99b56e69165cb2d27cd57177c6ea123bb9'
 TIMINGS={'sync_pending','mark_total','remove_total','native_ack_total','native_ack_max','api_apply_total'}
 COUNTS={'mark_calls','remove_calls','native_ack_writes','native_ack_chars','native_ack_utf8_bytes','apply_review_requests','accepted_unique','pending_after'}
 KEYS={'schema','phase','baseline_source_commit','source_commit','variant','controller_sha256','store_git_blob','fixture_sha256','patch_sha256','package','pid','pending_seeded','build_mode','environment','native_preferences','fake_http_only','power_loss_tested','physical_device_tested','real_provider_contacted','timing_us','counts'}

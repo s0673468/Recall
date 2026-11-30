@@ -372,6 +372,39 @@ void main() {
     },
   );
 
+  test('sign-out cancels the alarm even if clearing its owner hangs', () async {
+    final hungClear = Completer<void>();
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      calls.add(call);
+      if (call.method == 'setOwner' && call.arguments == null) {
+        await hungClear.future;
+      }
+      return null;
+    });
+    final reminder = StudyReminderController(
+      platform: platform,
+      nativeTimeout: const Duration(milliseconds: 30),
+    );
+    addTearDown(reminder.dispose);
+    addTearDown(hungClear.complete);
+    await reminder.activateOwner('synthetic-owner');
+    calls.clear();
+    await expectLater(
+      reminder.releaseOwner(),
+      throwsA(isA<TimeoutException>()),
+    );
+    expect(calls.map((call) => call.method), ['setOwner', 'cancel']);
+    expect(hungClear.isCompleted, isFalse);
+    await reminder.activateOwner('synthetic-owner');
+    expect(calls.last.method, 'apply');
+
+    calls.clear();
+    final staleSignOut = reminder.releaseOwner();
+    await reminder.activateOwner('synthetic-owner');
+    await staleSignOut;
+    expect(calls.where((call) => call.method == 'cancel'), isEmpty);
+  });
+
   test(
     'Android cancel has a deadline and does not park reminder setup',
     () async {

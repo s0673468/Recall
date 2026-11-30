@@ -169,11 +169,14 @@ class StudyReminderController extends ChangeNotifier {
     final ownerUpdate = apply ? _recordNativeOwner() : Future<void>.value();
     ownerUpdate.ignore();
     return _enqueue(() async {
-      await ownerUpdate;
       if (!_isCurrent(generation) || _initialized) return;
       if (ownerId == null) {
-        if (apply) await _native(platform.cancel);
+        // Clearing the owner and stopping the alarm are independent. A newer
+        // sign-in can supersede this work before it reaches the native channel.
+        if (apply) await Future.wait([ownerUpdate, _native(platform.cancel)]);
       } else {
+        await ownerUpdate;
+        if (!_isCurrent(generation)) return;
         final prefs = await _prefsLoader();
         if (!_isCurrent(generation)) return;
         final enabled = prefs.get(_key(_enabledKey, ownerId));
@@ -201,10 +204,9 @@ class StudyReminderController extends ChangeNotifier {
   }
 
   /// Changes the owner in Dart before starting any fallible account setup.
-  /// The native copy cannot deliver a count without live Dart verification.
-  Future<void> recordOwner(String ownerId) {
+  Future<void> recordOwner(String ownerId, {String? ownerKey}) {
     if (_disposed) return Future<void>.value();
-    _selectOwner(ownerId);
+    _selectOwner(ownerId, ownerKey: ownerKey);
     return _recordNativeOwner();
   }
 
@@ -218,7 +220,11 @@ class StudyReminderController extends ChangeNotifier {
 
   /// Block delivery proof until the action and any queued reconciliation finish.
   /// Reminder I/O runs alongside the action, including when Android is down.
-  Future<void> withDueChange(Future<void> Function() change) async {
+  Future<void> withDueChange(
+    Future<void> Function() change, {
+    ({int? count, DateTime? updatedAt})? Function(String ownerId)?
+    readCurrentCount,
+  }) async {
     if (_disposed) return change();
     final generation = _ownerGeneration;
     _dueChanges++;
@@ -238,6 +244,14 @@ class StudyReminderController extends ChangeNotifier {
         if (!completed) _forgetCount();
         _dueChanges--;
         if (_dueChanges == 0 && completed && _initialized) {
+          final ownerId = _ownerId;
+          if (ownerId != null && readCurrentCount != null) {
+            // Empty syncs need not notify listeners. Confirm the latest state
+            // even when no listener has repopulated the invalidated count.
+            final current = readCurrentCount(ownerId);
+            _dueCount = current?.count;
+            _dueCountUpdatedAt = current?.updatedAt;
+          }
           await _applyEligibility(force: true);
         }
       }).ignore();
@@ -287,8 +301,12 @@ class StudyReminderController extends ChangeNotifier {
     }
   }
 
-  void _selectOwner(String? ownerId) {
-    if (_ownerGeneration != 0 && _ownerId == ownerId) return;
+  void _selectOwner(String? ownerId, {String? ownerKey}) {
+    if (_ownerGeneration != 0 &&
+        _ownerId == ownerId &&
+        (ownerKey == null || ownerKey == _ownerKey)) {
+      return;
+    }
     _ownerGeneration++;
     _dueChanges = 0;
     _nativeOwnerUpdate = null;
@@ -298,9 +316,9 @@ class StudyReminderController extends ChangeNotifier {
     _ownerId = ownerId;
     // Android only needs a per-session equality check. It never receives an
     // account identifier or a token that can authenticate to the service.
-    final random = ownerId == null ? null : Random.secure();
+    final random = ownerId == null || ownerKey != null ? null : Random.secure();
     _ownerKey = random == null
-        ? null
+        ? ownerKey
         : List.generate(
             16,
             (_) => random.nextInt(256).toRadixString(16).padLeft(2, '0'),

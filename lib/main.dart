@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'app/recall_app.dart';
+import 'core/background/android_reminder_proof.dart';
 import 'core/background/android_review_upload.dart';
 import 'core/config/recall_config.dart';
 import 'core/diagnostics/operational_diagnostics.dart';
@@ -47,4 +48,17 @@ Future<void> recallReviewUploadMain() async {
     'outcome': result.outcome.name,
     'count': result.count.clamp(0, 1000),
   });
+}
+
+@pragma('vm:entry-point')
+Future<void> recallReminderProofMain() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  final candidate = await androidReminderProofChannel.invokeMethod<Object?>(
+    'candidate',
+  );
+  final approved = await verifyAndroidReminderInBackground(
+    config: await RecallConfig.load(),
+    candidate: candidate,
+  );
+  await androidReminderProofChannel.invokeMethod<void>('complete', approved);
 }

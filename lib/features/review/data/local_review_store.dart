@@ -339,6 +339,41 @@ class LocalReviewStore {
     return [for (final key in keys) ?prefs.getString(key)];
   }
 
+  /// Read the most recently saved snapshot for this account, including deck
+  /// filters. The headless reminder does not activate or migrate local data.
+  Future<({int? count, DateTime? updatedAt})?> latestReminderSnapshot(
+    String ownerId,
+  ) async {
+    final prefix = _snapshotStorageKey(
+      null,
+      ownerScope: _scopeForOwner(ownerId),
+    );
+    final writer = await _writerPrefs;
+    final keys = writer.getKeys().where(
+      (key) => key == prefix || key.startsWith('$prefix:deck:'),
+    );
+    final prefs = await _prefsFor(keys);
+    DateTime? latest;
+    ({int? count, DateTime? updatedAt})? result;
+    for (final key in keys) {
+      final raw = prefs.getString(key);
+      if (raw == null) continue;
+      final value = jsonDecode(raw) as Map<String, dynamic>;
+      final savedAt = DateTime.parse(value['savedAt'] as String);
+      if (latest != null && savedAt.isBefore(latest)) continue;
+      final count = (
+        count: value['globalDueCount'] as int?,
+        updatedAt: DateTime.tryParse(
+          value['globalDueUpdatedAt'] as String? ?? '',
+        ),
+      );
+      if (latest == savedAt && result != count) return null;
+      latest = savedAt;
+      result = count;
+    }
+    return result;
+  }
+
   Future<
     ({
       List<DeckRow> decks,
