@@ -61,6 +61,15 @@ class MainActivity : FlutterActivity() {
                             )
                         }
                     }
+                    "setOwner" -> {
+                        val ownerKey = RecallContracts.reminderOwnerKey(call.arguments)
+                        if (call.arguments != null && ownerKey == null) {
+                            result.error("invalid_reminder_owner", null, null)
+                        } else {
+                            RecallReminderScheduler.setOwner(applicationContext, ownerKey)
+                            result.success(null)
+                        }
+                    }
                     "apply" -> {
                         val settings = RecallContracts.reminderSettings(call.arguments)
                         if (settings == null) {

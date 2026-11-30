@@ -23,13 +23,15 @@ import org.robolectric.annotation.Config
 class RecallReminderDismissalTest {
     private lateinit var context: Context
     private lateinit var manager: NotificationManager
-    private val settings = RecallReminderSettings(true, 19, 0, 3, false)
+    private val owner = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    private val settings = RecallReminderSettings(true, 19, 0, 3, false, ownerKey = owner)
     private val now = 1792771200000L
 
     @Before
     fun setUp() {
         context = RuntimeEnvironment.getApplication()
         context.getSharedPreferences("recall_reminder", Context.MODE_PRIVATE).edit().clear().commit()
+        RecallReminderScheduler.setOwner(context, owner)
         manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         manager.createNotificationChannel(NotificationChannel(
             RecallReminderNotifications.channelId, "Synthetic reminder", NotificationManager.IMPORTANCE_DEFAULT,
@@ -39,8 +41,11 @@ class RecallReminderDismissalTest {
     @Test
     fun completingDueWorkWithdrawsPostedReminder() {
         postReminder()
-        RecallReminderScheduler.apply(context, settings.copy(dueCount = 0), now)
-        assertDismissed()
+        RecallReminderScheduler.apply(context, settings.copy(dueCount = 0, dueCountUpdatedAt = now), now)
+        assertNull(shadowOf(manager).getNotification(RecallReminderNotifications.notificationId))
+        assertNotNull(shadowOf(manager).getNotification(9999))
+        val alarms = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        assertEquals(1, shadowOf(alarms).scheduledAlarms.size)
     }
 
     @Test
@@ -72,6 +77,14 @@ class RecallReminderDismissalTest {
         postReminder()
         RecallReminderScheduler.apply(context, settings.copy(dueCount = 2), now)
         assertNotNull(shadowOf(manager).getNotification(RecallReminderNotifications.notificationId))
+    }
+
+    @Test
+    fun changingOwnersWithdrawsOnlyThePostedReminder() {
+        postReminder()
+        RecallReminderScheduler.setOwner(context, "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb")
+        assertNull(shadowOf(manager).getNotification(RecallReminderNotifications.notificationId))
+        assertNotNull(shadowOf(manager).getNotification(9999))
     }
 
     private fun postReminder() {

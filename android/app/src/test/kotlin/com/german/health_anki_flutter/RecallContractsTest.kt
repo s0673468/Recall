@@ -96,6 +96,14 @@ class RecallContractsTest {
         assertNull(RecallContracts.reminderSettings(valid + ("card_id" to 9)))
         assertNull(RecallContracts.reminderSettings(valid + ("hour" to 24)))
         assertNull(RecallContracts.reminderSettings(valid + ("dueCount" to -1)))
+
+        val owner = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        val snapshot = mapOf("ownerKey" to owner, "dueCountUpdatedAt" to 123L)
+        assertEquals(owner, RecallContracts.reminderSettings(valid + snapshot)?.ownerKey)
+        assertEquals(123L, RecallContracts.reminderSettings(valid + snapshot)?.dueCountUpdatedAt)
+        assertNull(RecallContracts.reminderSettings(valid + ("dueCountUpdatedAt" to 123L)))
+        assertNull(RecallContracts.reminderSettings(valid + ("ownerKey" to "synthetic-account")))
+        assertNull(RecallContracts.reminderSettings(valid + snapshot + ("dueCount" to null)))
     }
 
     @Test

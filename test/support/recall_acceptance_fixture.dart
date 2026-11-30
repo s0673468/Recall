@@ -638,10 +638,15 @@ class AcceptanceReminderPlatform implements StudyReminderPlatform {
   AcceptanceReminderPlatform({this.permissionGranted = true});
 
   @override
+  Future<void> setOwner(String? ownerKey) async {}
+
+  @override
   Future<void> apply(
     StudyReminderSettings settings, {
     required int? dueCount,
     required bool studiedToday,
+    DateTime? dueCountUpdatedAt,
+    String? ownerKey,
   }) async {
     applied = settings;
   }
@@ -697,13 +702,13 @@ Future<RecallDependencies> createSanitizedAcceptanceDependencies({
     beforeSessionLoad: () async {
       final owner = api.currentUser;
       if (owner != null) {
+        await reminder.recordOwner(owner.id);
+        if (api.currentUser?.id != owner.id) return;
         await store.activateOwner(owner.id);
         await prefs.activateOwner(owner.id);
+        if (api.currentUser?.id != owner.id) return;
+        reminder.activateOwner(owner.id).ignore();
       }
-    },
-    afterSignIn: () async {
-      final owner = api.currentUser;
-      if (owner != null) await reminder.activateOwner(owner.id);
     },
     afterSignOut: () async {
       await reminder.releaseOwner();

@@ -74,6 +74,9 @@ class RecallDependencies {
       final prefs = RecallPrefsController(api: api);
       final store = LocalReviewStore();
       final restoredOwner = api.currentUser;
+      startupStage = OperationalCauseCode.startupReminderFailed;
+      final studyReminder = StudyReminderController(clock: clock);
+      await studyReminder.initialize(ownerId: restoredOwner?.id);
       startupStage = OperationalCauseCode.startupPreferencesFailed;
       if (restoredOwner == null) {
         await prefs.releaseOwner();
@@ -82,9 +85,6 @@ class RecallDependencies {
         await store.activateOwner(restoredOwner.id);
         await prefs.activateOwner(restoredOwner.id);
       }
-      startupStage = OperationalCauseCode.startupReminderFailed;
-      final studyReminder = StudyReminderController();
-      await studyReminder.initialize(ownerId: restoredOwner?.id);
       startupStage = OperationalCauseCode.startupControllerFailed;
       // The controller subscribes to auth changes in its constructor and loads
       // the queue once there's a session, so it must exist before sign-in.
@@ -100,8 +100,14 @@ class RecallDependencies {
         beforeSessionLoad: () async {
           final owner = api.currentUser;
           if (owner == null) return;
+          // Wait for Android to invalidate the old count before any account
+          // setup. A failure in that setup can leave the old alarm generic.
+          await studyReminder.recordOwner(owner.id);
+          if (api.currentUser?.id != owner.id) return;
           await store.activateOwner(owner.id);
           await prefs.activateOwner(owner.id);
+          if (api.currentUser?.id != owner.id) return;
+          studyReminder.activateOwner(owner.id).ignore();
           unawaited(prefs.syncOwner());
         },
         afterSignOut: () async {
@@ -114,10 +120,6 @@ class RecallDependencies {
               await store.releaseOwner();
             }
           }
-        },
-        afterSignIn: () async {
-          final owner = api.currentUser;
-          if (owner != null) await studyReminder.activateOwner(owner.id);
         },
       );
       final backgroundSync = BackgroundSyncCoordinator(
