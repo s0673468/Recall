@@ -99,40 +99,43 @@ void main() {
     }
   });
 
-  testWidgets('short intervals fit at 320 dp and double text size', (
-    tester,
-  ) async {
-    tester.view.physicalSize = const Size(320, 740);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
-    await _pumpRatingBar(
-      tester,
-      [],
-      textScale: 2,
-      intervals: const {
-        Rating.again: Duration(minutes: 10),
-        Rating.hard: Duration(days: 3),
-        Rating.good: Duration(days: 8),
-        Rating.easy: Duration(days: 60),
-      },
-    );
-    for (final (label, interval) in [
-      ('Again', '10m'),
-      ('Hard', '3d'),
-      ('Good', '8d'),
-      ('Easy', '2mo'),
-    ]) {
-      final button = tester.getRect(find.widgetWithText(FilledButton, label));
-      final text = tester.getRect(find.text(interval));
-      expect(button.width, greaterThanOrEqualTo(48));
-      expect(button.height, greaterThanOrEqualTo(48));
-      expect(button.contains(text.topLeft), isTrue);
-      expect(button.contains(text.bottomRight), isTrue);
-      expect(text.height, lessThan(40));
-    }
-    expect(tester.takeException(), isNull);
-  });
+  testWidgets(
+    'rating labels and intervals fit at 320 dp and double text size',
+    (tester) async {
+      tester.view.physicalSize = const Size(320, 740);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await _pumpRatingBar(
+        tester,
+        [],
+        textScale: 2,
+        intervals: const {
+          Rating.again: Duration(minutes: 10),
+          Rating.hard: Duration(days: 3),
+          Rating.good: Duration(days: 8),
+          Rating.easy: Duration(days: 60),
+        },
+      );
+      for (final (label, interval) in [
+        ('Again', '10m'),
+        ('Hard', '3d'),
+        ('Good', '8d'),
+        ('Easy', '2mo'),
+      ]) {
+        final button = tester.getRect(find.widgetWithText(FilledButton, label));
+        expect(button.width, greaterThanOrEqualTo(48));
+        expect(button.height, greaterThanOrEqualTo(48));
+        for (final caption in [label, interval]) {
+          final text = tester.getRect(find.text(caption));
+          expect(button.contains(text.topLeft), isTrue, reason: caption);
+          expect(button.contains(text.bottomRight), isTrue, reason: caption);
+        }
+        expect(tester.getSize(find.text(interval)).height, lessThan(40));
+      }
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   testWidgets(
     'an unavailable scheduler preview leaves the interval lines empty',
@@ -384,17 +387,30 @@ void main() {
           }
 
           producerGate = Completer<void>();
+          final reviewsAtTap = await store.outbox();
+          final flagsAtTap = await store.flagOutbox();
+          final cardAtTap = controller.state.current!;
+          final cardDataAtTap = cardAtTap.toJson();
+          final countsAtTap = _counts(controller.state);
           await activateRating();
           if (outcome.due.difference(tapAt) != shown) {
+            Future<void> expectTapStateUnchanged() async {
+              expect(controller.state.current, same(cardAtTap));
+              expect(controller.state.current!.toJson(), cardDataAtTap);
+              expect(
+                _counts(controller.state),
+                countsAtTap,
+                reason: 'Refusing a stale rating must preserve study counts.',
+              );
+              expect(await store.outbox(), reviewsAtTap);
+              expect(await store.flagOutbox(), flagsAtTap);
+            }
+
             refusedTaps++;
             expect(producerCalls, previousProducerCalls);
-            final countsAfterCorrection = _counts(controller.state);
-            expect(await store.outbox(), reviews);
-            expect(await store.flagOutbox(), flags);
+            await expectTapStateUnchanged();
             await tester.pump();
-            expect(controller.state.current, same(card));
-            expect(controller.state.current!.toJson(), cardData);
-            expect(_counts(controller.state), countsAfterCorrection);
+            await expectTapStateUnchanged();
             final notice = find.text(
               ReviewController.ratingIntervalsChangedNotice,
             );
