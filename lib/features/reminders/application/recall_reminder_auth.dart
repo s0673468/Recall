@@ -157,8 +157,8 @@ class RecallReminderAuth {
   }
 }
 
-/// GoTrue can revoke the local session synchronously on a refresh failure.
-/// Invalidate before the request can provide either a replacement or an error.
+/// Clear the local reminder owner before GoTrue can apply a refresh response
+/// that replaces or revokes the session.
 class RecallReminderAuthClient extends http.BaseClient {
   final http.Client _client;
   final RecallReminderAuth _auth;
@@ -176,11 +176,22 @@ class RecallReminderAuthClient extends http.BaseClient {
     final session = _auth.readSession();
     _auth._startRefresh(session);
     final response = await _client.send(request);
-    // GoTrue retries transport errors and 5xx responses without changing the
-    // session. Other responses can replace or revoke it, so clear the local
-    // owner before GoTrue receives them.
-    if (response.statusCode < 500) _auth._finishRefresh(session);
-    return response;
+    if (response.statusCode >= 500) return response;
+
+    // A dropped body is still a transport error, even after 200 headers.
+    // GoTrue retries it without changing the session.
+    final body = await response.stream.toBytes();
+    _auth._finishRefresh(session);
+    return http.StreamedResponse(
+      Stream.value(body),
+      response.statusCode,
+      contentLength: response.contentLength,
+      request: response.request,
+      headers: response.headers,
+      isRedirect: response.isRedirect,
+      persistentConnection: response.persistentConnection,
+      reasonPhrase: response.reasonPhrase,
+    );
   }
 
   @override

@@ -234,6 +234,74 @@ void main() {
     },
   );
 
+  test('a dropped refresh body preserves editable offline reminders', () async {
+    SharedPreferences.setMockInitialValues({
+      'recall_study_reminder_enabled:$a': true,
+      'recall_study_reminder_hour:$a': 6,
+      'recall_study_reminder_hour:$b': 9,
+    });
+    final reminder = StudyReminderController(
+      platform: _Alarm(),
+      clock: () => now,
+    );
+    addTearDown(reminder.dispose);
+    final restored = _session(a)..expiresAt = 0;
+    final auth = RecallReminderAuth(
+      reminder: reminder,
+      readSession: () => restored,
+    );
+    var attempts = 0;
+    final client = RecallReminderAuthClient(
+      MockClient.streaming((_, _) async {
+        switch (attempts++) {
+          case 0:
+            Stream<List<int>> droppedBody() async* {
+              yield utf8.encode('{');
+              throw http.ClientException('synthetic interrupted body');
+            }
+
+            return http.StreamedResponse(droppedBody(), 200);
+          case 1:
+          case 2:
+            throw http.ClientException('synthetic offline');
+          default:
+            return http.StreamedResponse(
+              Stream.value(utf8.encode('{"error":"invalid_grant"}')),
+              401,
+            );
+        }
+      }),
+      auth,
+    );
+    addTearDown(client.close);
+    final endpoint = Uri.parse(
+      'https://fixture.invalid/auth/v1/token?grant_type=refresh_token',
+    );
+
+    await auth.activateOwner(a);
+    expect(reminder.value.formattedTime, '06:00');
+    for (var attempt = 0; attempt < 3; attempt++) {
+      await expectLater(
+        client.post(endpoint),
+        throwsA(isA<http.ClientException>()),
+      );
+    }
+
+    expect(reminder.value.enabled, isTrue);
+    expect(reminder.value.formattedTime, '06:00');
+    expect(await reminder.setEnabled(false), isTrue);
+    await reminder.setTime(hour: 7, minute: 15);
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getBool('recall_study_reminder_enabled:$a'), isFalse);
+    expect(prefs.getInt('recall_study_reminder_hour:$a'), 7);
+    expect(prefs.getInt('recall_study_reminder_minute:$a'), 15);
+    expect(prefs.getInt('recall_study_reminder_hour:$b'), 9);
+
+    // GoTrue can revoke the session as soon as it receives this response.
+    expect((await client.post(endpoint)).statusCode, 401);
+    expect(reminder.value.formattedTime, '19:00');
+  });
+
   test('the saved alarm follows refreshes throughout account setup', () async {
     const config = RecallConfig(
       url: 'https://fixture.invalid',
