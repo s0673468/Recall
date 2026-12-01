@@ -6,15 +6,18 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../review/data/recall_api.dart';
 import '../domain/recall_prefs.dart';
+import '../domain/recall_prefs_patch.dart';
 
 /// Owns Recall's account-scoped study preferences ([RecallPrefs]).
 ///
 /// Local hydration is deliberately separate from [syncOwner]: the signed-in
 /// queue can use the owner's last known settings immediately, while replaying a
 /// pending write and refreshing from Supabase happen off the startup path.
-/// Every offline update keeps one durable latest-value pending record. That
-/// record is replayed before any cloud read and remains authoritative until the
-/// server accepts it.
+/// Every offline update keeps one durable pending record of the fields this
+/// device changed ([RecallPrefsPatch]). Replay reads the cloud row and merges
+/// only those fields into it, so another device's change to a different field
+/// survives, and an edit older than the one already stored for the same field
+/// does not win. The record stays until the server accepts it.
 class RecallPrefsController extends ChangeNotifier {
   /// Legacy single-account mirror. It has no owner marker, so product startup
   /// discards it instead of ever assigning it to an authenticated account.
@@ -25,11 +28,14 @@ class RecallPrefsController extends ChangeNotifier {
 
   final RecallApi api;
   final Future<SharedPreferences> Function() _prefsLoader;
+  final DateTime Function() _clock;
 
   RecallPrefsController({
     required this.api,
     Future<SharedPreferences> Function()? prefsLoader,
-  }) : _prefsLoader = prefsLoader ?? SharedPreferences.getInstance;
+    DateTime Function()? clock,
+  }) : _prefsLoader = prefsLoader ?? SharedPreferences.getInstance,
+       _clock = clock ?? DateTime.now;
 
   RecallPrefs _value = const RecallPrefs();
   bool _hasStored = false;
@@ -41,6 +47,9 @@ class RecallPrefsController extends ChangeNotifier {
   // Optimistic UI state alone cannot prove that an update reached storage.
   // A retry of the same value must persist it again after a local failure.
   int? _durableVersion;
+  // Edits shown locally whose pending record has not been stored yet (a local
+  // write failed). The next update stores them together with its own edit.
+  RecallPrefsPatch? _unsavedEdit;
   Future<void> _localTail = Future<void>.value();
   Future<void> _syncTail = Future<void>.value();
   Future<void>? _queuedSync;
@@ -109,9 +118,9 @@ class RecallPrefsController extends ChangeNotifier {
       }
 
       final pendingRaw = prefs.get(pendingKeyForOwner(ownerId));
-      final pending = _decode(pendingRaw, pending: true);
+      final pending = _decodePending(pendingRaw);
       final local = _decode(localRaw);
-      final selected = pending ?? local;
+      final selected = pending?.value ?? local;
       if (selected != null) {
         _value = selected;
         _hasStored = true;
@@ -165,9 +174,9 @@ class RecallPrefsController extends ChangeNotifier {
       final pendingKey = pendingKeyForOwner(ownerId);
       final pendingRaw = prefs.get(pendingKey);
       if (pendingRaw != null) {
-        final pending = _decode(pendingRaw, pending: true);
+        final pending = _decodePending(pendingRaw);
         if (pending == null) {
-          // A malformed latest-value record cannot be replayed, but leaving it
+          // A malformed pending record cannot be replayed, but leaving it
           // in the authoritative pending slot would block every later cloud
           // refresh. Preserve the raw recovery evidence under the same hashed
           // owner scope, then clear only the unchanged corrupt value.
@@ -182,29 +191,78 @@ class RecallPrefsController extends ChangeNotifier {
           });
         } else {
           if (_ownerId != ownerId || api.currentUser?.id != ownerId) return;
+          final versionAtSend = _version;
+          final Map<String, dynamic> accepted;
           try {
-            await api.saveRecallPrefs(pending.toJson());
+            if (pending.legacy) {
+              // An older build queued the whole object and cannot say which
+              // fields changed; replay it as it always was.
+              accepted = pending.value.toJson();
+            } else {
+              // Merge only this device's edits into the row as it is now, so
+              // fields another device changed meanwhile are kept.
+              final cloud = await api.fetchRecallPrefs();
+              if (_ownerId != ownerId || api.currentUser?.id != ownerId) {
+                return;
+              }
+              // With no row yet, the first write carries the whole value, as
+              // before, so no reader falls back to a default for a field.
+              accepted = pending.patch.applyTo(cloud ?? pending.value.toJson());
+            }
+            await api.saveRecallPrefs(accepted);
           } catch (_) {
             debugPrint('Recall: prefs cloud write deferred (offline?)');
             return;
           }
 
-          // A newer update may have replaced the pending value while this
-          // write was in flight. Clear only the exact value the server accepted.
+          // A newer update may have replaced the pending record while this
+          // write was in flight. Clear only the edits the server accepted.
           await _withLocalLock(() async {
-            if (prefs.get(pendingKey) == pendingRaw) {
-              // The original update may have persisted only the pending record.
-              // Repair the mirror before removing that durable recovery value.
-              await _setStringStrict(
-                prefs,
-                localKeyForOwner(ownerId),
-                jsonEncode(pending.toJson()),
-              );
-              await _removeStrict(prefs, pendingKey);
+            final currentRaw = prefs.get(pendingKey);
+            if (currentRaw != pendingRaw) {
+              final current = _decodePending(currentRaw);
+              if (current == null || current.legacy) return;
+              final rest = current.patch.without(pending.patch);
+              if (rest.isEmpty) {
+                await _removeStrict(prefs, pendingKey);
+              } else if (rest.values.length != current.patch.values.length) {
+                await _setStringStrict(
+                  prefs,
+                  pendingKey,
+                  _PendingPrefs(current.value, rest).encode(),
+                );
+              }
+              return;
+            }
+            // The row now holds this device's edits plus every other field as
+            // stored. Repair the mirror to it before removing the durable
+            // pending record (the update may have persisted only that).
+            final merged = RecallPrefs.fromJson(accepted);
+            await _setStringStrict(
+              prefs,
+              localKeyForOwner(ownerId),
+              jsonEncode(merged.toJson()),
+            );
+            await _removeStrict(prefs, pendingKey);
+            if (_ownerId != ownerId ||
+                !_ownerReady ||
+                _version != versionAtSend ||
+                merged == _value) {
+              return;
+            }
+            _value = merged;
+            _hasStored = true;
+            _durableVersion = _version;
+            _unsavedEdit = null;
+            _applyingCloudUpdate = true;
+            try {
+              notifyListeners();
+            } finally {
+              _applyingCloudUpdate = false;
             }
           });
-          // The just-replayed local value is authoritative. Do not immediately
-          // replace it with a lagging read replica or stale fake/cloud response.
+          // The row just written is current. Do not immediately replace it
+          // with a lagging read replica or stale fake/cloud response.
           return;
         }
       }
@@ -235,6 +293,8 @@ class RecallPrefsController extends ChangeNotifier {
         _value = next;
         _hasStored = true;
         _durableVersion = _version;
+        // Cloud state replaces any edit whose local write was refused.
+        _unsavedEdit = null;
         _applyingCloudUpdate = true;
         try {
           notifyListeners();
@@ -247,8 +307,8 @@ class RecallPrefsController extends ChangeNotifier {
     }
   }
 
-  /// Applies a new value locally, persists the latest-value pending record,
-  /// then makes one best-effort cloud replay.
+  /// Applies a new value locally, adds the changed fields to the pending
+  /// record, then makes one best-effort cloud replay.
   Future<void> update(RecallPrefs next) async {
     final ownerId = _ownerId;
     if (ownerId == null) {
@@ -260,6 +320,10 @@ class RecallPrefsController extends ChangeNotifier {
       return;
     }
 
+    final edit = (_unsavedEdit ?? RecallPrefsPatch.empty).followedBy(
+      RecallPrefsPatch.between(_value, next, _clock()),
+    );
+    _unsavedEdit = edit;
     _value = next;
     _hasStored = true;
     _version++;
@@ -271,16 +335,27 @@ class RecallPrefsController extends ChangeNotifier {
       final prefs = await _prefsLoader();
       // Pending first: a crash between these writes still restores the user's
       // new value and can never let stale cloud state win.
-      await _setStringStrict(prefs, pendingKeyForOwner(ownerId), encoded);
+      if (!edit.isEmpty) {
+        final pendingKey = pendingKeyForOwner(ownerId);
+        final existing = _decodePending(prefs.get(pendingKey));
+        // An older build's whole object becomes its every-field patch.
+        final queued = existing?.patch ?? RecallPrefsPatch.empty;
+        await _setStringStrict(
+          prefs,
+          pendingKey,
+          _PendingPrefs(next, queued.followedBy(edit)).encode(),
+        );
+      }
       await _setStringStrict(prefs, localKeyForOwner(ownerId), encoded);
       if (_ownerId == ownerId && _version == version) {
         _durableVersion = version;
       }
+      if (identical(_unsavedEdit, edit)) _unsavedEdit = null;
     });
     if (_ownerId == ownerId) await syncOwner();
   }
 
-  RecallPrefs? _decode(Object? raw, {bool pending = false}) {
+  RecallPrefs? _decode(Object? raw) {
     if (raw == null) return null;
     try {
       if (raw is! String) {
@@ -292,11 +367,39 @@ class RecallPrefsController extends ChangeNotifier {
       }
       return RecallPrefs.fromJson(decoded);
     } catch (_) {
-      debugPrint(
-        pending
-            ? 'Recall: pending prefs decode failed (non-fatal)'
-            : 'Recall: local prefs decode failed (non-fatal)',
-      );
+      debugPrint('Recall: local prefs decode failed (non-fatal)');
+      return null;
+    }
+  }
+
+  /// The pending record in [raw]: the latest local value with this build's
+  /// field patch, or an older build's whole settings object. Null when absent
+  /// or unreadable.
+  _PendingPrefs? _decodePending(Object? raw) {
+    if (raw == null) return null;
+    try {
+      if (raw is! String) {
+        throw const FormatException('Stored preferences must be JSON text.');
+      }
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map) {
+        throw const FormatException('Stored preferences must be an object.');
+      }
+      final value = RecallPrefs.fromJson(decoded);
+      final patch = decoded[_PendingPrefs.patchKey];
+      if (patch == null) {
+        return _PendingPrefs(
+          value,
+          RecallPrefsPatch.wholeValue(value),
+          legacy: true,
+        );
+      }
+      if (patch is! Map) {
+        throw const FormatException('Pending settings patch is malformed.');
+      }
+      return _PendingPrefs(value, RecallPrefsPatch.fromJson(patch));
+    } catch (_) {
+      debugPrint('Recall: pending prefs decode failed (non-fatal)');
       return null;
     }
   }
@@ -305,6 +408,7 @@ class RecallPrefsController extends ChangeNotifier {
     _value = const RecallPrefs();
     _hasStored = false;
     _durableVersion = null;
+    _unsavedEdit = null;
   }
 
   Future<void> _withLocalLock(Future<void> Function() action) {
@@ -395,4 +499,22 @@ class RecallPrefsController extends ChangeNotifier {
       debugPrint('Recall: prefs cloud write deferred (offline?)');
     }
   }
+}
+
+/// One owner's pending settings record. It keeps the full latest local value
+/// (what this device shows, and what an older build would replay after a
+/// downgrade) next to the patch of fields this device changed, which is what
+/// this build sends.
+class _PendingPrefs {
+  static const patchKey = 'pending_patch';
+
+  final RecallPrefs value;
+  final RecallPrefsPatch patch;
+
+  /// An older build queued the whole object with no patch.
+  final bool legacy;
+
+  const _PendingPrefs(this.value, this.patch, {this.legacy = false});
+
+  String encode() => jsonEncode({...value.toJson(), patchKey: patch.toJson()});
 }

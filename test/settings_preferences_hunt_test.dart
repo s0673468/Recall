@@ -9,6 +9,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:shared_preferences_platform_interface/shared_preferences_platform_interface.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import 'support/prefs_rows.dart';
+
 // No transport, credentials or personal data: only synthetic settings/owners.
 class _SettingsApi implements RecallApi {
   String owner = 'synthetic-a';
@@ -154,8 +156,12 @@ void main() {
           native.refusedRemoval = null;
           await controller.syncOwner();
 
-          expect(api.saved, [requested.toJson(), requested.toJson()]);
-          expect(api.fetches, 0);
+          expect(api.saved.map(withoutEditStamps), [
+            requested.toJson(),
+            requested.toJson(),
+          ]);
+          // Each replay reads the row once to merge its edit into it.
+          expect(api.fetches, 2);
           expect(controller.value, requested);
           // Verify persisted truth after dropping the shared optimistic cache.
           SharedPreferences.resetStatic();

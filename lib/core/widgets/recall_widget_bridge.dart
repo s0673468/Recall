@@ -73,6 +73,9 @@ class RecallWidgetPublisher {
   int _sessionGeneration = 0;
   bool _cleared = false;
   int? _queuedClearGeneration;
+  // Session generation whose previous account's count is still on the native
+  // widget after a direct account switch; null once cleared or replaced.
+  int? _clearOwnerSwitchGeneration;
   bool _signedIn = false;
   Future<void> _pending = Future<void>.value();
 
@@ -86,10 +89,20 @@ class RecallWidgetPublisher {
     final sessionChanged =
         signedIn != _signedIn ||
         (signedIn && ownerId != null && ownerId != _ownerId);
+    // A direct switch from one signed-in account to another (no signed-out
+    // state in between). The native widget still shows the previous owner's
+    // count, which must not stand in for the new owner's unknown count.
+    final ownerSwitched =
+        signedIn &&
+        _signedIn &&
+        _ownerId != null &&
+        ownerId != null &&
+        ownerId != _ownerId;
     if (sessionChanged) {
       _sessionGeneration++;
       _lastDueCount = null;
       _lastUpdatedAt = null;
+      _clearOwnerSwitchGeneration = ownerSwitched ? _sessionGeneration : null;
     }
     _signedIn = signedIn;
     _ownerId = signedIn ? ownerId : null;
@@ -98,13 +111,25 @@ class RecallWidgetPublisher {
       if (_cleared || _queuedClearGeneration == generation) return _pending;
       _lastDueCount = null;
       _lastUpdatedAt = null;
-      return _clearOnSignOut(generation);
+      return _clear(generation);
     }
 
     _cleared = false;
     final dueCount = state.globalDueCount;
     final updatedAt = state.globalDueUpdatedAt;
-    if (dueCount == null || updatedAt == null) return _pending;
+    if (dueCount == null || updatedAt == null) {
+      // Unknown is never shown as a number: withdraw the previous account's
+      // count until this account's first verified count arrives. A cold start
+      // (no previous owner in this process) keeps the stale-marked snapshot.
+      final generation = _sessionGeneration;
+      if (_clearOwnerSwitchGeneration == generation &&
+          _queuedClearGeneration != generation) {
+        return _clear(generation);
+      }
+      return _pending;
+    }
+    // This owner's own count replaces the previous owner's on native.
+    _clearOwnerSwitchGeneration = null;
     // A different queued write will replace the last committed count. A
     // return to that count (e.g. rate then Undo) must follow it to native.
     if (_queuedPublication == null &&
@@ -144,13 +169,18 @@ class RecallWidgetPublisher {
     }
   }
 
-  Future<void> _clearOnSignOut(int generation) async {
+  Future<void> _clear(int generation) async {
     _queuedClearGeneration = generation;
     try {
       await _enqueue(store.clear);
-      if (!_signedIn && _sessionGeneration == generation) _cleared = true;
+      if (_sessionGeneration == generation) {
+        if (!_signedIn) _cleared = true;
+        if (_clearOwnerSwitchGeneration == generation) {
+          _clearOwnerSwitchGeneration = null;
+        }
+      }
     } finally {
-      // A failed clear must be retryable on the next signed-out publication.
+      // A failed clear must be retryable on the next publication.
       if (_queuedClearGeneration == generation) {
         _queuedClearGeneration = null;
       }

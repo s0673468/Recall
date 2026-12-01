@@ -412,10 +412,11 @@ class FakeRecallApi implements RecallApi {
         : server.findLogLegacy(cardId, e['last_review'], e['device']);
     if (existing != null) return existing;
 
-    await applyMergedReview(this, e);
+    await applyMergedReview(this, e, memory: _reviewMergeMemory);
     if (failLogInsert) throw StateError('review_log insert failed');
     applied.add(e);
     final receipt = server.appendLog(e, clientEventId: eventId);
+    _reviewMergeMemory.forget(e);
     if (commitThenThrowReview) throw StateError('reply lost after commit');
     return receipt;
   }
@@ -450,6 +451,8 @@ class FakeRecallApi implements RecallApi {
 
   /// When true, applyFlag throws — simulates the note_flags table not existing.
   bool failApplyFlag = false;
+
+  final ReviewMergeMemory _reviewMergeMemory = ReviewMergeMemory();
 
   /// When true, the card merge commits but appending the log row throws —
   /// the partial-apply window between applyReview's two writes.

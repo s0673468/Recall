@@ -64,17 +64,22 @@ buffer — never an authority.
 - **The outbox is a pending *write*, not a competing source of truth.** Reviews
   and card flags taken offline are appended to a durable, append-only outbox
   (`recall_outbox_v1` / `flag_outbox_v1`) and replayed to Supabase at the next
-  launch, foreground, or reconnect. Study preferences use one account-scoped,
-  latest-value pending record by the same rule. Pending preferences replay
-  before any cloud read, and clear only after the exact value reaches
-  Supabase. These outbound writes are **not** freely discardable. They never
+  launch, foreground, or reconnect. Study preferences use one account-scoped
+  pending record by the same rule: the latest local value plus the fields this
+  device changed, each with its edit time. Replay reads the `recall_prefs` row
+  and merges only those fields into it (Recall Hub merges its edits the same
+  way), so another device's change to a different setting or deck override
+  survives; a field whose stored `edited_at` time is newer keeps the stored
+  value. Pending preferences replay before any cloud refresh, and clear only
+  the edits Supabase accepted. These outbound writes are **not** freely discardable. They never
   make the device authoritative; they carry local actions toward the server,
   which remains truth once they land.
 - **Conflicts resolve server-wins for anything the device only reads** (queue
   and counts). Replayed reviews are deduplicated server-side by a durable
   `client_event_id` so a retry can never double-apply or log twice. Preference
-  writes are serialized per app process and latest-local-value wins until the
-  pending record is accepted; subsequent cloud reads become authoritative.
+  writes are serialized per app process and this device's own edits show
+  locally until the pending record is accepted; subsequent cloud reads become
+  authoritative.
 - **Desktop Anki authors content; Recall (Android/Hub) owns scheduling.** The
   desktop importer is the sole author of cards/notes and sets `suspended` /
   `deleted` one-way; Recall never creates or edits card content. Recall owns the
@@ -148,9 +153,13 @@ read-only structural verification, rolled-back behavior check, and safe RPC
 rollback under [`scripts/supabase/`](scripts/supabase/README.md).
 
 **The client-side path below is the fallback**, used only when the function
-isn't deployed. It cannot be made fully idempotent from outside the database:
-the merge recognises its own partial apply when the row already carries the
-review's `last_review`, but that is a heuristic, and three cases fall outside
+isn't deployed. It cannot be made fully idempotent from outside the database.
+Within one running app, a merge that landed is remembered until its log row
+lands (`ReviewMergeMemory`), so a retry after a failed log append finishes the
+log without counting the review again, whether or not it won the scheduling.
+Across a restart, or after a lost reply on the card update itself, the merge
+falls back to recognising its own partial apply when the row already carries
+the review's `last_review`. That is a heuristic, and three cases fall outside
 it — a review that *lost* the scheduling race wrote no `last_review`; another
 device can overwrite `last_review` between our merge and our log append; and
 two devices rating at the identical instant are indistinguishable from our own
