@@ -55,8 +55,9 @@ The required `flutter` check passes only when `flutter-checks` (analyze, browser
 and tooling tests) and every `flutter-tests` shard succeeded.
 
 On a PR, the Flutter VM shard planner reads `refs/worktree/fleet-gate-base`
-first and then `FLEET_GATE_BASE` (GitHub supplies the PR base SHA). It compares
-the committed head with the merge base. `tool/flutter_gate_selection.py` maps
+first. If the ref is absent, it uses `FLEET_GATE_BASE` (GitHub supplies the PR
+base SHA). A broken ref triggers a full run. The planner compares the
+committed head with the merge base. `tool/flutter_gate_selection.py` maps
 specific presentation sources to their test groups. Only named groups can be
 deferred, and imports can pull them back in. The fixture main paths, generated
 rules, protected tests and new test files run every time. Changes outside the

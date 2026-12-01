@@ -41,7 +41,6 @@ SCOPED_TESTS = {
     "test/concept_primer_extra_figures_test.dart": {"reading", "card rendering"},
     "test/concept_primer_test.dart": {"reading", "card rendering"},
     "test/reading_library_polish_test.dart": {"reading"},
-    "test/reading_study_improvements_test.dart": {"reading", "card rendering", "study"},
 }
 
 
@@ -53,11 +52,13 @@ def git(root, *args):
 
 def gate_base(root):
     try:
-        return git(root, "rev-parse", "--quiet", "--verify", BASE_REF).strip()
+        # Check existence separately so a broken pin cannot look absent.
+        git(root, "show-ref", "--exists", BASE_REF)
     except subprocess.CalledProcessError as error:
-        if error.returncode != 1:
+        if error.returncode != 2:
             raise
         return os.environ.get("FLEET_GATE_BASE")
+    return git(root, "rev-parse", "--verify", BASE_REF).strip()
 
 
 def source_area(path):

@@ -17,9 +17,10 @@ STUDY = gate.SCREENS + "study_screen.dart"
 BRIDGE = "lib/bridge.dart"
 MAIN_PATH = "test/production_scale_acceptance_test.dart"
 PRIVACY = "test/signout_isolation_test.dart"
+REVIEW_WRITES = "test/reading_study_improvements_test.dart"
 SCOPED_READING = "test/reading_library_polish_test.dart"
 SCOPED_MATH = "test/card_face_math_html_regression_test.dart"
-FILES = sorted([MAIN_PATH, PRIVACY, SCOPED_READING, SCOPED_MATH])
+FILES = sorted([MAIN_PATH, PRIVACY, REVIEW_WRITES, SCOPED_READING, SCOPED_MATH])
 
 
 class FlutterGateSelectionTests(unittest.TestCase):
@@ -37,6 +38,7 @@ class FlutterGateSelectionTests(unittest.TestCase):
         self.write(SCOPED_MATH, f"import '../{BRIDGE}';\n")
         self.write(SCOPED_READING, "")
         self.write(PRIVACY, "")
+        self.write(REVIEW_WRITES, f"import '../{READING}';\n")
         self.base = self.commit()
 
     def git(self, *args):
@@ -61,18 +63,31 @@ class FlutterGateSelectionTests(unittest.TestCase):
         with patch.dict(os.environ, {"FLEET_GATE_BASE": base}):
             return gate.select(self.root, FILES)
 
-    def test_small_change_keeps_main_privacy_and_transitive_consumers(self):
+    def test_small_change_keeps_main_privacy_review_writes_and_transitive_consumers(self):
         self.change(STATS)
-        self.assertEqual(self.select(self.base), ([SCOPED_MATH, MAIN_PATH, PRIVACY], "changed-area 3/4 groups"))
+        self.assertEqual(
+            self.select(self.base),
+            ([SCOPED_MATH, MAIN_PATH, REVIEW_WRITES, PRIVACY], "changed-area 4/5 groups"),
+        )
 
     def test_area_map_covers_tests_without_a_direct_import(self):
         self.change(READING)
-        self.assertEqual(self.select(self.base), ([MAIN_PATH, SCOPED_READING, PRIVACY], "changed-area 3/4 groups"))
+        self.assertEqual(
+            self.select(self.base),
+            ([MAIN_PATH, SCOPED_READING, REVIEW_WRITES, PRIVACY], "changed-area 4/5 groups"),
+        )
 
     def test_worktree_base_overrides_environment(self):
         self.change(STATS)
         self.git("update-ref", gate.BASE_REF, self.base)
-        self.assertEqual(self.select("missing")[1], "changed-area 3/4 groups")
+        self.assertEqual(self.select("missing")[1], "changed-area 4/5 groups")
+
+    def test_broken_worktree_base_runs_everything_despite_valid_environment(self):
+        self.change(STATS)
+        for value in ["not an object ID\n", "ref: refs/heads/missing\n", "a" * 40 + "\n"]:
+            with self.subTest(value=value):
+                self.write(f".git/{gate.BASE_REF}", value)
+                self.assertEqual(self.select(self.base), (FILES, "full (could not compute affected files)"))
 
     def test_missing_invalid_or_empty_base_comparison_runs_everything(self):
         self.assertEqual(self.select(""), (FILES, "full (no base)"))
