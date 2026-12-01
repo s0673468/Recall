@@ -72,8 +72,9 @@ class SelectionTests(unittest.TestCase):
     def test_combined_plan_does_not_repeat_python_wrapper_suites(self):
         result = selector.plan(self.root, ["pubspec.lock"])
         commands = selector.commands(result, "portable", 2)
-        for suite in ("tools/semantic_review/tests", "tools/flag_report/tests", "scripts/tests"):
+        for suite in ("tools/flag_report/tests", "scripts/tests"):
             self.assertFalse(any(suite in cmd for cmd in commands))
+        self.assertEqual(sum("tools/semantic_review/tests" in cmd for cmd in commands), 1)
         self.assertTrue(any("tools/recall_sync/tests" in cmd for cmd in commands))
 
     def test_full_plan_keeps_android_and_never_launches_retired_platforms(self):

@@ -50,6 +50,9 @@ invented dependencies. No live runtime config is needed.
 `test/study_day_properties_test.dart` generates 2,000 deterministic instants:
 each belongs to one 24-hour study day starting at 03:00 UTC; adjacent days meet
 without overlap; converting a timestamp to local time does not change its day.
+`test/cloze_test.dart` checks generated combinations of adjacent clozes,
+ordinals, markup, and hints. Parsing preserves the surrounding text and every
+answer and hint in order.
 Existing FSRS, replay, owner-migration and durable-outbox property/boundary tests
 stay. New generated checks do not replace protected data cases.
 

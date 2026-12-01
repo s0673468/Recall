@@ -53,8 +53,9 @@ def file_costs(root, files, use_timings=True):
     return {name: measured.get(name, size * seconds_per_byte) for name, size in sizes.items()}
 
 
-def shards(root, total, use_timings=True):
-    files = test_files(root)
+def shards(root, total, use_timings=True, *, files=None):
+    if files is None:
+        files = test_files(root)
     if total < 1:
         raise ValueError("total must be positive")
     if total > len(files):
@@ -79,14 +80,23 @@ def main(argv=None):
     parser.add_argument("--total", type=int, required=True, help="number of shards")
     parser.add_argument("--index", type=int, required=True, help="zero-based shard to print")
     parser.add_argument("--no-timings", action="store_true", help="use source-size weights for a baseline comparison")
+    parser.add_argument("--full", action="store_true", help="ignore any PR base and run every group")
     args = parser.parse_args(argv)
     if not 0 <= args.index < args.total:
         parser.error("index must be in [0, total)")
     root = Path(__file__).resolve().parents[1]
     try:
-        groups = shards(root, args.total, use_timings=not args.no_timings)
+        from flutter_gate_selection import select
+
+        all_files = test_files(root)
+        files, selection = (all_files, "full (requested)") if args.full else select(root, all_files)
+        if len(files) < args.total <= len(all_files):
+            files, selection = all_files, "full (too few groups to shard)"
+        groups = shards(root, args.total, use_timings=not args.no_timings, files=files)
     except ValueError as error:
         parser.error(str(error))
+    if args.index == 0:
+        print(f"gate: {selection}", file=sys.stderr)
     sys.stdout.write("".join(name + "\n" for name in groups[args.index]))
     return 0
 

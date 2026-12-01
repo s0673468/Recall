@@ -145,7 +145,6 @@
     "test/scheduler_protocol_test.dart": {"seconds": 5.656, "sha256": "19839bb774de5306a490e9f438ad3c2c3e03be08ef4bfc6dffd51a9aa0a3fcce"},
     "test/secure_session_storage_test.dart": {"seconds": 0.529, "sha256": "3bc369e99c11079d8c65518ad523db1cd6ce83c97c9085a0ff1efbb2636d19f2"},
     "test/select_deck_corrupt_outbox_test.dart": {"seconds": 5.391, "sha256": "ff23800f009e3d8e5a5ce3b1a94a3f9d1f95492148456122e5640622ac718993"},
-    "test/semantic_review_tool_test.dart": {"seconds": 11.72, "sha256": "05e4ba9763bcb85a8e081ec973cbe5b1f8cce56de8a5748913c7d12219f3866d"},
     "test/send_failure_offline_test.dart": {"seconds": 1.761, "sha256": "d4d9f8b20e7eb35ad993bc32c72f0e207d42b735b8ac763b19ada5eace314ae2"},
     "test/server_ack_transport_admission_test.dart": {"seconds": 0.569, "sha256": "f6fd0b91df93c51a7925bf8d764960f24a76ad487f450540a4d53df851d273ac"},
     "test/settings_offline_queue_test.dart": {"seconds": 5.865, "sha256": "009889d6187e52029fd1207271c66f99726744d0affd4f4ed2d2f4f91db73e85"},

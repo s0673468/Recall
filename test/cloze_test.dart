@@ -41,25 +41,35 @@ void main() {
   });
 
   group('parseCloze — basics', () {
-    test('single cloze between plain text', () {
-      final nodes = parseCloze('The {{c1::mitochondria}} is the powerhouse.');
-      expect(_flat(nodes), 'The ⟦c1:mitochondria⟧ is the powerhouse.');
-      final d = _deletions(nodes).single;
-      expect(d.index, 1);
-      expect(d.hint, isNull);
-    });
-
-    test('multiple clozes with different indices', () {
-      final nodes = parseCloze('{{c1::a}} and {{c2::b}} and {{c3::c}}');
-      expect(_flat(nodes), '⟦c1:a⟧ and ⟦c2:b⟧ and ⟦c3:c⟧');
-      expect(_deletions(nodes).map((d) => d.index), [1, 2, 3]);
-    });
-
-    test('hint after the first top-level ::', () {
-      final nodes = parseCloze('{{c1::answer::the hint}}');
-      final d = _deletions(nodes).single;
-      expect(_flat(d.content), 'answer');
-      expect(d.hint, 'the hint');
+    test('generated adjacent clozes preserve text, ordinals and hints', () {
+      for (final count in [1, 2, 3, 12]) {
+        for (final gap in ['', ' and ', '<br>']) {
+          for (final hint in [null, '', 'tip::details']) {
+            final source = [
+              for (var i = 1; i <= count; i++)
+                '{{c$i::answer $i${hint == null ? '' : '::$hint'}}}',
+            ].join(gap);
+            final expected = <ClozeNode>[
+              const ClozeText('before '),
+              for (var i = 1; i <= count; i++) ...[
+                if (i > 1 && gap.isNotEmpty) ClozeText(gap),
+                ClozeDeletion(
+                  index: i,
+                  content: [ClozeText('answer $i')],
+                  hint: hint == '' ? null : hint,
+                ),
+              ],
+              const ClozeText(' after'),
+            ];
+            expect(isCloze(source), isTrue, reason: source);
+            expect(
+              parseCloze('before $source after'),
+              expected,
+              reason: source,
+            );
+          }
+        }
+      }
     });
 
     test('empty hint collapses to null', () {
@@ -81,16 +91,14 @@ void main() {
       expect(d2.hint, 'this hint has "::" in it');
     });
 
-    test('multi-digit cloze index', () {
-      final d = _deletions(parseCloze('{{c12::x}}')).single;
-      expect(d.index, 12);
-    });
-
     test('shared/multi-card ordinal list (c1,2) is a cloze', () {
       expect(isCloze('{{c1,2::shared}}'), isTrue);
       final d = _deletions(parseCloze('a {{c1,2::shared}} b')).single;
       expect(_flat(d.content), 'shared');
-      expect(d.index, 1); // first ordinal (index is irrelevant in fallback mode)
+      expect(
+        d.index,
+        1,
+      ); // first ordinal (index is irrelevant in fallback mode)
     });
   });
 
@@ -118,10 +126,14 @@ void main() {
     });
 
     test('balanced LaTeX / JSON braces stay inside the deletion', () {
-      expect(_flat(_deletions(parseCloze(r'{{c1::\frac{a}{b}}}')).single.content),
-          r'\frac{a}{b}');
-      expect(_flat(_deletions(parseCloze('{{c1::{"k": 1}}}')).single.content),
-          '{"k": 1}');
+      expect(
+        _flat(_deletions(parseCloze(r'{{c1::\frac{a}{b}}}')).single.content),
+        r'\frac{a}{b}',
+      );
+      expect(
+        _flat(_deletions(parseCloze('{{c1::{"k": 1}}}')).single.content),
+        '{"k": 1}',
+      );
     });
 
     test('an unbalanced lone } in content is kept, not dropped', () {
@@ -192,23 +204,29 @@ void main() {
       expect(parseCloze(''), isEmpty);
     });
 
-    test('a pathological long-digit index is not a cloze (literal, no throw)', () {
-      // The ≤9-digit opener bound rejects a 20-digit run identically on native
-      // and web (dart2js) — it renders literally instead of overflowing int64
-      // on one platform and parsing on the other.
-      const s = '{{c99999999999999999999::x}} tail';
-      expect(() => parseCloze(s), returnsNormally);
-      expect(isCloze(s), isFalse);
-      expect(_deletions(parseCloze(s)), isEmpty);
-      expect(_flat(parseCloze(s)), s);
-    });
+    test(
+      'a pathological long-digit index is not a cloze (literal, no throw)',
+      () {
+        // The ≤9-digit opener bound rejects a 20-digit run identically on native
+        // and web (dart2js) — it renders literally instead of overflowing int64
+        // on one platform and parsing on the other.
+        const s = '{{c99999999999999999999::x}} tail';
+        expect(() => parseCloze(s), returnsNormally);
+        expect(isCloze(s), isFalse);
+        expect(_deletions(parseCloze(s)), isEmpty);
+        expect(_flat(parseCloze(s)), s);
+      },
+    );
   });
 
   group('parseCloze — HTML / math survive inside content', () {
-    test('HTML tags are kept raw in the content for the downstream pipeline', () {
-      final d = _deletions(parseCloze('{{c1::<b>bold</b>}}')).single;
-      expect(_flat(d.content), '<b>bold</b>');
-    });
+    test(
+      'HTML tags are kept raw in the content for the downstream pipeline',
+      () {
+        final d = _deletions(parseCloze('{{c1::<b>bold</b>}}')).single;
+        expect(_flat(d.content), '<b>bold</b>');
+      },
+    );
 
     test('inline math delimiters survive', () {
       final d = _deletions(parseCloze(r'{{c1::\(x=5\)}}')).single;

@@ -1,0 +1,12 @@
+name: Nightly full checks
+
+on:
+  schedule:
+    - cron: '37 4 * * *'
+
+permissions:
+  contents: read
+
+jobs:
+  full:
+    uses: ./.github/workflows/ci.yml
