@@ -14,6 +14,17 @@ create index if not exists idx_cards_user_active
   on public.cards (user_id)
   where not suspended and not deleted;
 
+-- Never replace a newer deck_counts() on a re-run: 007 and later bodies also
+-- hide cards with an open dislike/delete flag and are the only ones that read
+-- note_flags. The function text below is unchanged, so a fresh install still
+-- gets this body until 007 replaces it.
+do $replace$
+begin
+  if not exists (
+    select 1 from pg_catalog.pg_proc
+     where oid = to_regprocedure('public.deck_counts()')
+       and prosrc like '%note_flags%'
+  ) then
 create or replace function public.deck_counts()
 returns table(deck_id bigint, due integer, new integer)
 language sql
@@ -32,6 +43,9 @@ as $$
      and c.user_id = auth.uid()
    group by n.deck_id;
 $$;
+  end if;
+end
+$replace$;
 
 grant execute on function public.deck_counts() to authenticated;
 

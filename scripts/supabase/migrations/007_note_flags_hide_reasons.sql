@@ -7,12 +7,27 @@
 
 begin;
 
-alter table public.note_flags
-  drop constraint if exists note_flags_reason_check;
+-- Only widen. When the check already allows dislike and delete (a re-run, or
+-- after 010 added like), keep it: rebuilding it from this list would drop
+-- later reasons and refuse existing rows.
+do $widen$
+begin
+  if not exists (
+    select 1 from pg_catalog.pg_constraint
+     where conrelid = 'public.note_flags'::regclass
+       and conname = 'note_flags_reason_check'
+       and pg_get_constraintdef(oid) like '%''dislike''%'
+       and pg_get_constraintdef(oid) like '%''delete''%'
+  ) then
+    alter table public.note_flags
+      drop constraint if exists note_flags_reason_check;
 
-alter table public.note_flags
-  add constraint note_flags_reason_check
-  check (reason in ('wrong', 'confusing', 'too_long', 'duplicate', 'dislike', 'delete'));
+    alter table public.note_flags
+      add constraint note_flags_reason_check
+      check (reason in ('wrong', 'confusing', 'too_long', 'duplicate', 'dislike', 'delete'));
+  end if;
+end
+$widen$;
 
 create index if not exists idx_note_flags_open_hidden
   on public.note_flags (user_id, card_id)

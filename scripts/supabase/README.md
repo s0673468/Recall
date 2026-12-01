@@ -17,7 +17,7 @@ authenticated user keep the established sync owner as their fallback.
 | --- | --- | --- |
 | `decks` | Anki deck id, name, soft deletion, per-user uniqueness | Anki importer |
 | `notes` | content, tags, LaTeX metadata, deck link, soft deletion; `guid` uses `C` collation for bytewise keyset pagination | Anki importer |
-| `cards` | note link, FSRS state, `cloud_seen`, `deleted`, `suspended` | importer for identity/content state; Recall for scheduling |
+| `cards` | note link (same owner as the note, 014), FSRS state, `cloud_seen`, `deleted`, `suspended` | importer for identity/content state; Recall for scheduling |
 | `review_log` | review result and timing, `client_event_id` ledger | `apply_review`; Recall undo may delete its one exact row |
 | `user_settings` | JSON `fsrs_params` and `recall_prefs`, unique per user/key | importer seed and Recall |
 | `note_flags` | wrong/confusing/too_long/duplicate/dislike/delete corrections; like is a standing style preference | Recall inserts; revision tooling resolves corrections |
@@ -59,10 +59,26 @@ Apply each file as one transaction, in this order:
 12. [`migrations/011_notes_guid_c_collation.sql`](migrations/011_notes_guid_c_collation.sql)
 13. [`migrations/012_daily_review_stats.sql`](migrations/012_daily_review_stats.sql)
 14. [`migrations/013_owner_defaults.sql`](migrations/013_owner_defaults.sql)
+15. [`migrations/014_card_note_owner.sql`](migrations/014_card_note_owner.sql)
 
-All migrations are idempotent. Re-running them preserves rows. `000` uses
-`CREATE TABLE IF NOT EXISTS`; it intentionally does not guess how to repair a
-wrongly shaped existing table. Later migrations extend that historical base;
+All migrations are idempotent. Re-running them preserves rows, and re-running
+the whole list in this order on an up-to-date project changes nothing: every
+file is a no-op there (`tests/test_bughunt_migration_rerun_pg.py` dumps the
+schema after each file). Two rules keep it that way:
+
+- An older file never puts back an older function body. `002`
+  (`deck_counts`), `006` and `008` (`apply_review`) replace the function only
+  when the live body is not a newer one, recognised by a name only the newer
+  body uses: `note_flags` for `007`'s `deck_counts`, `v_card_found` for
+  `008`'s and `v_owner_id` for `013`'s `apply_review`. On a fresh install each
+  file still creates exactly the body it always did.
+- `007` only widens `note_flags_reason_check`. It keeps an existing check that
+  already allows `dislike` and `delete`, so it never removes `010`'s `like`.
+
+A new migration that replaces an existing function or widens an existing check
+adds the matching guard to the earlier files; the re-run test fails until it
+does. `000` uses `CREATE TABLE IF NOT EXISTS`; it intentionally does not guess
+how to repair a wrongly shaped existing table. Later migrations extend that historical base;
 `011` sets `notes.guid` collation without changing `000`. The verification step
 reports drift instead.
 
@@ -100,6 +116,22 @@ Before an approved apply:
 
 `013` validates existing review and flag links. If any link has a different
 owner from its card, the migration rolls back and preserves the rows.
+
+`014` first counts cards whose owner differs from their note's owner. If there
+are any, it stops with `014 refused: N card(s) belong to a different account
+than their note (first card ids: …)` and changes nothing. The same check, read
+only, before an apply:
+
+```sql
+select c.id, c.user_id as card_owner, n.user_id as note_owner
+  from public.cards c
+  join public.notes n on n.id = c.note_id
+ where c.user_id <> n.user_id
+ order by c.id;
+```
+
+An empty result means `014` will apply. It briefly locks `cards` and `notes`
+while it re-checks every card link.
 
 ## Verification
 
@@ -147,12 +179,22 @@ with `[]`, enforces the array/at-most-3 shape and leaves clients read-only, chec
 `011` mixed-case GUID paging, idempotency, rollback and collation drift, and
 checks `012` per-day calculations, account isolation, range validation, and
 rollback. It checks `013` signed-in and no-JWT ownership, cross-account
-isolation, and rollback. The suite deletes the cluster. Without PostgreSQL
+isolation, and rollback. It checks that `014` refuses a card on another
+account's note, refuses to apply over such existing data without changing it,
+re-applies and rolls back. It re-runs every migration on a fully migrated
+database with a `like` flag and checks the schema dump is unchanged after
+each file. The suite deletes the cluster. Without PostgreSQL
 binaries it skips unless `RECALL_REQUIRE_PG=1`. It never contacts Supabase.
 
 ## Rollback policy
 
 The safe rollback is intentionally asymmetric:
+
+- Roll back `014` with
+  [`rollback/014_restore_card_note_link.sql`](rollback/014_restore_card_note_link.sql).
+  It restores the `note_id`-only card link and drops the `(id, user_id)` note
+  index; no row changes. Another account can then attach a card to the owner's
+  note again, and the schema verifier reports it until `014` is re-applied.
 
 - Roll back `013` with
   [`rollback/013_restore_owner_defaults.sql`](rollback/013_restore_owner_defaults.sql).
@@ -182,9 +224,12 @@ The safe rollback is intentionally asymmetric:
   `extra_figures`, and current clients fall back to the pre-009 select when the
   column is absent. To hide every inline figure, set the column to `[]` (after a
   backup of its values); do not drop it.
-- To undo only `008`, re-apply
-  [`migrations/006_apply_review_rpc.sql`](migrations/006_apply_review_rpc.sql);
-  it replaces the function body with the previous one and touches no rows.
+- Re-applying an older migration no longer downgrades a function (see the
+  apply notes). To return `apply_review` to `006`'s body, roll back `013`
+  first, then run
+  [`rollback/006_drop_apply_review_rpc.sql`](rollback/006_drop_apply_review_rpc.sql)
+  and re-apply [`migrations/006_apply_review_rpc.sql`](migrations/006_apply_review_rpc.sql).
+  Clients use their client-side fallback between the two steps. No rows change.
 - Drop `apply_review` with
   [`rollback/006_drop_apply_review_rpc.sql`](rollback/006_drop_apply_review_rpc.sql).
   Current clients then use their documented client-side fallback.

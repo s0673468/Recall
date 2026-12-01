@@ -377,6 +377,19 @@ begin
     end if;
   end loop;
 
+  if not exists (
+    select 1
+      from pg_catalog.pg_constraint
+     where conrelid = 'public.cards'::regclass
+       and conname = 'cards_note_id_fkey'
+       and confrelid = 'public.notes'::regclass
+       and convalidated
+       and pg_get_constraintdef(oid) like
+         'FOREIGN KEY (note_id, user_id) REFERENCES %notes(id, user_id) ON DELETE CASCADE'
+  ) then
+    raise exception 'VERIFY FAILED: public.cards must link to a note with the same owner (apply 014)';
+  end if;
+
   if not has_function_privilege('authenticated', 'public.deck_counts()', 'EXECUTE')
      or not has_function_privilege(
        'authenticated',
