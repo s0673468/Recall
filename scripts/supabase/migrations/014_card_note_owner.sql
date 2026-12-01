@@ -12,6 +12,8 @@
 -- changed. Re-running is harmless.
 
 begin;
+-- Fail fast instead of queueing app reads behind an open sync transaction; retry if it times out.
+set local lock_timeout = '5s';
 
 -- Refuse, rather than fail part-way, when any existing card already belongs
 -- to a different account than its note. Nothing is changed in that case.
