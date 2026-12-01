@@ -29,8 +29,10 @@ Testing follows the shared `tests-work` block ("How we work with tests") in
   `./tool/run_main_paths`: invented deck → reveal/rate → offline Undo → flag →
   deck search → Stats/Read → Settings. Expected results: `docs/main-paths.md`;
   matching incident checks: `docs/check-incidents.md`.
-- `.flutter-version` and `tool/flutterw` select the supported SDK. Gate entries
-  and affected-check selection: `.github/workflows/ci.yml`, `docs/testing.md`.
+- `.flutter-version` and `tool/flutterw` select the supported SDK. The hosted
+  `CI` PR gate always runs the main paths and keep list, with affected-area
+  Flutter shards for mapped source changes. Main, manual and scheduled nightly
+  runs use the full `CI` suite. See `docs/testing.md` for both speeds.
 - Keep-list: FSRS scheduling, due/new counts and daily limits; durable outboxes,
   replay/acknowledgement, Undo and recovery; snapshots and owner migrations;
   account isolation, sign-out and secure sessions; honest counts, personal-data

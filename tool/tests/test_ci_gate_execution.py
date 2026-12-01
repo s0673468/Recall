@@ -46,7 +46,8 @@ class CiGateExecutionTests(unittest.TestCase):
         self.flutter = self.root / "tool/flutterw"
         self.flutter.write_text('#!/bin/sh\nprintf "%s\\n" "$@"\n')
         self.flutter.chmod(0o755)
-        shutil.copy2(ROOT / "tool/flutter_test_shards.py", self.root / "tool")
+        for script in ("flutter_test_shards.py", "flutter_gate_selection.py", "affected_tests.py"):
+            shutil.copy2(ROOT / "tool" / script, self.root / "tool")
         self.files = []
         for index in range(21):
             name = f"test/nested/case_{index:02d}_test.dart"

@@ -6,6 +6,7 @@ on:
   pull_request:
     branches: [main]
   workflow_dispatch:
+  workflow_call:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
@@ -88,8 +89,12 @@ jobs:
     env:
       SHARD_TOTAL: 4
       SHARD_INDEX: ${{ matrix.shard }}
+      FLEET_GATE_BASE: ${{ github.event.pull_request.base.sha }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          # The selector needs both the checked-out head and the PR base.
+          fetch-depth: 0
 
       - uses: ./.github/actions/setup-flutter
 

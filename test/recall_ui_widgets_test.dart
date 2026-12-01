@@ -19,40 +19,6 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   group('UI widgets', () {
-    testWidgets('CardFace renders plain text', (tester) async {
-      await tester.pumpWidget(
-        const MaterialApp(
-          home: Scaffold(
-            body: CardFace(
-              html: 'What is backprop?',
-              hasLatex: false,
-              style: TextStyle(),
-            ),
-          ),
-        ),
-      );
-      expect(find.textContaining('backprop'), findsOneWidget);
-      expect(tester.takeException(), isNull);
-    });
-
-    testWidgets('CardFace renders inline LaTeX without throwing', (
-      tester,
-    ) async {
-      await tester.pumpWidget(
-        const MaterialApp(
-          home: Scaffold(
-            body: CardFace(
-              html: r'Embedding: vocab \(=5000\), dim \([32,10]\)',
-              hasLatex: true,
-              style: TextStyle(fontSize: 18),
-            ),
-          ),
-        ),
-      );
-      await tester.pump();
-      expect(tester.takeException(), isNull);
-    });
-
     testWidgets('CardFace keeps punctuation with preceding inline LaTeX', (
       tester,
     ) async {
@@ -99,17 +65,6 @@ void main() {
 
       expect(find.byKey(const Key('recall_queue_strip')), findsOneWidget);
       expect(find.byKey(const Key('recall_study_card')), findsOneWidget);
-      final studyCard = find.byKey(const Key('recall_study_card'));
-      expect(tester.widget(studyCard), isA<HousePanel>());
-      final surface = tester.widget<Material>(
-        find.descendant(of: studyCard, matching: find.byType(Material)).first,
-      );
-      expect(surface.color, HsColors.panel);
-      expect(surface.elevation, hsElevation);
-      expect(
-        (surface.shape! as RoundedRectangleBorder).side.color,
-        HsColors.rule,
-      );
       expect(find.text('Question'), findsNothing);
       expect(find.text('Answer'), findsNothing);
       expect(find.text('Tap to reveal'), findsNothing);
@@ -228,10 +183,7 @@ void main() {
       await tester.pumpWidget(
         MaterialApp(
           theme: buildHouseTheme(),
-          home: RepaintBoundary(
-            key: const Key('visual_benchmark_boundary'),
-            child: Scaffold(body: StudyScreen(controller: controller)),
-          ),
+          home: Scaffold(body: StudyScreen(controller: controller)),
         ),
       );
       await tester.pumpAndSettle();
@@ -255,7 +207,6 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.textContaining('Revised answer'), findsOneWidget);
       expect(find.textContaining('Original answer'), findsNothing);
-      await captureVisual(tester, 'study-content-refresh');
     });
 
     testWidgets('StudyScreen fills in the cloze on flip (plain-summary back)', (

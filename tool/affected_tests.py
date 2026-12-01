@@ -19,7 +19,6 @@ PYTHON_SUITES = (
 )
 NOTICE = "Iteration checks only; not a merge gate. Run the complete required CI on the final head."
 PYTHON_WRAPPERS = {
-    "tools/semantic_review/tests": "test/semantic_review_tool_test.dart",
     "tools/flag_report/tests": "test/flag_report_test.dart",
 }
 

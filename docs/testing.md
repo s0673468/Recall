@@ -1,8 +1,7 @@
 # Local test feedback
 
-Use the smallest relevant checks while editing, then the existing complete CI on
-the final commit. Recall is public; its hosted required checks do not use private
-Actions minutes. A local subset is never a substitute for those checks.
+Use the smallest relevant checks while editing, then run the required CI on the
+final commit. Recall is public and its hosted checks use free standard runners.
 
 Prepare the pinned SDK with `./tool/bootstrap_flutter` and resolve dependencies
 with `./tool/flutterw pub get`. Reuse the SDK and package/build caches; do not run
@@ -41,8 +40,8 @@ The analyzer remains broad because type errors can cross a test boundary. The
 selector is a feedback aid, not a proof of exhaustive dependencies: runtime data,
 reflection and semantic relationships still need the full final CI. Each executed
 command prints its wall time and exit status. Narrow runs do not create reusable
-passing-gate receipts. Combined plans avoid repeating the three Python suites
-already executed by Dart wrapper tests.
+passing-gate receipts. Combined plans avoid repeating the flag-report suite
+when its Dart wrapper is already selected.
 
 ## Suite speed
 
@@ -54,6 +53,29 @@ never selects or excludes tests. Built-in `--total-shards` is avoided because it
 slices the tests inside every file, so each shard would still compile the whole suite.
 The required `flutter` check passes only when `flutter-checks` (analyze, browser
 and tooling tests) and every `flutter-tests` shard succeeded.
+
+On a PR, the Flutter VM shard planner reads `refs/worktree/fleet-gate-base`
+first. If the ref is absent, it uses `FLEET_GATE_BASE` (GitHub supplies the PR
+base SHA). A broken ref triggers a full run. The planner compares the
+committed head with the merge base. `tool/flutter_gate_selection.py` maps
+specific presentation sources to their test groups. Only named groups can be
+deferred, and imports can pull them back in. The fixture main paths, generated
+rules, protected tests and new test files run every time. Changes outside the
+map, more than 40% of mapped areas, missing history, or a selection error run
+every group. The first shard logs the selection. The browser checks, analyzer,
+Android lanes and standalone Python suites run for every PR.
+
+The full target is the same `CI` workflow on a push to main or a manual run.
+`Nightly full checks` calls it every night on main and has no separate notifier.
+To run the Flutter VM portion locally after `pub get`, use the same shard
+planner and Flutter command. Set `FLEET_GATE_BASE` to a commit for the PR
+selection, or pass `--full` to ignore all base settings for the full run.
+
+```sh
+shard_files="$(python3 tool/flutter_test_shards.py --total 1 --index 0 --full)"
+./tool/flutterw test --reporter=failures-only --exclude-tags apple-mobile \
+  --no-pub --concurrency=2 $shard_files
+```
 
 The local before/after measurements and full-gate results are recorded in
 [Test gate performance](test-gate-performance.md). Use the JSON reporter for
@@ -140,5 +162,5 @@ with the production cache shape and asserts no duplicate metadata reads.
   and `web/tool/tests`. The broad Flutter suite alone is not the whole CI gate.
 
 For a failing behavior, add a regression that fails before the fix, run that
-test while iterating, then use the affected plan. Required CI runs all maintained
-lanes once on the final head; a changed head invalidates its earlier receipt.
+test while iterating, then use the affected plan. Required CI runs the per-PR
+selection on the final head. A changed head invalidates its earlier receipt.
