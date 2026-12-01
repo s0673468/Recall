@@ -3,6 +3,7 @@ that re-running them preserves rows. Re-run the documented apply order on a
 database that already holds a `like` flag (allowed since 010) and check that
 the re-run succeeds and leaves the newest contracts in place."""
 import unittest
+
 import test_apply_review_pg as pg
 
 
