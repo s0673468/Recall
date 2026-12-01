@@ -193,8 +193,10 @@ void main() {
       expect(restarted.value.newLimitDefault, 9);
       expect(
         api.prefsFetches,
-        0,
-        reason: 'A just-replayed local value remains authoritative.',
+        2,
+        reason:
+            'Each replay reads the row only to merge its edit into it; no '
+            'refresh read replaces the just-replayed value.',
       );
     },
   );

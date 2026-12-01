@@ -9,6 +9,8 @@ import 'package:health_anki_flutter/features/review/data/recall_api.dart';
 import 'package:health_anki_flutter/features/settings/application/recall_prefs_controller.dart';
 import 'package:health_anki_flutter/features/settings/domain/recall_prefs.dart';
 
+import 'support/prefs_rows.dart';
+
 // Invented settings and owner only. This fake has no HTTP client or credentials.
 class _SettingsApi implements RecallApi {
   final saved = <Map<String, dynamic>>[];
@@ -124,7 +126,7 @@ void main() {
       native.refusedKey = null;
       await controller.update(requested);
 
-      expect(api.saved, [requested.toJson()]);
+      expect(api.saved.map(withoutEditStamps), [requested.toJson()]);
       // Drop the optimistic SharedPreferences cache and read native truth.
       SharedPreferences.resetStatic();
       final restarted = RecallPrefsController(api: api);
@@ -149,7 +151,7 @@ void main() {
     await controller.update(requested);
 
     expect(controller.value, requested);
-    expect(api.saved, [requested.toJson()]);
+    expect(api.saved.map(withoutEditStamps), [requested.toJson()]);
   });
 
   test(
@@ -176,7 +178,7 @@ void main() {
       unavailable = false;
       await controller.update(requested);
 
-      expect(api.saved, [requested.toJson()]);
+      expect(api.saved.map(withoutEditStamps), [requested.toJson()]);
       expect(controller.value, requested);
       expect(storage.getString(localKey), jsonEncode(requested.toJson()));
       expect(storage.getString(pendingKey), isNull);

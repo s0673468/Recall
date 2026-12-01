@@ -153,7 +153,7 @@ MUTATIONS = [
     Mutation('R05', 'replay', REPLAY, 'eventAt.isAfter(serverAt)', 'eventAt.isBefore(serverAt)'),
     Mutation('R06', 'replay', REPLAY, 'expectedReps: server.reps,', 'expectedReps: server.reps ?? 0,'),
     Mutation('R07', 'replay', REPLAY, 'attempt < maxAttempts;', 'attempt <= maxAttempts;'),
-    Mutation('R08', 'replay', REPLAY, 'if (updated > 0) return;', 'if (updated >= 0) return;'),
+    Mutation('R08', 'replay', REPLAY, 'if (updated > 0) {', 'if (updated >= 0) {'),
 ]
 
 

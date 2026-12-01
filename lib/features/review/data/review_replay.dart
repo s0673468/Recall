@@ -175,6 +175,51 @@ Map<String, dynamic> mergeReviewIntoCard({
   };
 }
 
+/// Reviews whose card merge this process saw land, but whose log row has not
+/// been appended yet.
+///
+/// The client-side fallback writes the card and the log in two requests. When
+/// the merge lands and the log append then fails, the outbox retries the whole
+/// review. The `last_review` heuristic in [mergeReviewIntoCard] recognises the
+/// partial apply only when this review won the scheduling; a late, older review
+/// changes counters only, so without this record its retry adds `reps` and
+/// `lapses` a second time. The caller [forget]s an entry once its log row is
+/// durable.
+///
+/// In memory by design: it closes the common case (a failed log append retried
+/// by the same running app). A restart between the two writes, or a lost reply
+/// on the card update itself, still needs the server `apply_review` RPC, which
+/// is the only path that writes both rows in one transaction.
+class ReviewMergeMemory {
+  /// Bounds memory if log appends keep failing for many distinct reviews.
+  static const int maxEntries = 1024;
+
+  final Set<String> _merged = <String>{};
+
+  /// The stable identity of one review: its card plus the durable
+  /// `client_event_id`, or the legacy (rating time, device) tuple for entries
+  /// queued before event ids existed.
+  static String _key(Map<String, dynamic> entry) {
+    final cardId = entry['card_id'];
+    final eventId = entry['client_id'];
+    if (eventId != null) return 'event:$cardId:$eventId';
+    return 'legacy:$cardId:${entry['last_review']}:${entry['device']}';
+  }
+
+  bool contains(Map<String, dynamic> entry) => _merged.contains(_key(entry));
+
+  void remember(Map<String, dynamic> entry) {
+    final key = _key(entry);
+    _merged.remove(key);
+    _merged.add(key);
+    while (_merged.length > maxEntries) {
+      _merged.remove(_merged.first);
+    }
+  }
+
+  void forget(Map<String, dynamic> entry) => _merged.remove(_key(entry));
+}
+
 /// Merge one review into its card through [gateway], retrying the
 /// compare-and-swap while another device keeps winning the row.
 ///
@@ -188,11 +233,16 @@ Map<String, dynamic> mergeReviewIntoCard({
 /// and retries the whole apply cleanly. The reverse order would let a failure
 /// between the two writes strand a logged review whose counters never land,
 /// because the caller's `client_event_id` probe would then short-circuit it.
+///
+/// With [memory], a merge that landed is remembered until the caller forgets
+/// it after the log append, and a retry of the same review skips the merge.
 Future<void> applyMergedReview(
   ReviewReplayGateway gateway,
   Map<String, dynamic> entry, {
   int maxAttempts = reviewReplayMaxAttempts,
+  ReviewMergeMemory? memory,
 }) async {
+  if (memory != null && memory.contains(entry)) return;
   final cardId = (entry['card_id'] as num).toInt();
   for (var attempt = 0; attempt < maxAttempts; attempt++) {
     final server = await gateway.readCardState(cardId);
@@ -204,7 +254,10 @@ Future<void> applyMergedReview(
       expectedReps: server.reps,
       values: values,
     );
-    if (updated > 0) return;
+    if (updated > 0) {
+      memory?.remember(entry);
+      return;
+    }
   }
   throw ReviewReplayConflict(cardId, maxAttempts);
 }
