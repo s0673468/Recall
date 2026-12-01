@@ -832,9 +832,18 @@ class RecallApi implements ReviewReplayGateway {
       if (existing != null) return existing;
     }
 
-    await applyMergedReview(this, e);
-    return _insertReviewLog(e, ledgerEventId);
+    await applyMergedReview(this, e, memory: _reviewMergeMemory);
+    final logId = await _insertReviewLog(e, ledgerEventId);
+    _reviewMergeMemory.forget(e);
+    return logId;
   }
+
+  /// Merges this API already landed whose log append has not succeeded yet,
+  /// so an outbox retry finishes the log without counting the review twice.
+  /// Held per instance outside the (const-constructible) object.
+  static final _reviewMergeMemories = Expando<ReviewMergeMemory>();
+  ReviewMergeMemory get _reviewMergeMemory =>
+      _reviewMergeMemories[this] ??= ReviewMergeMemory();
 
   Future<int?> _findLogByEventId(Object cardId, String eventId) async {
     final existing = await _reviewRequest(

@@ -1,4 +1,3 @@
-import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:health_anki_flutter/features/review/application/fsrs_engine.dart';
@@ -10,6 +9,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'support/recall_test_harness.dart';
+
+import 'support/prefs_rows.dart';
 
 class _OfflineSettingsApi extends FakeRecallApi {
   _OfflineSettingsApi() : super([]);
@@ -88,10 +89,12 @@ void main() {
       final pendingKey = RecallPrefsController.pendingKeyForOwner(
         'synthetic-a',
       );
-      expect(jsonDecode(storage.getString(pendingKey)!), prefs.value.toJson());
+      expect(pendingValue(storage.getString(pendingKey)), prefs.value.toJson());
       api.offline = false;
       await prefs.syncOwner();
-      expect(api.savedRecallPrefs, [prefs.value.toJson()]);
+      expect(api.savedRecallPrefs.map(withoutEditStamps), [
+        prefs.value.toJson(),
+      ]);
       expect(storage.get(pendingKey), isNull);
 
       final restarted = RecallPrefsController(api: api);

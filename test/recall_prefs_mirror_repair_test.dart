@@ -9,6 +9,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:shared_preferences_platform_interface/shared_preferences_platform_interface.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import 'support/prefs_rows.dart';
+
 // Only synthetic owners and settings; no transport or credentials.
 class _SettingsApi implements RecallApi {
   String owner = 'synthetic-a';
@@ -24,15 +26,18 @@ class _SettingsApi implements RecallApi {
     createdAt: '2026-01-01T00:00:00Z',
   );
 
+  // The row a replay reads to merge its edited fields into.
+  Map<String, dynamic> cloud = const RecallPrefs().toJson();
+
   @override
   Future<void> saveRecallPrefs(Map<String, dynamic> value) async {
     await beforeSave?.call();
     saved.add(Map.of(value));
+    cloud = Map.of(value);
   }
 
   @override
-  Future<Map<String, dynamic>?> fetchRecallPrefs() async =>
-      throw StateError('synthetic offline read');
+  Future<Map<String, dynamic>?> fetchRecallPrefs() async => Map.of(cloud);
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
@@ -96,7 +101,7 @@ void main() {
 
         native.refusedKey = null;
         await controller.syncOwner();
-        expect(api.saved, [requested.toJson()]);
+        expect(api.saved.map(withoutEditStamps), [requested.toJson()]);
 
         final storage = await SharedPreferences.getInstance();
         await storage.reload();
@@ -131,10 +136,10 @@ void main() {
 
         // The server accepts the settings while the mirror is still unwritable.
         await controller.syncOwner();
-        expect(api.saved, [requested.toJson()]);
+        expect(api.saved.map(withoutEditStamps), [requested.toJson()]);
         final storage = await SharedPreferences.getInstance();
         await storage.reload();
-        expect(storage.getString(pendingKey), jsonEncode(requested.toJson()));
+        expect(pendingValue(storage.getString(pendingKey)), requested.toJson());
         expect(storage.getString(localKey), jsonEncode(previous.toJson()));
 
         SharedPreferences.resetStatic();
@@ -145,7 +150,10 @@ void main() {
 
         native.refusedKey = null;
         await restarted.syncOwner();
-        expect(api.saved, [requested.toJson(), requested.toJson()]);
+        expect(api.saved.map(withoutEditStamps), [
+          requested.toJson(),
+          requested.toJson(),
+        ]);
         final repaired = await SharedPreferences.getInstance();
         await repaired.reload();
         expect(repaired.getString(pendingKey), isNull);
@@ -180,8 +188,8 @@ void main() {
 
     final storage = await SharedPreferences.getInstance();
     await storage.reload();
-    expect(storage.getString(pendingKey), jsonEncode(newer.toJson()));
+    expect(pendingValue(storage.getString(pendingKey)), newer.toJson());
     expect(storage.getString(localKey), jsonEncode(newer.toJson()));
-    expect(api.saved, [requested.toJson()]);
+    expect(api.saved.map(withoutEditStamps), [requested.toJson()]);
   });
 }

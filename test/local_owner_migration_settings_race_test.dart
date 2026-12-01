@@ -191,8 +191,10 @@ void main() {
       expect(api.cloud['new_limit_default'], 7);
       expect(
         api.fetches,
-        0,
-        reason: 'The pending edit must replay before a cloud read.',
+        1,
+        reason:
+            'The pending edit replays (after the one read it merges into) '
+            'before any cloud refresh.',
       );
       expect(storage.getString(pendingKey), isNull);
       expect(
