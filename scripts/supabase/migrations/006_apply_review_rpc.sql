@@ -24,6 +24,18 @@ begin
 end
 $guard$;
 
+-- Never replace a newer apply_review on a re-run. 008's body (v_card_found)
+-- and 013's (v_owner_id) read the card first; putting this body back would
+-- reopen the hard-deleted-card outbox block and drop 013's owner check. The
+-- function text below is unchanged, so a fresh install still gets it until
+-- 008 replaces it.
+do $replace$
+begin
+  if not exists (
+    select 1 from pg_catalog.pg_proc
+     where oid = to_regprocedure('public.apply_review(bigint,text,smallint,timestamptz,real,real,timestamptz,smallint,boolean,integer,text,text)')
+       and (prosrc like '%v_card_found%' or prosrc like '%v_owner_id%')
+  ) then
 create or replace function public.apply_review(
   p_card_id bigint,
   p_guid text,
@@ -111,6 +123,9 @@ begin
   return v_log_id;
 end;
 $$;
+  end if;
+end
+$replace$;
 
 grant execute on function public.apply_review(
   bigint, text, smallint, timestamptz, real, real, timestamptz, smallint,

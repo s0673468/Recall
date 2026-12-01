@@ -31,6 +31,16 @@ begin
 end
 $guard$;
 
+-- Never replace a newer apply_review on a re-run: 013's body (v_owner_id)
+-- also checks the card owner. The function text below is unchanged, so a
+-- fresh install still gets it until 013 replaces it.
+do $replace$
+begin
+  if not exists (
+    select 1 from pg_catalog.pg_proc
+     where oid = to_regprocedure('public.apply_review(bigint,text,smallint,timestamptz,real,real,timestamptz,smallint,boolean,integer,text,text)')
+       and (prosrc like '%v_owner_id%')
+  ) then
 create or replace function public.apply_review(
   p_card_id bigint,
   p_guid text,
@@ -154,6 +164,9 @@ begin
   return v_log_id;
 end;
 $$;
+  end if;
+end
+$replace$;
 
 grant execute on function public.apply_review(
   bigint, text, smallint, timestamptz, real, real, timestamptz, smallint,
