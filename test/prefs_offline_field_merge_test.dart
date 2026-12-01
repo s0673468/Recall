@@ -122,6 +122,8 @@ void main() {
     final morning = DateTime.utc(2026, 12, 1, 9);
     final noon = DateTime.utc(2026, 12, 1, 12);
     final evening = DateTime.utc(2026, 12, 1, 18);
+    // The phone's clock: the edit time, then the time it reconnects.
+    late DateTime phoneNow;
 
     Future<RecallPrefsController> offlinePhoneEdit(
       _RawRowApi api,
@@ -134,7 +136,8 @@ void main() {
           RecallPrefs.fromJson(api.row).toJson(),
         ),
       });
-      final controller = RecallPrefsController(api: api, clock: () => at);
+      phoneNow = at;
+      final controller = RecallPrefsController(api: api, clock: () => phoneNow);
       addTearDown(controller.dispose);
       await controller.activateOwner(owner);
       api.offline = true;
@@ -145,7 +148,11 @@ void main() {
     // Another Recall device's online edit, stamped with its own clock.
     void otherDeviceEdit(_RawRowApi api, RecallPrefs next, DateTime at) {
       final current = RecallPrefs.fromJson(api.row);
-      api.row = RecallPrefsPatch.between(current, next, at).applyTo(api.row);
+      api.row = RecallPrefsPatch.between(
+        current,
+        next,
+        at,
+      ).applyTo(api.row, now: at);
     }
 
     test('an older offline edit does not beat a newer edit of the same '
@@ -158,6 +165,7 @@ void main() {
       );
       otherDeviceEdit(api, const RecallPrefs(desiredRetention: 0.95), noon);
 
+      phoneNow = evening;
       api.offline = false;
       await phone.syncOwner();
 
@@ -238,6 +246,65 @@ void main() {
         storage.getString(RecallPrefsController.pendingKeyForOwner(owner)),
         isNull,
       );
+    });
+
+    test('a stored edit time from a clock running ahead does not lock the '
+        'field', () async {
+      final api = _RawRowApi()..row = const RecallPrefs().toJson();
+      // A device whose clock is a day ahead edits retention.
+      otherDeviceEdit(
+        api,
+        const RecallPrefs(desiredRetention: 0.95),
+        evening.add(const Duration(days: 1)),
+      );
+      final phone = await offlinePhoneEdit(
+        api,
+        evening,
+        (value) => value.copyWith(desiredRetention: 0.85),
+      );
+
+      api.offline = false;
+      await phone.syncOwner();
+
+      expect(RecallPrefs.fromJson(api.row).desiredRetention, 0.85);
+    });
+
+    test('a whole-object record from an older build keeps its deck removal '
+        'after the upgrade', () async {
+      // The older build removed deck 5's override offline and queued the
+      // whole object; the cloud still has deck 5.
+      const cloud = RecallPrefs(perDeck: {5: 9, 6: 4});
+      const oldBuildValue = RecallPrefs(perDeck: {6: 4});
+      final api = _RawRowApi()..row = cloud.toJson();
+      final pendingKey = RecallPrefsController.pendingKeyForOwner(owner);
+      SharedPreferences.setMockInitialValues({
+        RecallPrefsController.localKeyForOwner(owner): jsonEncode(
+          oldBuildValue.toJson(),
+        ),
+        pendingKey: jsonEncode(oldBuildValue.toJson()),
+      });
+      final phone = RecallPrefsController(api: api, clock: () => evening);
+      addTearDown(phone.dispose);
+      await phone.activateOwner(owner);
+      expect(phone.value, oldBuildValue);
+
+      // After the upgrade, still offline, the user changes retention.
+      api.offline = true;
+      await phone.update(phone.value.copyWith(desiredRetention: 0.85));
+      final storage = await SharedPreferences.getInstance();
+      expect(
+        jsonDecode(storage.getString(pendingKey)!),
+        oldBuildValue.copyWith(desiredRetention: 0.85).toJson(),
+        reason: 'the record stays a whole object, removal included',
+      );
+
+      api.offline = false;
+      await phone.syncOwner();
+
+      final synced = RecallPrefs.fromJson(api.row);
+      expect(synced.perDeck, {6: 4});
+      expect(synced.desiredRetention, 0.85);
+      expect(storage.getString(pendingKey), isNull);
     });
   });
 }

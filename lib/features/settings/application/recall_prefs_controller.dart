@@ -207,7 +207,10 @@ class RecallPrefsController extends ChangeNotifier {
               }
               // With no row yet, the first write carries the whole value, as
               // before, so no reader falls back to a default for a field.
-              accepted = pending.patch.applyTo(cloud ?? pending.value.toJson());
+              accepted = pending.patch.applyTo(
+                cloud ?? pending.value.toJson(),
+                now: _clock(),
+              );
             }
             await api.saveRecallPrefs(accepted);
           } catch (_) {
@@ -337,14 +340,22 @@ class RecallPrefsController extends ChangeNotifier {
       // new value and can never let stale cloud state win.
       if (!edit.isEmpty) {
         final pendingKey = pendingKeyForOwner(ownerId);
-        final existing = _decodePending(prefs.get(pendingKey));
-        // An older build's whole object becomes its every-field patch.
-        final queued = existing?.patch ?? RecallPrefsPatch.empty;
-        await _setStringStrict(
-          prefs,
-          pendingKey,
-          _PendingPrefs(next, queued.followedBy(edit)).encode(),
-        );
+        final existingRaw = prefs.get(pendingKey);
+        final existing = _decodePending(existingRaw);
+        if (existingRaw != null && (existing == null || existing.legacy)) {
+          // An older build's whole object (or an unreadable record) cannot
+          // say which fields it changed, including deck overrides it removed.
+          // Keep replacing it whole, as that build did, so none of its edits
+          // are lost; it replays whole once and later edits become patches.
+          await _setStringStrict(prefs, pendingKey, encoded);
+        } else {
+          final queued = existing?.patch ?? RecallPrefsPatch.empty;
+          await _setStringStrict(
+            prefs,
+            pendingKey,
+            _PendingPrefs(next, queued.followedBy(edit)).encode(),
+          );
+        }
       }
       await _setStringStrict(prefs, localKeyForOwner(ownerId), encoded);
       if (_ownerId == ownerId && _version == version) {

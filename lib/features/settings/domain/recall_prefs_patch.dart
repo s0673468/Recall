@@ -25,6 +25,10 @@ class RecallPrefsPatch {
   static const _retentionKey = 'desired_retention';
   static const _orderKey = 'new_order';
 
+  /// How far ahead of this device's clock a stored edit time may be and still
+  /// count as a real, newer edit (ordinary clock drift between devices).
+  static const futureTolerance = Duration(minutes: 5);
+
   /// Field key → JSON value to store.
   final Map<String, Object?> values;
 
@@ -107,8 +111,11 @@ class RecallPrefsPatch {
   /// fields merged in. Unknown keys and every field this patch does not name
   /// are kept as stored. A field whose stored edit is newer than this patch's
   /// edit (or stamped at all, when this edit has no time) keeps the stored
-  /// value.
-  Map<String, dynamic> applyTo(Object? stored) {
+  /// value. A stored edit time more than [futureTolerance] after [now] came
+  /// from a clock running ahead; it is not trusted to be newer, so such a
+  /// device cannot lock a field against every later edit.
+  Map<String, dynamic> applyTo(Object? stored, {required DateTime now}) {
+    final latestTrusted = now.toUtc().add(futureTolerance);
     final row = stored is Map
         ? Map<String, dynamic>.from(stored)
         : <String, dynamic>{};
@@ -123,7 +130,8 @@ class RecallPrefsPatch {
       final ours = editedAt[key];
       final raw = storedStamps[key];
       final theirs = raw is String ? DateTime.tryParse(raw) : null;
-      if (theirs != null && (ours == null || theirs.isAfter(ours))) continue;
+      final trusted = theirs != null && !theirs.isAfter(latestTrusted);
+      if (trusted && (ours == null || theirs.isAfter(ours))) continue;
       if (key.startsWith(_deckPrefix)) {
         perDeck ??= row['per_deck'] is Map
             ? Map<String, dynamic>.from(row['per_deck'] as Map)
