@@ -6,10 +6,10 @@ import 'package:health_anki_flutter/features/review/data/local_review_store.dart
 import 'package:health_anki_flutter/features/review/domain/stats_models.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import '../test/support/recall_test_harness.dart';
+import '../support/recall_test_harness.dart';
 
 // Run with ./tool/flutterw test --no-pub --concurrency=1 --reporter=expanded
-// tool/review_state_read_benchmark.dart in both worktrees, using the same SDK.
+// test/benchmarks/review_state_read_benchmark.dart in both worktrees, using the same SDK.
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   for (final reviews in [0, 100, 1000]) {
