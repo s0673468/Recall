@@ -4,6 +4,11 @@ import 'package:fsrs/fsrs.dart';
 
 import '../data/models.dart';
 
+/// A previously scheduled card has stability but lacks the paired difficulty.
+class MissingReviewDifficulty implements Exception {
+  const MissingReviewDifficulty();
+}
+
 /// Wraps the FSRS-6 scheduler. Reconstructs a card from its cloud state, applies
 /// a rating, and returns the columns to persist. FSRS is UTC-only.
 class FsrsEngine {
@@ -178,8 +183,12 @@ class FsrsEngine {
   }
 
   Card _reviewCard(ReviewCard c, Rating rating, DateTime when) {
+    final restored = _build(c, when);
+    if (restored.stability != null && restored.difficulty == null) {
+      throw const MissingReviewDifficulty();
+    }
     final result = _scheduler.reviewCard(
-      _build(c, when),
+      restored,
       rating,
       reviewDateTime: when,
     );

@@ -2010,9 +2010,15 @@ class ReviewController extends ChangeNotifier {
         : null;
     // An uncertain save reuses the original tap's id, rating and outcome.
     // It may already be durable. During recovery the buttons omit intervals.
-    final outcome = retry == null
-        ? engine.review(card, rating, now: tapAt)
-        : null;
+    final ReviewOutcome? outcome;
+    try {
+      outcome = retry == null ? engine.review(card, rating, now: tapAt) : null;
+    } on MissingReviewDifficulty {
+      _showFlagNotice(
+        'Cannot rate this card. Its scheduling difficulty is missing.',
+      );
+      return;
+    }
     final displayedInterval = presentation?.interval;
     if (displayedInterval != null &&
         outcome?.due.difference(tapAt) != displayedInterval) {

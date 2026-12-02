@@ -143,15 +143,16 @@ void main() {
       SharedPreferences.setMockInitialValues({});
       final now = DateTime.utc(2026, 10, 24, 12);
       final store = LocalReviewStore();
+      final api = FakeRecallApi([
+        testCard(
+          state: 2,
+          stability: 5,
+          due: now,
+          lastReview: now.subtract(const Duration(days: 5)),
+        ),
+      ])..failApplyReview = true;
       final controller = ReviewController(
-        api: FakeRecallApi([
-          testCard(
-            state: 2,
-            stability: 5,
-            due: now,
-            lastReview: now.subtract(const Duration(days: 5)),
-          ),
-        ]),
+        api: api,
         engine: FsrsEngine(),
         store: store,
         clock: () => now,
@@ -172,7 +173,29 @@ void main() {
         isEmpty,
       );
       expect(find.text('Good'), findsOneWidget);
+      final card = controller.state.current;
+      await tester.tap(find.widgetWithText(FilledButton, 'Good'));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(
+        find.text(
+          'Cannot rate this card. Its scheduling difficulty is missing.',
+        ),
+        findsOneWidget,
+      );
+      expect(controller.state.current, same(card));
+      expect(controller.state.reviewedToday, 0);
       expect(await store.outbox(), isEmpty);
+
+      // A corrected cloud row can be rated normally after a reload.
+      api.server.cards[card!.id]!.difficulty = 5;
+      await controller.refresh();
+      controller.flip();
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, 'Good'));
+      await tester.pumpAndSettle();
+      expect((await store.outbox()).single['card_id'], card.id);
+      expect(controller.state.reviewedToday, 1);
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox.shrink());
     },
