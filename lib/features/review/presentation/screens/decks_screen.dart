@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:house_style/house_style.dart';
@@ -10,6 +11,8 @@ import '../../data/local_review_store.dart';
 import '../../data/models.dart';
 import '../../data/offline_deck_counts.dart';
 import '../../data/recall_api.dart';
+import '../../../settings/application/recall_prefs_controller.dart';
+import '../../../settings/domain/recall_prefs.dart';
 
 /// Open the automatic stream or one explicit deck, with per-deck due/new
 /// counts. Tapping starts that session and jumps to the Study tab.
@@ -20,6 +23,10 @@ class DecksScreen extends StatefulWidget {
   final void Function(int? deckId) onStudyDeck;
   final VoidCallback? onSearchCards;
 
+  /// Daily new-card limits. New counts never show more than a session would
+  /// actually introduce; without prefs the app defaults apply.
+  final RecallPrefsController? prefs;
+
   const DecksScreen({
     super.key,
     required this.controller,
@@ -27,6 +34,7 @@ class DecksScreen extends StatefulWidget {
     this.store,
     required this.onStudyDeck,
     this.onSearchCards,
+    this.prefs,
   });
 
   @override
@@ -236,10 +244,29 @@ class DecksScreenState extends State<DecksScreen> {
                                 ),
                         ),
                         if (query.isEmpty)
-                          _automaticHero(
-                            due: totalDue,
-                            neu: totalNew,
-                            onTap: () => widget.onStudyDeck(null),
+                          ListenableBuilder(
+                            listenable: widget.controller,
+                            builder: (context, _) {
+                              final hero = _heroCounts(totalDue, totalNew);
+                              return _automaticHero(
+                                due: hero.due,
+                                neu: hero.neu,
+                                onTap: () => widget.onStudyDeck(null),
+                              );
+                            },
+                          ),
+                        if (query.isEmpty && decks.isEmpty)
+                          Padding(
+                            key: const ValueKey('recall_decks_empty'),
+                            padding: const EdgeInsets.only(
+                              top: (6 * HsSpace.grid),
+                            ),
+                            child: Text(
+                              'No decks yet. Decks you make in Anki show up '
+                              'here after they sync.',
+                              style: Theme.of(context).textTheme.bodySmall
+                                  ?.copyWith(color: HsColors.textMuted),
+                            ),
                           ),
                       ],
                     ),
@@ -258,7 +285,7 @@ class DecksScreenState extends State<DecksScreen> {
                         ],
                       ),
                     ),
-                    _deckGroup(coreDecks, counts),
+                    _deckGroup(coreDecks, counts, bySubject: query.isEmpty),
                   ],
                   if (optionalDecks.isNotEmpty)
                     _OptionalDecks(
@@ -302,12 +329,18 @@ class DecksScreenState extends State<DecksScreen> {
   }) {
     final dueLabel = HouseFormat.count(due);
     final newLabel = HouseFormat.count(neu);
+    // Known zero counts mean a session would open on "All caught up" at
+    // once, so the button rests instead of bouncing back to Study.
+    final nothingToReview = due == 0 && neu == 0;
+    final start = nothingToReview ? null : onTap;
     return KeyedSubtree(
       key: const Key('recall_deck_row_Automatic review'),
       child: RecallHeroPanel(
         key: const Key('recall_deck_hero'),
-        onTap: onTap,
-        semanticsLabel: 'Start automatic review',
+        onTap: start,
+        semanticsLabel: nothingToReview
+            ? 'Automatic review, nothing to review right now'
+            : 'Start automatic review',
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -324,7 +357,14 @@ class DecksScreenState extends State<DecksScreen> {
               ),
             ),
             const SizedBox(height: (6 * HsSpace.grid)),
-            FilledButton(onPressed: onTap, child: const Text('Start review')),
+            FilledButton(
+              onPressed: start,
+              child: Text(
+                nothingToReview
+                    ? 'Nothing to review right now'
+                    : 'Start review',
+              ),
+            ),
           ],
         ),
       ),
@@ -333,47 +373,159 @@ class DecksScreenState extends State<DecksScreen> {
 
   Widget _sliverBox(Widget child) => SliverToBoxAdapter(child: child);
 
+  /// Study and the automatic-review card read the same numbers: while the
+  /// automatic session is open its queue is the count, and otherwise the
+  /// server totals with new cards capped at the daily limit. Unknown server
+  /// counts stay unknown.
+  ({int? due, int? neu}) _heroCounts(int? serverDue, int? serverNew) {
+    final state = widget.controller.state;
+    // A failed count read stays unknown here too, never a queue-derived zero.
+    if (serverDue == null || serverNew == null) {
+      return (due: null, neu: null);
+    }
+    if (state.deckFilter == null &&
+        !state.loading &&
+        state.error == null &&
+        state.current != null) {
+      return (due: state.dueRemaining, neu: state.newRemaining);
+    }
+    return (due: serverDue, neu: _capNew(serverNew, null));
+  }
+
+  RecallPrefs get _prefs => widget.prefs?.value ?? const RecallPrefs();
+
+  int? _capNew(int? neu, int? deckId) =>
+      neu == null ? null : math.min(neu, _prefs.newLimitForDeck(deckId));
+
   Widget _deckGroup(
     List<DeckRow> decks,
-    Map<int, ({int due, int neu})>? counts,
-  ) {
+    Map<int, ({int due, int neu})>? counts, {
+    bool bySubject = false,
+  }) {
+    final items = bySubject
+        ? _bySubject(decks)
+        : [for (final d in decks) (header: null, deck: d, title: null)];
     final indices = {
-      for (var index = 0; index < decks.length; index++)
-        decks[index].deckId: index,
+      for (var index = 0; index < items.length; index++)
+        if (items[index].deck case final deck?) deck.deckId: index,
     };
     return SliverList(
       delegate: SliverChildBuilderDelegate(
         (context, index) {
-          final deck = decks[index];
+          final item = items[index];
+          final deck = item.deck;
+          if (deck == null) {
+            return Padding(
+              key: ValueKey('recall_deck_subject_${item.header}'),
+              padding: EdgeInsets.only(
+                top: index == 0 ? 0 : HsSpace.titleToContent,
+                bottom: HsSpace.relatedLines,
+              ),
+              child: Semantics(
+                header: true,
+                child: Text(
+                  item.header!,
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
+              ),
+            );
+          }
+          final lastInGroup =
+              index == items.length - 1 || items[index + 1].deck == null;
           return Container(
             key: ValueKey(deck.deckId),
             decoration: BoxDecoration(
               border: Border(
                 top: BorderSide(color: HsColors.rule),
-                bottom: index == decks.length - 1
+                bottom: lastInGroup
                     ? const BorderSide(color: HsColors.rule)
                     : BorderSide.none,
               ),
             ),
             child: _tile(
               label: deck.name.replaceAll('::', '  ›  '),
+              title: item.title,
               due: counts == null ? null : counts[deck.deckId]?.due ?? 0,
-              neu: counts == null ? null : counts[deck.deckId]?.neu ?? 0,
+              neu: counts == null
+                  ? null
+                  : _capNew(counts[deck.deckId]?.neu ?? 0, deck.deckId),
               onTap: () => widget.onStudyDeck(deck.deckId),
             ),
           );
         },
-        childCount: decks.length,
+        childCount: items.length,
         findChildIndexCallback: (key) =>
             key is ValueKey<int> ? indices[key.value] : null,
       ),
     );
   }
 
+  /// Subjects (the first part of a deck name) in alphabetical order, each
+  /// with a heading and its decks in natural order (Module 2 before 10).
+  /// Display order only; deck identity and counts are unchanged.
+  static List<({String? header, DeckRow? deck, String? title})> _bySubject(
+    List<DeckRow> decks,
+  ) {
+    final subjects = <String, List<DeckRow>>{};
+    for (final deck in decks) {
+      final subject = deck.name.split('::').first.trim();
+      subjects.putIfAbsent(subject, () => []).add(deck);
+    }
+    final names = subjects.keys.toList()..sort(_naturalCompare);
+    return [
+      for (final name in names)
+        ...() {
+          final group = subjects[name]!
+            ..sort((a, b) => _naturalCompare(a.name, b.name));
+          final nested = group.any((deck) => deck.name.contains('::'));
+          return [
+            if (nested) (header: name, deck: null, title: null),
+            for (final deck in group)
+              (
+                header: null,
+                deck: deck,
+                title: nested && deck.name.contains('::')
+                    ? deck.name
+                          .substring(deck.name.indexOf('::') + 2)
+                          .replaceAll('::', '  ›  ')
+                    : null,
+              ),
+          ];
+        }(),
+    ];
+  }
+
+  static final _digits = RegExp(r'(\d+)');
+
+  static int _naturalCompare(String a, String b) {
+    final left = a.toLowerCase().split(_digits);
+    final right = b.toLowerCase().split(_digits);
+    final leftNumbers = _digits
+        .allMatches(a)
+        .map((m) => int.parse(m[0]!))
+        .toList();
+    final rightNumbers = _digits
+        .allMatches(b)
+        .map((m) => int.parse(m[0]!))
+        .toList();
+    for (var i = 0; i < math.max(left.length, right.length); i++) {
+      if (i >= left.length) return -1;
+      if (i >= right.length) return 1;
+      final text = left[i].compareTo(right[i]);
+      if (text != 0) return text;
+      if (i < leftNumbers.length && i < rightNumbers.length) {
+        final number = leftNumbers[i].compareTo(rightNumbers[i]);
+        if (number != 0) return number;
+      }
+    }
+    return a.compareTo(b);
+  }
+
   void _setQuery(String value) => setState(() => _query = value);
 
   Widget _tile({
     required String label,
+    String? title,
     required int? due,
     required int? neu,
     required VoidCallback onTap,
@@ -393,7 +545,7 @@ class DecksScreenState extends State<DecksScreen> {
             context,
           ).textTheme.bodySmall!.copyWith(color: HsColors.textMuted);
           return RecallListRow(
-            title: label,
+            title: title ?? label,
             subtitleWidget: stackCounts
                 ? SizedBox(
                     // Wrapped counts get the same two-line slot before and

@@ -153,6 +153,18 @@ class StudyScreen extends StatelessWidget {
         final undoLabel = s.undoRestoresHiddenCard
             ? 'Undo hide'
             : 'Undo last rating';
+        // Once a rating has been sent, Undo cannot bring it back. Say so in
+        // place of a grey Undo arrow that looks broken. Display only: the
+        // undo window itself is owned by the controller.
+        final undoSavedNote =
+            !undoable &&
+                s.reviewedThisSession > 0 &&
+                !controller.rateInFlight &&
+                !controller.undoInFlight
+            ? (s.pendingSync > 0
+                  ? 'Saved on this phone. Only your latest ratings can be undone.'
+                  : 'Saved to your account. Undo only works before a rating is sent.')
+            : null;
 
         if (s.loading) {
           return const RecallContentSwap(
@@ -176,9 +188,18 @@ class StudyScreen extends StatelessWidget {
         }
         if (s.isDone) {
           final n = s.reviewedThisSession;
+          // An account without any decks has nothing to keep going with, so
+          // it gets a plain empty state instead of a "Keep going" that
+          // silently finds nothing.
+          final noCards = s.decks.isEmpty && n == 0;
           final reviewedLine = n > 0
               ? 'Reviewed $n ${n == 1 ? 'card' : 'cards'} this session.'
-              : 'Nothing due right now.';
+                    '${s.aheadExhausted ? ' Nothing more is due in the next day.' : ''}'
+              : noCards
+              ? 'No cards yet. Cards you add in Anki show up here after they sync.'
+              : (s.aheadExhausted
+                    ? 'Nothing due now or in the next day, and no new cards left.'
+                    : 'Nothing due right now.');
           if (s.catchUp.isActive && s.catchUp.dueCount > 0) {
             return _completed(
               context,
@@ -200,7 +221,7 @@ class StudyScreen extends StatelessWidget {
           // "Keep going" pulls a bonus batch (cards due in the next 24h +
           // unseen new cards). It hides once a fetch came back empty, and
           // needs a connection — the just-made ratings must sync first.
-          final canKeepGoing = !s.aheadExhausted && !s.offline;
+          final canKeepGoing = !s.aheadExhausted && !s.offline && !noCards;
           return _completed(
             context,
             RecallContentSwap(
@@ -261,6 +282,7 @@ class StudyScreen extends StatelessWidget {
           pendingSync: s.pendingSync,
           syncErrors: s.syncErrors,
           onUndo: undoable ? controller.undo : null,
+          undoSavedNote: undoSavedNote,
           notice: controller.flagNotice,
           showBack: s.showBack,
           liked: controller.currentLiked,
@@ -439,6 +461,10 @@ class _Header extends StatelessWidget {
   final int pendingSync;
   final int syncErrors;
   final VoidCallback? onUndo;
+
+  /// When set, the last rating is already saved and cannot be undone; the
+  /// Undo slot shows a saved mark that explains this on tap.
+  final String? undoSavedNote;
   final bool showBack;
   final VoidCallback? onDislike;
   final VoidCallback? onLike;
@@ -460,6 +486,7 @@ class _Header extends StatelessWidget {
     required this.onSession,
     required this.showBack,
     this.onUndo,
+    this.undoSavedNote,
     this.onDislike,
     this.onLike,
     this.liked = false,
@@ -494,14 +521,35 @@ class _Header extends StatelessWidget {
           );
           const undoOrder = NumericFocusOrder(0);
           const menuOrder = NumericFocusOrder(3);
+          final savedNote = onUndo == null ? undoSavedNote : null;
           final undo = FocusTraversalOrder(
             order: undoOrder,
-            child: IconButton(
-              key: const Key('recall_study_undo'),
-              tooltip: 'Undo',
-              icon: const Icon(Icons.undo, size: HsHeader.iconSize),
-              onPressed: onUndo,
-            ),
+            child: savedNote == null
+                ? IconButton(
+                    key: const Key('recall_study_undo'),
+                    tooltip: 'Undo',
+                    icon: const Icon(Icons.undo, size: HsHeader.iconSize),
+                    onPressed: onUndo,
+                  )
+                : Tooltip(
+                    key: const Key('recall_study_undo_saved'),
+                    message: savedNote,
+                    triggerMode: TooltipTriggerMode.tap,
+                    showDuration: const Duration(seconds: 4),
+                    child: Semantics(
+                      label: 'Last rating saved. $savedNote',
+                      excludeSemantics: true,
+                      child: IconButton(
+                        key: const Key('recall_study_undo'),
+                        icon: const Icon(
+                          Icons.cloud_done_outlined,
+                          size: HsHeader.iconSize,
+                        ),
+                        disabledColor: HsColors.textMuted,
+                        onPressed: null,
+                      ),
+                    ),
+                  ),
           );
           final menu = FocusTraversalOrder(
             order: menuOrder,

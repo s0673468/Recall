@@ -11,13 +11,14 @@ class RecallHeroPanel extends StatelessWidget {
   });
 
   final Widget child;
-  final VoidCallback onTap;
+  final VoidCallback? onTap;
   final String semanticsLabel;
 
   @override
   Widget build(BuildContext context) => Semantics(
     label: semanticsLabel,
     button: true,
+    enabled: onTap != null,
     child: InkWell(
       onTap: onTap,
       borderRadius: BorderRadius.circular(HsRadius.panel),

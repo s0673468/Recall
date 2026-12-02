@@ -6,10 +6,12 @@ abstract final class StatsChartStyles {
   static const caption = HsType.caption;
   static const value = HsType.numeral;
 
+  /// Four clearly separate steps from faint to full, over an empty-day
+  /// square that matches raised surfaces.
   static Color activity(int level) => level <= 0
       ? HsColors.raised
       : HsChart.series.first.withValues(
-          alpha: const [0.28, 0.44, 0.60, 0.75][(level - 1).clamp(0, 3)],
+          alpha: const [0.22, 0.45, 0.70, 1.0][(level - 1).clamp(0, 3)],
         );
 }
 

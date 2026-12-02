@@ -99,7 +99,9 @@ class SanitizedRecallDataset {
           cloudSeen: !isNew,
           tags: tags[guid],
           latexSvg: i == cardCount ? _fixtureSvg(i) : null,
-          contentRevalidationPending: i % 97 == 0,
+          // Like the real priority lane (reps > 0), only cards already
+          // studied can wait for a content re-check; new cards never do.
+          contentRevalidationPending: !isNew && i % 97 == 0,
         ),
       );
     }

@@ -179,6 +179,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
       store: widget.controller.store,
       controller: widget.controller,
       api: widget.api,
+      prefs: widget.controller.prefs,
       onStudyDeck: (deckId) {
         widget.controller.selectDeck(deckId);
         _selectIndex(0);

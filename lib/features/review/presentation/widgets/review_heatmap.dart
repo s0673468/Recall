@@ -189,29 +189,60 @@ class _ReviewHeatmapState extends State<ReviewHeatmap> {
                             ),
                           ),
                           Expanded(
-                            child: SizedBox(
-                              key: const Key('heatmap_grid'),
-                              height: gridHeight,
-                              child: Row(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  for (var w = 0; w < weeks; w++) ...[
-                                    if (w > 0) const SizedBox(width: gap),
-                                    Semantics(
-                                      image: true,
-                                      label: _weekDescription(w),
-                                      excludeSemantics: true,
-                                      child: Column(
-                                        children: [
-                                          for (var r = 0; r < 7; r++) ...[
-                                            if (r > 0) SizedBox(height: rowGap),
-                                            _dayCell(w * 7 + r, cell),
-                                          ],
-                                        ],
-                                      ),
+                            // One touch surface for the whole grid: a tap
+                            // picks the nearest day, gaps included, and a
+                            // sideways drag scrubs through the days. Each
+                            // square is far smaller than a finger.
+                            child: MouseRegion(
+                              onHover: (event) => _select(
+                                _dayAt(event.localPosition, pitch, rowPitch),
+                              ),
+                              child: GestureDetector(
+                                behavior: HitTestBehavior.opaque,
+                                onTapDown: (details) {
+                                  _select(
+                                    _dayAt(
+                                      details.localPosition,
+                                      pitch,
+                                      rowPitch,
                                     ),
-                                  ],
-                                ],
+                                  );
+                                  _focus.requestFocus();
+                                },
+                                onHorizontalDragUpdate: (details) => _select(
+                                  _dayAt(
+                                    details.localPosition,
+                                    pitch,
+                                    rowPitch,
+                                  ),
+                                ),
+                                child: SizedBox(
+                                  key: const Key('heatmap_grid'),
+                                  height: gridHeight,
+                                  child: Row(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      for (var w = 0; w < weeks; w++) ...[
+                                        if (w > 0) const SizedBox(width: gap),
+                                        Semantics(
+                                          image: true,
+                                          label: _weekDescription(w),
+                                          excludeSemantics: true,
+                                          child: Column(
+                                            children: [
+                                              for (var r = 0; r < 7; r++) ...[
+                                                if (r > 0)
+                                                  SizedBox(height: rowGap),
+                                                _dayCell(w * 7 + r, cell),
+                                              ],
+                                            ],
+                                          ),
+                                        ),
+                                      ],
+                                    ],
+                                  ),
+                                ),
                               ),
                             ),
                           ),
@@ -226,13 +257,40 @@ class _ReviewHeatmapState extends State<ReviewHeatmap> {
           const SizedBox(height: (3 * HsSpace.grid)),
           ExcludeSemantics(child: _legend()),
           const SizedBox(height: (3 * HsSpace.grid)),
-          StatsChartReadout(
-            key: const Key('heatmap_readout'),
-            placeholder: 'Choose a day to see its review count.',
-            reservedValue: '2000-00-00 · 0000000000 reviews',
-            value: selected == null
-                ? null
-                : '${HouseFormat.date(selected.date, now: DateTime.now())} · ${selected.count} reviews',
+          Row(
+            children: [
+              Expanded(
+                child: StatsChartReadout(
+                  key: const Key('heatmap_readout'),
+                  placeholder: 'Tap the grid or use the arrows to pick a day.',
+                  reservedValue: '2000-00-00 · 0000000000 reviews',
+                  value: selected == null
+                      ? null
+                      : '${HouseFormat.date(selected.date, now: DateTime.now())} · ${selected.count} reviews',
+                ),
+              ),
+              IconButton(
+                key: const Key('heatmap_previous_day'),
+                tooltip: 'Previous day',
+                icon: const Icon(Icons.chevron_left, size: HsHeader.iconSize),
+                onPressed: widget.days.isEmpty || _selected == 0
+                    ? null
+                    : () => _select(
+                        _selected == null
+                            ? widget.days.length - 1
+                            : _selected! - 1,
+                      ),
+              ),
+              IconButton(
+                key: const Key('heatmap_next_day'),
+                tooltip: 'Next day',
+                icon: const Icon(Icons.chevron_right, size: HsHeader.iconSize),
+                onPressed:
+                    _selected == null || _selected! >= widget.days.length - 1
+                    ? null
+                    : () => _select(_selected! + 1),
+              ),
+            ],
           ),
         ],
       ),
@@ -255,31 +313,31 @@ class _ReviewHeatmapState extends State<ReviewHeatmap> {
     return 'Review activity, week of $start. $counts.';
   }
 
+  /// The day under [position] in grid coordinates, snapping gaps and the
+  /// edges to the nearest square.
+  int _dayAt(Offset position, double pitch, double rowPitch) {
+    if (widget.days.isEmpty || pitch <= 0 || rowPitch <= 0) return -1;
+    final weeks = (widget.days.length / 7).ceil();
+    final week = (position.dx / pitch).floor().clamp(0, weeks - 1);
+    final row = (position.dy / rowPitch).floor().clamp(0, 6);
+    return math.min(week * 7 + row, widget.days.length - 1);
+  }
+
   Widget _dayCell(int index, double cell) {
     if (index >= widget.days.length) return SizedBox.square(dimension: cell);
     final day = widget.days[index];
-    return MouseRegion(
-      onEnter: (_) => _select(index),
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: () {
-          _select(index);
-          _focus.requestFocus();
-        },
-        child: Container(
-          key: ValueKey('heatmap_day_$index'),
-          width: cell,
-          height: cell,
-          decoration: BoxDecoration(
-            color: StatsChartStyles.activity(day.level),
-            border: _selected == index
-                ? Border.all(
-                    color: HsChart.reference,
-                    width: HsStroke.selectedOutline,
-                  )
-                : null,
-          ),
-        ),
+    return Container(
+      key: ValueKey('heatmap_day_$index'),
+      width: cell,
+      height: cell,
+      decoration: BoxDecoration(
+        color: StatsChartStyles.activity(day.level),
+        border: _selected == index
+            ? Border.all(
+                color: HsChart.reference,
+                width: HsStroke.selectedOutline,
+              )
+            : null,
       ),
     );
   }
