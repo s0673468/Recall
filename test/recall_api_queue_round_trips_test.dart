@@ -196,6 +196,33 @@ void main() {
     expect(newRequest.url.queryParameters['limit'], '19');
   });
 
+  for (final budget in [0, 20]) {
+    test('due queue with $budget allowance and 250 introductions', () async {
+      final network = _RoundNetwork((request) {
+        if (_isFirstPage(request) && _isTodayLog(request)) {
+          return [
+            for (var i = 1; i <= 250; i++) {'id': i, 'card_id': i},
+          ];
+        }
+        if (_isDue(request) && _isFirstPage(request)) {
+          return [_cardRow(777, state: 2)];
+        }
+        return [];
+      });
+      addTearDown(network.client.dispose);
+      final run = await network.run(
+        () => RecallApi(network.client).fetchQueue(newLimit: budget),
+      );
+
+      expect(run.result.map((card) => card.id), [777]);
+      expect((
+        network.requests.length,
+        run.rounds,
+      ), budget == 0 ? (3, 2) : (6, 3));
+      expect(network.requests.where(_isNew), isEmpty);
+    });
+  }
+
   test('a fresh day with a small queue needs two round trips', () async {
     // No reviews yet today; one due page plus its empty terminator.
     final network = _RoundNetwork((r) {

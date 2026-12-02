@@ -539,6 +539,7 @@ class LocalReviewStore {
     final outboxKey = _storageKey(_outboxKey, ownerScope: ownerScope);
     return _withOutboxLock(() async {
       final prefs = await _prefsFor([key]);
+      final day = StudyDay.window(now);
       final events = <String, DailyReviewEvent>{};
       try {
         final raw = jsonDecode(prefs.getString(key) ?? '[]') as List;
@@ -547,7 +548,7 @@ class LocalReviewStore {
             Map<String, dynamic>.from(item as Map),
           );
           if (event != null &&
-              StudyDay.contains(event.at, now) &&
+              day.contains(event.at) &&
               (!replaceCloud || event.awaitingHistory)) {
             events[event.key] = event;
           }
@@ -556,7 +557,7 @@ class LocalReviewStore {
         // This is a rebuildable read cache; never touch the durable outbox.
       }
       for (final event in merge) {
-        if (StudyDay.contains(event.at, now)) events[event.key] = event;
+        if (day.contains(event.at)) events[event.key] = event;
       }
       if (merge.isNotEmpty || replaceCloud) {
         try {
@@ -576,7 +577,7 @@ class LocalReviewStore {
         final pendingPrefs = await _prefsFor([outboxKey]);
         for (final row in _readOutbox(pendingPrefs, outboxKey)) {
           final event = DailyReviewEvent.fromPending(row);
-          if (event != null && StudyDay.contains(event.at, now)) {
+          if (event != null && day.contains(event.at)) {
             events[event.key] = event;
           }
         }

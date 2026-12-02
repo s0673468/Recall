@@ -11,9 +11,20 @@ class StudyDay {
     return DateTime.utc(wall.year, wall.month, wall.day).add(_offset);
   }
 
-  static DateTime end(DateTime instant) =>
-      start(instant).add(const Duration(days: 1));
+  static StudyDayWindow window(DateTime instant) {
+    final from = start(instant);
+    return StudyDayWindow._(from, from.add(const Duration(days: 1)));
+  }
 
-  static bool contains(DateTime at, DateTime now) =>
-      !at.isBefore(start(now)) && at.isBefore(end(now));
+  static DateTime end(DateTime instant) => window(instant).end;
+
+  static bool contains(DateTime at, DateTime now) => window(now).contains(at);
+}
+
+class StudyDayWindow {
+  final DateTime start;
+  final DateTime end;
+  const StudyDayWindow._(this.start, this.end);
+
+  bool contains(DateTime at) => !at.isBefore(start) && at.isBefore(end);
 }

@@ -328,6 +328,41 @@ void main() {
   );
 
   test(
+    'a failed refresh cannot replay an old withdrawal over a new hide',
+    () async {
+      final (:controller, :api, :store) = await _session();
+      final read = _Gate();
+      final dismiss = _Gate();
+      addTearDown(read.open);
+      addTearDown(dismiss.open);
+      await store.enqueueFlag({
+        'op': 'dismiss',
+        'card_id': 101,
+        'client_id': 'invented-earlier-hide',
+      });
+      api
+        ..nextDismiss = dismiss
+        ..failFlagWrite = true
+        ..failHiddenRead = true
+        ..nextHiddenRead = read;
+
+      final refresh = controller.refresh();
+      await read.entered.future;
+      await controller.hideCurrent('dislike');
+      expect(controller.state.current?.id, 201);
+      read.open();
+      await refresh;
+      dismiss.open();
+      await controller.syncPending();
+
+      expect((await store.flagOutbox()).single['reason'], 'dislike');
+      expect(await store.hiddenCardIds(), {101});
+      await controller.keepGoing();
+      expect(api.lastAheadExcludedIds, contains(101));
+    },
+  );
+
+  test(
     'queued hidden replacement cancels inside lock after owner activation',
     () async {
       final store = LocalReviewStore();

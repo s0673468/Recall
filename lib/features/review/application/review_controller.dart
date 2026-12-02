@@ -236,13 +236,22 @@ class ReviewController extends ChangeNotifier {
   final Map<String, DailyReviewEvent> _dailyEvents = {};
   int _dailyEventsRevision = 0;
   Timer? _studyDayTimer;
+  ({StudyDayWindow day, int revision, int count})? _dailyCount;
+
   int get _reviewedToday {
     final now = clock();
-    final start = StudyDay.start(now);
-    final end = StudyDay.end(now);
-    return _dailyEvents.values
-        .where((event) => !event.at.isBefore(start) && event.at.isBefore(end))
+    final cached = _dailyCount;
+    if (cached != null &&
+        cached.revision == _dailyEventsRevision &&
+        cached.day.contains(now)) {
+      return cached.count;
+    }
+    final day = StudyDay.window(now);
+    final count = _dailyEvents.values
+        .where((event) => day.contains(event.at))
         .length;
+    _dailyCount = (day: day, revision: _dailyEventsRevision, count: count);
+    return count;
   }
 
   ReviewState get state {
@@ -306,6 +315,7 @@ class ReviewController extends ChangeNotifier {
         if (loadToken != _loadSequence) return;
         // A rating/Undo may have committed while the read was returning.
         if (revision != _dailyEventsRevision) continue;
+        _dailyEventsRevision++;
         _dailyEvents.clear();
         _mergeDailyEvents(events);
         _set(_state);
@@ -3038,30 +3048,15 @@ class ReviewController extends ChangeNotifier {
       server = null;
     }
     if (!stillCurrent()) return;
-    if (server == null) {
-      // Offline: the server truth is unknown, but queued hides are durable
-      // and must still apply on top of the local set.
-      final local = _applyPendingFlagOps(_hiddenCardIds, pending);
-      if (!setEquals(local, _hiddenCardIds)) {
-        _hiddenCardIds = local;
-        unawaited(
-          _quietly(
-            () => store.replaceHiddenCards(
-              local,
-              ownerScope: ownerScope,
-              canWrite: stillCurrent,
-            ),
-          ),
-        );
-      }
-      return;
-    }
-    final next = _applyPendingFlagOps(server, pending);
-    // Hides and undos that happened while the reads were in flight win.
+    // On a failed server read, reconcile against the local set as it was
+    // when the read started. In both cases newer local actions win over the
+    // earlier outbox snapshot (including an old withdrawal of the same card).
+    final next = _applyPendingFlagOps(server ?? before, pending);
     next
       ..addAll(_hiddenCardIds.difference(before))
       ..removeAll(before.difference(_hiddenCardIds))
       ..addAll(_hidesInFlight);
+    if (server == null && setEquals(next, _hiddenCardIds)) return;
     _hiddenCardIds = next;
     unawaited(
       _quietly(

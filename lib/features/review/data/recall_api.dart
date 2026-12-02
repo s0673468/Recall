@@ -237,6 +237,7 @@ class RecallApi implements ReviewReplayGateway {
   }) async {
     final included = deckId == null ? includedDeckIds : null;
     if (included != null && included.isEmpty) return const [];
+    RangeError.checkNotNegative(newLimit, 'newLimit');
     // Keep one cutoff and local day even if network reads cross midnight.
     final now = _localNow();
     final revalidationsFuture = _fetchContentRevalidationQueueOrEmpty(
@@ -288,15 +289,13 @@ class RecallApi implements ReviewReplayGateway {
     final results = await Future.wait<List<Map<String, dynamic>>>([
       _fetchAllDueRows(dueQ),
       () async {
-        final introducedToday = await _newCardsIntroducedToday(
+        final remainingNewLimit = await _remainingNewSlots(
+          newLimit,
           now: now,
           deckId: deckId,
           includedDeckIds: included,
         );
-        final remainingNewLimit = (newLimit - introducedToday).clamp(
-          0,
-          newLimit,
-        );
+        if (remainingNewLimit == 0) return const <Map<String, dynamic>>[];
         return newQ
             .order('id', ascending: newAscending)
             .limit(remainingNewLimit);
@@ -500,17 +499,16 @@ class RecallApi implements ReviewReplayGateway {
     }
   }
 
-  /// Count distinct cards whose first-ever review was recorded during the
-  /// current study day. The setting is a daily introduction budget, not a
-  /// per-fetch page size. Repeated reviews of a card already present in the
-  /// pre-day history do not consume another new-card slot.
-  Future<int> _newCardsIntroducedToday({
+  /// Only a card first reviewed this study day consumes an introduction slot.
+  /// Once the budget is exhausted, later history cannot admit any new cards.
+  Future<int> _remainingNewSlots(
+    int newLimit, {
     required DateTime now,
     int? deckId,
     Set<int>? includedDeckIds,
   }) async {
     final included = deckId == null ? includedDeckIds : null;
-    if (included != null && included.isEmpty) return 0;
+    if (newLimit == 0) return 0;
     final localStart = _useStudyDay
         ? StudyDay.start(now)
         : _localMidnight(now.year, now.month, now.day);
@@ -537,13 +535,13 @@ class RecallApi implements ReviewReplayGateway {
       todayQ = todayQ.inFilter('cards.notes.deck_id', ids);
     }
     final todayCardIds = await _fetchIntroductionCardIds(todayQ);
-    if (todayCardIds.isEmpty) return 0;
+    if (todayCardIds.isEmpty) return newLimit;
 
     // Keep the prior-history URL bounded even after a large review day.
     // A batch of 100 numeric IDs also leaves room for the existing deck filter.
     const priorCardBatchSize = 100;
     final sortedTodayIds = todayCardIds.toList()..sort();
-    final seenBefore = <int>{};
+    var remaining = newLimit;
     for (
       var offset = 0;
       offset < sortedTodayIds.length;
@@ -564,11 +562,14 @@ class RecallApi implements ReviewReplayGateway {
         final ids = included.toList()..sort();
         priorQ = priorQ.inFilter('cards.notes.deck_id', ids);
       }
-      seenBefore.addAll(
-        await _fetchIntroductionCardIds(priorQ, expectedCardIds: batch.toSet()),
+      final seenBefore = await _fetchIntroductionCardIds(
+        priorQ,
+        expectedCardIds: batch.toSet(),
       );
+      remaining -= batch.where((id) => !seenBefore.contains(id)).length;
+      if (remaining <= 0) return 0;
     }
-    return todayCardIds.difference(seenBefore).length;
+    return remaining;
   }
 
   Future<Set<int>> _fetchIntroductionCardIds(
