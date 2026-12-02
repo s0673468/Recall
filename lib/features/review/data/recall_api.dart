@@ -12,6 +12,10 @@ import '../domain/content_revalidation.dart';
 import 'models.dart';
 import 'review_replay.dart';
 
+/// Return null if the originating settings session ended during the read.
+typedef RecallPrefsMerge =
+    Map<String, dynamic>? Function(Map<String, dynamic>? current);
+
 final _reviewAbortSignal = Object();
 
 /// Scope cancellation to this replay, including requests made by legacy
@@ -203,6 +207,54 @@ class RecallApi implements ReviewReplayGateway {
   /// unique constraint for the upsert.
   Future<void> saveRecallPrefs(Map<String, dynamic> value) async {
     await _upsertUserSetting('recall_prefs', value);
+  }
+
+  /// Apply a device's edits to the latest row. The comparison is part of the
+  /// write, so a Hub/phone update after our read forces a fresh merge.
+  Future<Map<String, dynamic>?> mergeRecallPrefs(
+    String ownerId,
+    RecallPrefsMerge merge,
+  ) async {
+    final settings = client.from('user_settings');
+    for (var attempt = 0; attempt < 3; attempt++) {
+      final row = await settings
+          .select('settings_value')
+          .eq('user_id', ownerId)
+          .eq('settings_key', 'recall_prefs')
+          .maybeSingle();
+      final previous = row?['settings_value'];
+      final next = merge(previous is Map<String, dynamic> ? previous : null);
+      if (next == null) return null;
+
+      final PostgrestFilterBuilder<dynamic> write;
+      if (row == null) {
+        write = settings.upsert(
+          {
+            'user_id': ownerId,
+            'settings_key': 'recall_prefs',
+            'settings_value': next,
+          },
+          onConflict: 'user_id,settings_key',
+          ignoreDuplicates: true,
+        );
+      } else {
+        final update = settings
+            .update({'settings_value': next})
+            .eq('user_id', ownerId)
+            .eq('settings_key', 'recall_prefs');
+        write = previous == null
+            ? update.isFilter('settings_value', null)
+            : update.eq('settings_value', jsonEncode(previous));
+      }
+      final receipt = await write.select('settings_value');
+      if (receipt.isEmpty) continue;
+      if (receipt.length == 1 &&
+          receipt.single['settings_value'] is Map<String, dynamic>) {
+        return receipt.single['settings_value'] as Map<String, dynamic>;
+      }
+      throw const FormatException('Invalid study preferences write receipt.');
+    }
+    throw StateError('Study preferences changed during all three writes.');
   }
 
   Future<Object?> _fetchUserSetting(String key) async {

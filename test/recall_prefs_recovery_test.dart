@@ -12,7 +12,7 @@ import 'package:health_anki_flutter/features/settings/domain/recall_prefs.dart';
 import 'support/prefs_rows.dart';
 
 // Invented settings and owner only. This fake has no HTTP client or credentials.
-class _SettingsApi implements RecallApi {
+class _SettingsApi with FakeRecallPrefsMerge {
   final saved = <Map<String, dynamic>>[];
   RecallPrefs cloud = const RecallPrefs(newLimitDefault: 17);
 

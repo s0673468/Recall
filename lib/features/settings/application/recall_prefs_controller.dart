@@ -198,21 +198,22 @@ class RecallPrefsController extends ChangeNotifier {
               // An older build queued the whole object and cannot say which
               // fields changed; replay it as it always was.
               accepted = pending.value.toJson();
+              await api.saveRecallPrefs(accepted);
             } else {
-              // Merge only this device's edits into the row as it is now, so
-              // fields another device changed meanwhile are kept.
-              final cloud = await api.fetchRecallPrefs();
-              if (_ownerId != ownerId || api.currentUser?.id != ownerId) {
-                return;
-              }
-              // With no row yet, the first write carries the whole value, as
-              // before, so no reader falls back to a default for a field.
-              accepted = pending.patch.applyTo(
-                cloud ?? pending.value.toJson(),
-                now: _clock(),
-              );
+              final receipt = await api.mergeRecallPrefs(ownerId, (cloud) {
+                if (_ownerId != ownerId || api.currentUser?.id != ownerId) {
+                  return null;
+                }
+                // A new row includes the whole local value. On a conflict
+                // the API calls this again with the current server value.
+                return pending.patch.applyTo(
+                  cloud ?? pending.value.toJson(),
+                  now: _clock(),
+                );
+              });
+              if (receipt == null) return;
+              accepted = receipt;
             }
-            await api.saveRecallPrefs(accepted);
           } catch (_) {
             debugPrint('Recall: prefs cloud write deferred (offline?)');
             return;

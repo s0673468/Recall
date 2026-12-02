@@ -9,6 +9,8 @@ import 'package:health_anki_flutter/features/settings/application/recall_prefs_c
 import 'package:health_anki_flutter/features/settings/domain/recall_prefs.dart';
 import 'package:health_anki_flutter/features/settings/domain/recall_prefs_patch.dart';
 
+import 'support/prefs_rows.dart';
+
 // Found by the offline-edits bug hunt (2026-12-01, OFF-1). Invented owner and
 // settings only; the fakes below are the single `user_settings` row shared by
 // two devices.
@@ -16,7 +18,7 @@ class _SharedCloud {
   RecallPrefs row = const RecallPrefs();
 }
 
-class _DeviceApi implements RecallApi {
+class _DeviceApi with FakeRecallPrefsMerge {
   _DeviceApi(this.cloud);
   final _SharedCloud cloud;
   bool offline = false;
@@ -47,7 +49,7 @@ class _DeviceApi implements RecallApi {
 }
 
 /// The raw JSON row, so edit times and keys other writers keep are visible.
-class _RawRowApi implements RecallApi {
+class _RawRowApi with FakeRecallPrefsMerge {
   Map<String, dynamic>? row;
   bool offline = false;
 

@@ -12,7 +12,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'support/prefs_rows.dart';
 
 // No transport, credentials or personal data: only synthetic settings/owners.
-class _SettingsApi implements RecallApi {
+class _SettingsApi with FakeRecallPrefsMerge {
   String owner = 'synthetic-a';
   final saved = <Map<String, dynamic>>[];
   int fetches = 0;

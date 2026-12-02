@@ -15,6 +15,8 @@ import 'package:health_anki_flutter/features/review/data/recall_api.dart';
 import 'package:health_anki_flutter/features/settings/application/recall_prefs_controller.dart';
 import 'package:health_anki_flutter/features/settings/domain/recall_prefs.dart';
 
+import 'support/prefs_rows.dart';
+
 const _owner = 'invented-settings-race-owner';
 const _waitLimit = Duration(seconds: 5);
 
@@ -66,7 +68,7 @@ class _SnapshotNative extends InMemorySharedPreferencesStore {
   }
 }
 
-class _PrefsApi extends RecallApi {
+class _PrefsApi extends RecallApi with FakeRecallPrefsMerge {
   _PrefsApi()
     : super(
         SupabaseClient(

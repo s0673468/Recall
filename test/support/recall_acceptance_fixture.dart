@@ -15,6 +15,8 @@ import 'package:health_anki_flutter/features/review/domain/stats_models.dart';
 import 'package:health_anki_flutter/features/settings/application/recall_prefs_controller.dart';
 import 'package:health_anki_flutter/features/settings/domain/recall_prefs.dart';
 
+import 'prefs_rows.dart';
+
 enum AcceptanceScenario {
   rich,
   empty,
@@ -255,7 +257,7 @@ class SanitizedRecallDataset {
       '</svg>';
 }
 
-class SanitizedRecallApi extends RecallApi {
+class SanitizedRecallApi extends RecallApi with FakeRecallPrefsMerge {
   final SanitizedRecallDataset dataset;
   final AcceptanceScenario scenario;
   final StreamController<AuthState> _authStates =

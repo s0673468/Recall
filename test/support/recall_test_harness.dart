@@ -19,6 +19,8 @@ import 'package:health_anki_flutter/features/review/domain/stats_models.dart';
 import 'package:health_anki_flutter/features/settings/domain/recall_prefs.dart';
 import 'package:health_anki_flutter/navigation/recall_deep_links.dart';
 
+import 'prefs_rows.dart';
+
 const desktopFsrsParameters = [
   0.98086613,
   2.09384704,
@@ -216,7 +218,7 @@ class FakeServer {
       reviewLog.removeWhere((row) => row['id'] == logId);
 }
 
-class FakeRecallApi implements RecallApi {
+class FakeRecallApi with FakeRecallPrefsMerge {
   final List<ReviewCard> queue;
   final FsrsSettings? fsrsSettings;
   final List<DeckRow> decks;
