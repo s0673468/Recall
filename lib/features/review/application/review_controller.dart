@@ -3621,9 +3621,9 @@ class ReviewController extends ChangeNotifier {
         // identities for an unlike, including ones unknown at tap time. A
         // failed read keeps the intent queued rather than guessing.
         final serverLikes = entry['reason'] == 'like'
-            ? (await api.fetchLikedFlags())
-                  .where((flag) => flag['card_id'] == entry['card_id'])
-                  .toList()
+            ? await api.fetchLikedFlags(
+                cardId: (entry['card_id'] as num).toInt(),
+              )
             : <Map<String, dynamic>>[];
         if (!_flushStillOwnsSession(ownerId, ownerScope)) break;
         if (entry['op'] == dismissOp) {

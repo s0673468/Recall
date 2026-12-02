@@ -512,11 +512,12 @@ class FakeRecallApi implements RecallApi {
   }
 
   @override
-  Future<List<Map<String, dynamic>>> fetchLikedFlags() async {
+  Future<List<Map<String, dynamic>>> fetchLikedFlags({int? cardId}) async {
     if (failFetchHidden) throw StateError('offline');
     return [
       for (final flag in flagged)
         if (flag['reason'] == 'like' &&
+            (cardId == null || flag['card_id'] == cardId) &&
             !dismissedFlags.contains(flag['client_id']))
           Map<String, dynamic>.from(flag),
     ];

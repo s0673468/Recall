@@ -490,13 +490,14 @@ class SanitizedRecallApi extends RecallApi {
   final Set<String> _dismissedFlagIds = {};
 
   @override
-  Future<List<Map<String, dynamic>>> fetchLikedFlags() async {
+  Future<List<Map<String, dynamic>>> fetchLikedFlags({int? cardId}) async {
     _requireOnline();
     return [
       for (final flag
           in _appliedFlagsByOwner[_requireOwnerId()] ??
               const <Map<String, dynamic>>[])
         if (flag['reason'] == 'like' &&
+            (cardId == null || flag['card_id'] == cardId) &&
             !_dismissedFlagIds.contains(flag['client_id']))
           Map<String, dynamic>.from(flag),
     ];

@@ -1003,7 +1003,7 @@ class RecallApi implements ReviewReplayGateway {
   }
 
   /// Open likes are preferences and never part of the hidden-card set.
-  Future<List<Map<String, dynamic>>> fetchLikedFlags() async {
+  Future<List<Map<String, dynamic>>> fetchLikedFlags({int? cardId}) async {
     final flags = <Map<String, dynamic>>[];
     int? afterId;
     while (true) {
@@ -1012,6 +1012,7 @@ class RecallApi implements ReviewReplayGateway {
           .select('id,card_id,client_event_id')
           .eq('status', 'open')
           .eq('reason', 'like');
+      if (cardId != null) query = query.eq('card_id', cardId);
       if (afterId != null) query = query.gt('id', afterId);
       final page = await query
           .order('id', ascending: true)
