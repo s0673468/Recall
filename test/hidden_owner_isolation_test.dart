@@ -50,6 +50,7 @@ class _Gate {
 
 class _Api extends SanitizedRecallApi {
   final hiddenByOwner = <String, Set<int>>{};
+  _Gate? beforeNextHiddenRead;
   _Gate? nextHiddenRead;
   _Gate? nextDismiss;
   bool failHiddenRead = false;
@@ -74,6 +75,9 @@ class _Api extends SanitizedRecallApi {
 
   @override
   Future<Set<int>> fetchHiddenCardIds() async {
+    final beforeRead = beforeNextHiddenRead;
+    beforeNextHiddenRead = null;
+    if (beforeRead != null) await beforeRead.hold();
     final result = {...hidden};
     final fail = failHiddenRead;
     final gate = nextHiddenRead;
@@ -295,6 +299,37 @@ void main() {
         isNot(contains(101)),
       );
       expect((await store.flagOutbox()).single['card_id'], 101);
+    },
+  );
+
+  test(
+    'a response taken between a hide and Undo cannot re-hide the card',
+    () async {
+      final (:controller, :api, :store) = await _session();
+      final beforeRead = _Gate();
+      final afterRead = _Gate();
+      addTearDown(beforeRead.open);
+      addTearDown(afterRead.open);
+      api
+        ..beforeNextHiddenRead = beforeRead
+        ..nextHiddenRead = afterRead;
+      final refresh = controller.refresh();
+      await beforeRead.entered.future;
+      await controller.hideCurrent('dislike');
+      await controller.syncPending();
+      expect(api.hidden, {101});
+      api.hidden.add(202); // A different device hid an unrelated card.
+      beforeRead.open();
+      await afterRead.entered.future;
+      await controller.undo();
+      expect(api.hidden, {202});
+      afterRead.open();
+      await refresh;
+
+      expect(await store.hiddenCardIds(), {202});
+      expect(controller.state.current?.id, 101);
+      await controller.keepGoing();
+      expect(api.lastAheadExcludedIds, {202});
     },
   );
 

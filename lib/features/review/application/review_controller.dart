@@ -654,6 +654,7 @@ class ReviewController extends ChangeNotifier {
     _unconfirmedLikeEntry = null;
     _likesRevision++;
     _hidesInFlight.clear();
+    _hiddenEditsDuringRead = null;
     _aheadSession = false;
     _flagNoticeTimer?.cancel();
     _flagNotice = null;
@@ -771,6 +772,9 @@ class ReviewController extends ChangeNotifier {
   /// Hides whose durable flag write is still in flight. A reload that
   /// re-reads storage meanwhile must keep them hidden.
   final Set<int> _hidesInFlight = {};
+  // Only the current refresh needs to remember local actions that committed
+  // while its outbox and server reads were in flight.
+  Set<int>? _hiddenEditsDuringRead;
 
   Future<void> load({int? deckId, bool keepReviewed = true}) {
     final ownerId = api.currentUser?.id;
@@ -2812,6 +2816,7 @@ class ReviewController extends ChangeNotifier {
       }
       if (!ownsSession()) return;
       _hidesInFlight.remove(card.id);
+      _hiddenEditsDuringRead?.add(card.id);
       unawaited(_quietly(() => store.addHiddenCard(card.id)));
       if (_state.current?.id != card.id) {
         // The queue changed under the awaits and now shows another card.
@@ -2938,6 +2943,7 @@ class ReviewController extends ChangeNotifier {
       );
       if (!ownsSession()) return;
       _hiddenCardIds = {..._hiddenCardIds}..remove(record.card.id);
+      _hiddenEditsDuringRead?.add(record.card.id);
       _clearFlagNotice();
       if (!identical(_hideUndo, record) || loadSequence != _loadSequence) {
         // A reload or deck switch replaced the queue while the withdrawal
@@ -3038,41 +3044,58 @@ class ReviewController extends ChangeNotifier {
         _flushStillOwnsSession(ownerId, ownerScope);
     if (!stillCurrent()) return;
     final before = _hiddenCardIds;
-    // Read the local queue before the server: a flag delivered between the
-    // two reads is then either still queued here or already visible there.
-    final List<Map<String, dynamic>> pending;
+    final edited = _hiddenEditsDuringRead = <int>{};
     try {
-      pending = await store.flagOutbox(ownerScope: ownerScope);
-    } catch (_) {
-      return;
-    }
-    if (!stillCurrent()) return;
-    Set<int>? server;
-    try {
-      server = await api.fetchHiddenCardIds();
-    } catch (_) {
-      server = null;
-    }
-    if (!stillCurrent()) return;
-    // On a failed server read, reconcile against the local set as it was
-    // when the read started. In both cases newer local actions win over the
-    // earlier outbox snapshot (including an old withdrawal of the same card).
-    final next = _applyPendingFlagOps(server ?? before, pending);
-    next
-      ..addAll(_hiddenCardIds.difference(before))
-      ..removeAll(before.difference(_hiddenCardIds))
-      ..addAll(_hidesInFlight);
-    if (server == null && setEquals(next, _hiddenCardIds)) return;
-    _hiddenCardIds = next;
-    unawaited(
-      _quietly(
-        () => store.replaceHiddenCards(
-          next,
-          ownerScope: ownerScope,
-          canWrite: stillCurrent,
+      // Read the local queue before the server: a flag delivered between the
+      // two reads is then either still queued here or already visible there.
+      final List<Map<String, dynamic>> pending;
+      try {
+        pending = await store.flagOutbox(ownerScope: ownerScope);
+      } catch (_) {
+        return;
+      }
+      if (!stillCurrent()) return;
+      Set<int>? server;
+      try {
+        server = await api.fetchHiddenCardIds();
+      } catch (_) {
+        server = null;
+      }
+      if (!stillCurrent()) return;
+      // On a failed server read, reconcile against the local set as it was
+      // when the read started. In both cases newer local actions win over the
+      // earlier outbox snapshot (including an old withdrawal of the same card).
+      final next = _applyPendingFlagOps(server ?? before, pending);
+      next
+        ..addAll(_hiddenCardIds.difference(before))
+        ..removeAll(before.difference(_hiddenCardIds))
+        ..addAll(_hidesInFlight);
+      // A hide followed by Undo can leave the same set as at the start. The
+      // server may have sampled the intermediate hide. Preserve the final action
+      // on just the touched cards so other devices' flags still reconcile.
+      for (final id in edited) {
+        if (_hiddenCardIds.contains(id)) {
+          next.add(id);
+        } else {
+          next.remove(id);
+        }
+      }
+      if (server == null && setEquals(next, _hiddenCardIds)) return;
+      _hiddenCardIds = next;
+      unawaited(
+        _quietly(
+          () => store.replaceHiddenCards(
+            next,
+            ownerScope: ownerScope,
+            canWrite: stillCurrent,
+          ),
         ),
-      ),
-    );
+      );
+    } finally {
+      if (identical(_hiddenEditsDuringRead, edited)) {
+        _hiddenEditsDuringRead = null;
+      }
+    }
   }
 
   Future<void> _quietly(Future<void> Function() write) async {
