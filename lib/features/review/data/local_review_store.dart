@@ -539,6 +539,7 @@ class LocalReviewStore {
     final outboxKey = _storageKey(_outboxKey, ownerScope: ownerScope);
     return _withOutboxLock(() async {
       final prefs = await _prefsFor([key]);
+      final day = StudyDay.window(now);
       final events = <String, DailyReviewEvent>{};
       try {
         final raw = jsonDecode(prefs.getString(key) ?? '[]') as List;
@@ -547,7 +548,7 @@ class LocalReviewStore {
             Map<String, dynamic>.from(item as Map),
           );
           if (event != null &&
-              StudyDay.contains(event.at, now) &&
+              day.contains(event.at) &&
               (!replaceCloud || event.awaitingHistory)) {
             events[event.key] = event;
           }
@@ -556,7 +557,7 @@ class LocalReviewStore {
         // This is a rebuildable read cache; never touch the durable outbox.
       }
       for (final event in merge) {
-        if (StudyDay.contains(event.at, now)) events[event.key] = event;
+        if (day.contains(event.at)) events[event.key] = event;
       }
       if (merge.isNotEmpty || replaceCloud) {
         try {
@@ -576,7 +577,7 @@ class LocalReviewStore {
         final pendingPrefs = await _prefsFor([outboxKey]);
         for (final row in _readOutbox(pendingPrefs, outboxKey)) {
           final event = DailyReviewEvent.fromPending(row);
-          if (event != null && StudyDay.contains(event.at, now)) {
+          if (event != null && day.contains(event.at)) {
             events[event.key] = event;
           }
         }
@@ -1241,7 +1242,11 @@ class LocalReviewStore {
   // truth; this local set only covers the gap before a flag syncs and offline
   // cold starts, and is replaced wholesale whenever the server set is known.
 
-  Future<Set<int>> hiddenCardIds() {
+  Future<Set<int>> hiddenCardIds() async => {
+    for (final flag in await hiddenFlags()) flag.cardId,
+  };
+
+  Future<Set<HiddenFlag>> hiddenFlags() {
     final key = _storageKey(_hiddenCardsKey);
     return _withOutboxLock(() async {
       final prefs = await _prefsFor([key]);
@@ -1249,25 +1254,36 @@ class LocalReviewStore {
     });
   }
 
-  Future<void> addHiddenCard(int cardId) =>
-      _updateHidden((ids) => ids..add(cardId));
+  Future<void> addHiddenCard(int cardId, {String? clientId}) => _updateHidden(
+    (flags) => flags..add((cardId: cardId, clientId: clientId)),
+  );
 
-  Future<void> removeHiddenCard(int cardId, {String? ownerScope}) =>
-      _updateHidden((ids) => ids..remove(cardId), ownerScope: ownerScope);
+  Future<void> removeHiddenFlag(HiddenFlag flag, {String? ownerScope}) =>
+      _updateHidden((flags) => flags..remove(flag), ownerScope: ownerScope);
 
   /// Bind a delayed refresh to its namespace and recheck cancellation in-lock.
   Future<void> replaceHiddenCards(
     Set<int> cardIds, {
     String? ownerScope,
     bool Function()? canWrite,
+  }) => replaceHiddenFlags(
+    {for (final cardId in cardIds) (cardId: cardId, clientId: null)},
+    ownerScope: ownerScope,
+    canWrite: canWrite,
+  );
+
+  Future<void> replaceHiddenFlags(
+    Set<HiddenFlag> flags, {
+    String? ownerScope,
+    bool Function()? canWrite,
   }) => _updateHidden(
-    (_) => {...cardIds},
+    (_) => {...flags},
     ownerScope: ownerScope,
     canWrite: canWrite,
   );
 
   Future<void> _updateHidden(
-    Set<int> Function(Set<int>) change, {
+    Set<HiddenFlag> Function(Set<HiddenFlag>) change, {
     String? ownerScope,
     bool Function()? canWrite,
   }) {
@@ -1276,22 +1292,36 @@ class LocalReviewStore {
       final prefs = await _prefsFor([key]);
       if (canWrite != null && !canWrite()) return;
       final next = change(_readHidden(prefs, key));
-      final ids = next.toList()..sort();
-      final written = await prefs.setString(key, jsonEncode(ids));
+      final written = await prefs.setString(
+        key,
+        jsonEncode([
+          for (final flag in next)
+            if (flag.clientId case final String clientId)
+              {'card_id': flag.cardId, 'client_id': clientId}
+            else
+              flag.cardId,
+        ]),
+      );
       if (!written) throw LocalOutboxWriteException(key);
     });
   }
 
-  Set<int> _readHidden(LocalReviewPreferences prefs, String key) {
+  Set<HiddenFlag> _readHidden(LocalReviewPreferences prefs, String key) {
     final raw = prefs.getString(key);
-    if (raw == null) return <int>{};
+    if (raw == null) return {};
     try {
       return {
-        for (final id in jsonDecode(raw) as List)
-          if (id is num) id.toInt(),
+        for (final entry in jsonDecode(raw) as List)
+          if (entry is num)
+            (cardId: entry.toInt(), clientId: null)
+          else if (entry case {
+            'card_id': final int id,
+            'client_id': final String clientId,
+          })
+            (cardId: id, clientId: clientId),
       };
     } catch (_) {
-      return <int>{};
+      return {};
     }
   }
 

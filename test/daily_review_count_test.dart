@@ -287,7 +287,12 @@ void main() {
       expect(controller.state.reviewedToday, 1);
       now = DateTime.utc(2026, 10, 25, 3);
       expect(controller.state.reviewedToday, 0);
+      now = now.subtract(const Duration(microseconds: 1));
+      expect(controller.state.reviewedToday, 1);
+      now = now.add(const Duration(microseconds: 1));
       await controller.undo();
+      expect(controller.state.reviewedToday, 0);
+      now = now.subtract(const Duration(microseconds: 1));
       expect(controller.state.reviewedToday, 0);
     },
   );

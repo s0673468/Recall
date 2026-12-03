@@ -100,9 +100,14 @@ not Google Play distribution or a passkey origin. Back up the owner-only file;
 a different certificate cannot update an existing installation.
 
 ```bash
-./tool/flutterw build apk --release --no-pub \
+./tool/flutterw build apk --release --pub \
   --dart-define-from-file=config/supabase.local.json
 ```
+
+Keep `--pub` on both release commands. The pinned Flutter SDK uses this step
+to regenerate the Android plugin registry for release mode. A registry left by
+a debug build or `flutter pub get` includes the development-only
+`integration_test` plugin and fails release Java compilation.
 
 ### Compile remotely without moving the signing key
 
@@ -111,7 +116,7 @@ and existing private runtime configuration on the admitted compute host:
 
 ```bash
 ORG_GRADLE_PROJECT_recallUnsignedRelease=true ./tool/flutterw build apk \
-  --release --no-pub --dart-define-from-file=config/supabase.local.json
+  --release --pub --dart-define-from-file=config/supabase.local.json
 ```
 
 This opt-in skips signing configuration, keeps the release non-debuggable and

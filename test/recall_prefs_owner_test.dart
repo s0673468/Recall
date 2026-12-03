@@ -13,7 +13,9 @@ import 'package:health_anki_flutter/features/review/domain/stats_models.dart';
 import 'package:health_anki_flutter/features/settings/application/recall_prefs_controller.dart';
 import 'package:health_anki_flutter/features/settings/domain/recall_prefs.dart';
 
-class _PrefsRecallApi extends RecallApi {
+import 'support/prefs_rows.dart';
+
+class _PrefsRecallApi extends RecallApi with FakeRecallPrefsMerge {
   final authStates = StreamController<AuthState>.broadcast();
   final cloudByOwner = <String, Map<String, dynamic>>{};
   final saved = <({String ownerId, Map<String, dynamic> value})>[];

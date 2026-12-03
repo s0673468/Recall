@@ -52,10 +52,10 @@ class _Api extends FakeRecallApi {
   bool failLikedRead = false;
 
   @override
-  Future<List<Map<String, dynamic>>> fetchLikedFlags() async {
+  Future<List<Map<String, dynamic>>> fetchLikedFlags({int? cardId}) async {
     if (!likedReadStarted.isCompleted) likedReadStarted.complete();
     if (failLikedRead) throw StateError('synthetic offline likes');
-    final rows = await super.fetchLikedFlags();
+    final rows = await super.fetchLikedFlags(cardId: cardId);
     await likedReadGate?.future;
     return rows;
   }

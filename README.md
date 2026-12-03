@@ -70,7 +70,10 @@ buffer — never an authority.
   and merges only those fields into it (Recall Hub merges its edits the same
   way), so another device's change to a different setting or deck override
   survives; a field whose stored `edited_at` time is newer keeps the stored
-  value. Pending preferences replay before any cloud refresh, and clear only
+  value. The phone checks the JSON it read in the same update that writes the
+  merged row. A conflicting update or first insert causes a fresh read and
+  merge. After three conflicts the edit stays queued for the next sync.
+  Pending preferences replay before any cloud refresh, and clear only
   the edits Supabase accepted. These outbound writes are **not** freely discardable. They never
   make the device authoritative; they carry local actions toward the server,
   which remains truth once they land.

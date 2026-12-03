@@ -15,6 +15,8 @@ import 'package:health_anki_flutter/features/review/domain/stats_models.dart';
 import 'package:health_anki_flutter/features/settings/application/recall_prefs_controller.dart';
 import 'package:health_anki_flutter/features/settings/domain/recall_prefs.dart';
 
+import 'prefs_rows.dart';
+
 enum AcceptanceScenario {
   rich,
   empty,
@@ -255,7 +257,7 @@ class SanitizedRecallDataset {
       '</svg>';
 }
 
-class SanitizedRecallApi extends RecallApi {
+class SanitizedRecallApi extends RecallApi with FakeRecallPrefsMerge {
   final SanitizedRecallDataset dataset;
   final AcceptanceScenario scenario;
   final StreamController<AuthState> _authStates =
@@ -490,20 +492,21 @@ class SanitizedRecallApi extends RecallApi {
   final Set<String> _dismissedFlagIds = {};
 
   @override
-  Future<List<Map<String, dynamic>>> fetchLikedFlags() async {
+  Future<List<Map<String, dynamic>>> fetchLikedFlags({int? cardId}) async {
     _requireOnline();
     return [
       for (final flag
           in _appliedFlagsByOwner[_requireOwnerId()] ??
               const <Map<String, dynamic>>[])
         if (flag['reason'] == 'like' &&
+            (cardId == null || flag['card_id'] == cardId) &&
             !_dismissedFlagIds.contains(flag['client_id']))
           Map<String, dynamic>.from(flag),
     ];
   }
 
   @override
-  Future<Set<int>> fetchHiddenCardIds() async {
+  Future<Set<HiddenFlag>> fetchHiddenFlags() async {
     _requireOnline();
     return {
       for (final flag
@@ -511,7 +514,10 @@ class SanitizedRecallApi extends RecallApi {
               const <Map<String, dynamic>>[])
         if ((flag['reason'] == 'dislike' || flag['reason'] == 'delete') &&
             !_dismissedFlagIds.contains(flag['client_id']))
-          (flag['card_id'] as num).toInt(),
+          (
+            cardId: (flag['card_id'] as num).toInt(),
+            clientId: flag['client_id'] as String?,
+          ),
     };
   }
 

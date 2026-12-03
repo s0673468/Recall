@@ -3,6 +3,10 @@
 import 'package:fsrs/fsrs.dart'
     show lowerBoundsParameters, upperBoundsParameters;
 
+/// An open hide, scoped by the same pair used to withdraw it. Older flags
+/// without a client event ID still exclude the card, but Undo cannot match them.
+typedef HiddenFlag = ({int cardId, String? clientId});
+
 class DeckRow {
   final int deckId;
   final String name;

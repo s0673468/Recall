@@ -122,6 +122,28 @@ void main() {
     },
   );
 
+  test(
+    'pending unlike matches replay when another device also liked the card',
+    () async {
+      final api = ListFeedbackFixtureApi()
+        ..flags = [
+          _flag(1, 'like'),
+          {..._flag(1, 'like'), 'client_id': 'synthetic-other-device-like'},
+          _flag(1, 'dislike'),
+        ];
+      final store = _Store()
+        ..pending = [
+          {..._flag(1, 'like'), 'op': 'dismiss'},
+        ];
+      final result = await ListFeedbackService(
+        api: api,
+        store: store,
+      ).load(noteTags: tags);
+      expect(result['a']!.liked, isFalse);
+      expect(result['a']!.disliked, isTrue);
+    },
+  );
+
   test('withdrawal preserves another open flag on the same card', () async {
     final api = ListFeedbackFixtureApi()
       ..flags = [

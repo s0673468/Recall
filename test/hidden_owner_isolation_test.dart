@@ -49,7 +49,8 @@ class _Gate {
 }
 
 class _Api extends SanitizedRecallApi {
-  final hiddenByOwner = <String, Set<int>>{};
+  final hiddenByOwner = <String, Set<HiddenFlag>>{};
+  _Gate? beforeNextHiddenRead;
   _Gate? nextHiddenRead;
   _Gate? nextDismiss;
   bool failHiddenRead = false;
@@ -70,12 +71,21 @@ class _Api extends SanitizedRecallApi {
         scenario: AcceptanceScenario.signedOut,
       );
 
-  Set<int> get hidden => hiddenByOwner.putIfAbsent(currentUser!.id, () => {});
+  Set<HiddenFlag> get hiddenFlags =>
+      hiddenByOwner.putIfAbsent(currentUser!.id, () => {});
+
+  Set<int> get hidden => {for (final flag in hiddenFlags) flag.cardId};
+
+  void hideOnOtherDevice(int cardId) =>
+      hiddenFlags.add((cardId: cardId, clientId: 'hub-hide-$cardId'));
 
   @override
-  Future<Set<int>> fetchHiddenCardIds() async {
-    final result = {...hidden};
-    final fail = failHiddenRead;
+  Future<Set<HiddenFlag>> fetchHiddenFlags() async {
+    final beforeRead = beforeNextHiddenRead;
+    beforeNextHiddenRead = null;
+    if (beforeRead != null) await beforeRead.hold();
+    final result = {...hiddenFlags};
+    final fail = failHiddenRead || !online;
     final gate = nextHiddenRead;
     nextHiddenRead = null;
     if (gate != null) await gate.hold();
@@ -107,7 +117,10 @@ class _Api extends SanitizedRecallApi {
   Future<void> applyFlag(Map<String, dynamic> entry) async {
     if (failFlagWrite) throw StateError('invented flag transport failure');
     if (ReviewController.hideReasons.contains(entry['reason'])) {
-      hidden.add((entry['card_id'] as num).toInt());
+      hiddenFlags.add((
+        cardId: (entry['card_id'] as num).toInt(),
+        clientId: entry['client_id'] as String?,
+      ));
     }
   }
 
@@ -116,11 +129,12 @@ class _Api extends SanitizedRecallApi {
     required int cardId,
     required String clientEventId,
   }) async {
-    final ids = hidden;
+    final flags = hiddenFlags;
     final gate = nextDismiss;
     nextDismiss = null;
     if (gate != null) await gate.hold();
-    ids.remove(cardId);
+    if (!online) throw StateError('invented flag transport failure');
+    flags.remove((cardId: cardId, clientId: clientEventId));
   }
 }
 
@@ -128,10 +142,10 @@ class _Store extends LocalReviewStore {
   _Gate? nextHiddenRead;
 
   @override
-  Future<Set<int>> hiddenCardIds() async {
+  Future<Set<HiddenFlag>> hiddenFlags() async {
     final gate = nextHiddenRead;
     nextHiddenRead = null;
-    final result = await super.hiddenCardIds();
+    final result = await super.hiddenFlags();
     if (gate != null) await gate.hold();
     return result;
   }
@@ -177,7 +191,7 @@ Future<void> _switchOwner(
   _Store store,
 ) async {
   await api.signIn(email: _ownerBEmail, password: 'invented-password');
-  api.hidden.add(202);
+  api.hideOnOtherDevice(202);
   await _until(
     () => store.isActiveOwner(api.currentUser!.id) && !controller.state.loading,
   );
@@ -210,7 +224,7 @@ void main() {
 
   test('late A server hidden read cannot contaminate B namespace', () async {
     final (:controller, :api, :store) = await _session();
-    api.hidden.add(201);
+    api.hideOnOtherDevice(201);
     final gate = _Gate();
     addTearDown(gate.open);
     api.nextHiddenRead = gate;
@@ -254,15 +268,14 @@ void main() {
     'superseded same-owner refresh cannot replace newer hidden truth',
     () async {
       final (:controller, :api, :store) = await _session();
-      api.hidden.add(201);
+      api.hideOnOtherDevice(201);
       final gate = _Gate();
       addTearDown(gate.open);
       api.nextHiddenRead = gate;
       final stale = controller.refresh();
       await gate.entered.future;
-      api.hidden
-        ..clear()
-        ..add(202);
+      api.hiddenFlags.clear();
+      api.hideOnOtherDevice(202);
       await controller.refresh();
       expect(await store.hiddenCardIds(), {202});
       gate.open();
@@ -299,6 +312,115 @@ void main() {
   );
 
   test(
+    'a response taken between a hide and Undo cannot re-hide the card',
+    () async {
+      final (:controller, :api, :store) = await _session();
+      final beforeRead = _Gate();
+      final afterRead = _Gate();
+      addTearDown(beforeRead.open);
+      addTearDown(afterRead.open);
+      api
+        ..beforeNextHiddenRead = beforeRead
+        ..nextHiddenRead = afterRead;
+      final refresh = controller.refresh();
+      await beforeRead.entered.future;
+      await controller.hideCurrent('dislike');
+      await controller.syncPending();
+      expect(api.hidden, {101});
+      api.hideOnOtherDevice(202);
+      beforeRead.open();
+      await afterRead.entered.future;
+      await controller.undo();
+      expect(api.hidden, {202});
+      afterRead.open();
+      await refresh;
+
+      expect(await store.hiddenCardIds(), {202});
+      expect(controller.state.current?.id, 101);
+      await controller.keepGoing();
+      expect(api.lastAheadExcludedIds, {202});
+    },
+  );
+
+  test('Undo keeps a hide from another device on the same card', () async {
+    final (:controller, :api, :store) = await _session();
+    final beforeRead = _Gate();
+    addTearDown(beforeRead.open);
+    api.beforeNextHiddenRead = beforeRead;
+    final refresh = controller.refresh();
+    await beforeRead.entered.future;
+    await controller.hideCurrent('dislike');
+    await controller.undo();
+    expect(controller.state.current?.id, 101);
+
+    api.hideOnOtherDevice(101); // Hub hides it before the server read.
+    beforeRead.open();
+    await refresh;
+
+    expect(await store.hiddenCardIds(), {101});
+    expect(await store.hiddenFlags(), {
+      (cardId: 101, clientId: 'hub-hide-101'),
+    });
+    expect(controller.state.current?.id, 201);
+    expect(
+      controller.state.queue.skip(controller.state.index).map((c) => c.id),
+      isNot(contains(101)),
+    );
+
+    api.online = false;
+    // The cached study queue may predate the newest hide.
+    await store.saveSnapshot(
+      decks: api.dataset.decks,
+      queue: api.dataset.cards,
+    );
+    final restartedStore = LocalReviewStore();
+    await restartedStore.activateOwner(api.currentUser!.id);
+    final restarted = ReviewController(
+      api: api,
+      engine: FsrsEngine(),
+      store: restartedStore,
+      clock: () => _now,
+    );
+    addTearDown(restarted.dispose);
+    await restarted.load();
+    expect(restarted.state.offline, isTrue);
+    expect(restarted.state.queue.map((c) => c.id), [201, 202]);
+  });
+
+  test('offline Undo leaves a known second hide in place', () async {
+    final (:controller, :api, :store) = await _session();
+    final beforeRead = _Gate();
+    addTearDown(beforeRead.open);
+    api.beforeNextHiddenRead = beforeRead;
+    final refresh = controller.refresh();
+    await beforeRead.entered.future;
+    await controller.hideCurrent('dislike');
+    await controller.syncPending();
+    final localFlag = api.hiddenFlags.single;
+    api.hideOnOtherDevice(101);
+    beforeRead.open();
+    await refresh;
+    expect(await store.hiddenFlags(), hasLength(2));
+
+    api.online = false;
+    await controller.undo();
+
+    expect(controller.canUndo, isFalse);
+    expect(controller.state.current?.id, 201);
+    expect(await store.hiddenFlags(), {
+      (cardId: 101, clientId: 'hub-hide-101'),
+    });
+    expect((await store.flagOutbox()).single, {
+      'op': 'dismiss',
+      'card_id': 101,
+      'client_id': localFlag.clientId,
+    });
+    await controller.refresh();
+    expect(controller.state.current?.id, 201);
+    expect(await store.hiddenCardIds(), {101});
+  });
+
+  test(
     'same-owner unhide during server read wins over stale server truth',
     () async {
       final (:controller, :api, :store) = await _session();
@@ -324,6 +446,41 @@ void main() {
       expect(controller.state.queue.map((card) => card.id), [101, 201, 202]);
       expect(controller.state.index, 0);
       expect(controller.canUndo, isFalse);
+    },
+  );
+
+  test(
+    'a failed refresh cannot replay an old withdrawal over a new hide',
+    () async {
+      final (:controller, :api, :store) = await _session();
+      final read = _Gate();
+      final dismiss = _Gate();
+      addTearDown(read.open);
+      addTearDown(dismiss.open);
+      await store.enqueueFlag({
+        'op': 'dismiss',
+        'card_id': 101,
+        'client_id': 'invented-earlier-hide',
+      });
+      api
+        ..nextDismiss = dismiss
+        ..failFlagWrite = true
+        ..failHiddenRead = true
+        ..nextHiddenRead = read;
+
+      final refresh = controller.refresh();
+      await read.entered.future;
+      await controller.hideCurrent('dislike');
+      expect(controller.state.current?.id, 201);
+      read.open();
+      await refresh;
+      dismiss.open();
+      await controller.syncPending();
+
+      expect((await store.flagOutbox()).single['reason'], 'dislike');
+      expect(await store.hiddenCardIds(), {101});
+      await controller.keepGoing();
+      expect(api.lastAheadExcludedIds, contains(101));
     },
   );
 
@@ -403,7 +560,7 @@ void main() {
     () async {
       final (:controller, :api, :store) = await _session();
       final ownerA = api.currentUser!.id;
-      api.hidden.add(201);
+      api.hideOnOtherDevice(201);
       final gate = _Gate();
       addTearDown(gate.open);
       api.nextHiddenRead = gate;

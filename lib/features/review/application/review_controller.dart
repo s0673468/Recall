@@ -236,13 +236,22 @@ class ReviewController extends ChangeNotifier {
   final Map<String, DailyReviewEvent> _dailyEvents = {};
   int _dailyEventsRevision = 0;
   Timer? _studyDayTimer;
+  ({StudyDayWindow day, int revision, int count})? _dailyCount;
+
   int get _reviewedToday {
     final now = clock();
-    final start = StudyDay.start(now);
-    final end = StudyDay.end(now);
-    return _dailyEvents.values
-        .where((event) => !event.at.isBefore(start) && event.at.isBefore(end))
+    final cached = _dailyCount;
+    if (cached != null &&
+        cached.revision == _dailyEventsRevision &&
+        cached.day.contains(now)) {
+      return cached.count;
+    }
+    final day = StudyDay.window(now);
+    final count = _dailyEvents.values
+        .where((event) => day.contains(event.at))
         .length;
+    _dailyCount = (day: day, revision: _dailyEventsRevision, count: count);
+    return count;
   }
 
   ReviewState get state {
@@ -306,6 +315,7 @@ class ReviewController extends ChangeNotifier {
         if (loadToken != _loadSequence) return;
         // A rating/Undo may have committed while the read was returning.
         if (revision != _dailyEventsRevision) continue;
+        _dailyEventsRevision++;
         _dailyEvents.clear();
         _mergeDailyEvents(events);
         _set(_state);
@@ -639,11 +649,12 @@ class ReviewController extends ChangeNotifier {
     _undoHistory.clear();
     _hideUndo = null;
     _ratedCatchUpCardIds.clear();
-    _hiddenCardIds = const {};
+    _hiddenFlags = const {};
     _likedFlags = [];
     _unconfirmedLikeEntry = null;
     _likesRevision++;
     _hidesInFlight.clear();
+    _hiddenEditsDuringRead = null;
     _aheadSession = false;
     _flagNoticeTimer?.cancel();
     _flagNotice = null;
@@ -749,7 +760,11 @@ class ReviewController extends ChangeNotifier {
   /// Cards kept out of the queue by an unresolved "don't like" or "delete"
   /// flag. Server open flags are the truth; the local copy covers flags that
   /// have not synced yet and offline cold starts.
-  Set<int> _hiddenCardIds = const {};
+  Set<HiddenFlag> _hiddenFlags = const {};
+  Set<int> get _hiddenCardIds => {
+    for (final flag in _hiddenFlags) flag.cardId,
+    ..._hidesInFlight,
+  };
   List<Map<String, dynamic>> _likedFlags = [];
   int _likesRevision = 0;
   bool _likeInFlight = false;
@@ -761,6 +776,9 @@ class ReviewController extends ChangeNotifier {
   /// Hides whose durable flag write is still in flight. A reload that
   /// re-reads storage meanwhile must keep them hidden.
   final Set<int> _hidesInFlight = {};
+  // Only the current refresh needs to remember local actions that committed
+  // while its outbox and server reads were in flight.
+  Map<HiddenFlag, bool>? _hiddenEditsDuringRead;
 
   Future<void> load({int? deckId, bool keepReviewed = true}) {
     final ownerId = api.currentUser?.id;
@@ -855,7 +873,7 @@ class ReviewController extends ChangeNotifier {
       _settleLoadWithoutAccountScope();
       return;
     }
-    _hiddenCardIds = {...cachedHidden, ..._hidesInFlight};
+    _hiddenFlags = cachedHidden;
     await _refreshDailyEvents(loadToken: loadToken);
     if (loadToken != _loadSequence) return;
     await _loadLikedFlags();
@@ -2000,9 +2018,15 @@ class ReviewController extends ChangeNotifier {
         : null;
     // An uncertain save reuses the original tap's id, rating and outcome.
     // It may already be durable. During recovery the buttons omit intervals.
-    final outcome = retry == null
-        ? engine.review(card, rating, now: tapAt)
-        : null;
+    final ReviewOutcome? outcome;
+    try {
+      outcome = retry == null ? engine.review(card, rating, now: tapAt) : null;
+    } on MissingReviewDifficulty {
+      _showFlagNotice(
+        'Cannot rate this card. Its scheduling difficulty is missing.',
+      );
+      return;
+    }
     final displayedInterval = presentation?.interval;
     if (displayedInterval != null &&
         outcome?.due.difference(tapAt) != displayedInterval) {
@@ -2743,17 +2767,12 @@ class ReviewController extends ChangeNotifier {
     // Mark the interaction and hide the card before any await, so a refresh
     // landing meanwhile keeps this session's queue and filters the card out.
     _interactionGeneration++;
-    final wasHidden = _hiddenCardIds.contains(card.id);
-    _hiddenCardIds = {..._hiddenCardIds, card.id};
     _hidesInFlight.add(card.id);
     notifyListeners();
     void restoreVisibility() {
       if (!ownsSession()) return;
-      // Nothing durable was recorded, so the card is not hidden.
+      // Nothing durable was recorded for this hide.
       _hidesInFlight.remove(card.id);
-      if (!wasHidden) {
-        _hiddenCardIds = {..._hiddenCardIds}..remove(card.id);
-      }
     }
 
     try {
@@ -2796,7 +2815,12 @@ class ReviewController extends ChangeNotifier {
       }
       if (!ownsSession()) return;
       _hidesInFlight.remove(card.id);
-      unawaited(_quietly(() => store.addHiddenCard(card.id)));
+      final flag = (cardId: card.id, clientId: clientId);
+      _hiddenFlags = {..._hiddenFlags, flag};
+      _hiddenEditsDuringRead?[flag] = true;
+      unawaited(
+        _quietly(() => store.addHiddenCard(card.id, clientId: clientId)),
+      );
       if (_state.current?.id != card.id) {
         // The queue changed under the awaits and now shows another card.
         // Drop the hidden one from what is still ahead; there is no position
@@ -2915,13 +2939,13 @@ class ReviewController extends ChangeNotifier {
       } else if (sending && ownsSession()) {
         _syncInBackground(_flushFlagOutbox()); // schedule that pass
       }
+      final flag = (cardId: record.card.id, clientId: record.clientId);
       unawaited(
-        _quietly(
-          () => store.removeHiddenCard(record.card.id, ownerScope: ownerScope),
-        ),
+        _quietly(() => store.removeHiddenFlag(flag, ownerScope: ownerScope)),
       );
       if (!ownsSession()) return;
-      _hiddenCardIds = {..._hiddenCardIds}..remove(record.card.id);
+      _hiddenFlags = {..._hiddenFlags}..remove(flag);
+      _hiddenEditsDuringRead?[flag] = false;
       _clearFlagNotice();
       if (!identical(_hideUndo, record) || loadSequence != _loadSequence) {
         // A reload or deck switch replaced the queue while the withdrawal
@@ -2931,6 +2955,11 @@ class ReviewController extends ChangeNotifier {
       }
       _hideUndo = null;
       _interactionGeneration++;
+      if (_hiddenCardIds.contains(record.card.id)) {
+        _set(_state);
+        haptics.undo();
+        return;
+      }
       final globalDueCount = _state.globalDueCount;
       final queue = _state.queue;
       final at =
@@ -2967,7 +2996,7 @@ class ReviewController extends ChangeNotifier {
   /// crash-safe record: the cache write after a hide is best-effort, so a
   /// queued hide must count even if the cache never saw it.
   /// Returns null when another load or account superseded these reads.
-  Future<Set<int>?> _loadHiddenCardsQuietly() async {
+  Future<Set<HiddenFlag>?> _loadHiddenCardsQuietly() async {
     final loadToken = _loadSequence;
     final ownerScope = store.activeOwnerScope;
     final ownerId = api.currentUser?.id;
@@ -2976,11 +3005,11 @@ class ReviewController extends ChangeNotifier {
         ownerId == api.currentUser?.id &&
         _flushStillOwnsSession(ownerId, ownerScope);
     if (!stillCurrent()) return null;
-    Set<int> cached;
+    Set<HiddenFlag> cached;
     try {
-      cached = await store.hiddenCardIds();
+      cached = await store.hiddenFlags();
     } catch (_) {
-      cached = _hiddenCardIds;
+      cached = _hiddenFlags;
     }
     if (!stillCurrent()) return null;
     try {
@@ -2992,18 +3021,24 @@ class ReviewController extends ChangeNotifier {
   }
 
   /// Apply queued hides and withdrawals, oldest first, on top of [base].
-  Set<int> _applyPendingFlagOps(
-    Set<int> base,
+  Set<HiddenFlag> _applyPendingFlagOps(
+    Set<HiddenFlag> base,
     List<Map<String, dynamic>> pending,
   ) {
-    final next = <int>{...base};
+    final next = {...base};
     for (final entry in pending) {
       final id = entry['card_id'];
       if (id is! num) continue;
+      final clientId = entry['client_id'];
       if (entry['op'] == dismissOp && entry['reason'] != 'like') {
-        next.remove(id.toInt());
+        if (clientId is String) {
+          next.remove((cardId: id.toInt(), clientId: clientId));
+        }
       } else if (hideReasons.contains(entry['reason'])) {
-        next.add(id.toInt());
+        next.add((
+          cardId: id.toInt(),
+          clientId: clientId is String ? clientId : null,
+        ));
       }
     }
     return next;
@@ -3021,57 +3056,68 @@ class ReviewController extends ChangeNotifier {
         ownerId == api.currentUser?.id &&
         _flushStillOwnsSession(ownerId, ownerScope);
     if (!stillCurrent()) return;
-    final before = _hiddenCardIds;
-    // Read the local queue before the server: a flag delivered between the
-    // two reads is then either still queued here or already visible there.
-    final List<Map<String, dynamic>> pending;
+    final before = _hiddenFlags;
+    final edited = _hiddenEditsDuringRead = <HiddenFlag, bool>{};
     try {
-      pending = await store.flagOutbox(ownerScope: ownerScope);
-    } catch (_) {
-      return;
-    }
-    if (!stillCurrent()) return;
-    Set<int>? server;
-    try {
-      server = await api.fetchHiddenCardIds();
-    } catch (_) {
-      server = null;
-    }
-    if (!stillCurrent()) return;
-    if (server == null) {
-      // Offline: the server truth is unknown, but queued hides are durable
-      // and must still apply on top of the local set.
-      final local = _applyPendingFlagOps(_hiddenCardIds, pending);
-      if (!setEquals(local, _hiddenCardIds)) {
-        _hiddenCardIds = local;
-        unawaited(
-          _quietly(
-            () => store.replaceHiddenCards(
-              local,
-              ownerScope: ownerScope,
-              canWrite: stillCurrent,
-            ),
+      // Read the local queue before the server: a flag delivered between the
+      // two reads is then either still queued here or already visible there.
+      final List<Map<String, dynamic>> pending;
+      try {
+        pending = await store.flagOutbox(ownerScope: ownerScope);
+      } catch (_) {
+        return;
+      }
+      if (!stillCurrent()) return;
+      Set<HiddenFlag>? server;
+      try {
+        server = await api.fetchHiddenFlags();
+      } catch (_) {
+        server = null;
+      }
+      if (!stillCurrent()) return;
+      // On a failed server read, reconcile against the local set as it was
+      // when the read started. In both cases newer local actions win over the
+      // earlier outbox snapshot. An Undo only removes its own hide event.
+      final next = _applyPendingFlagOps(server ?? before, pending);
+      for (final edit in edited.entries) {
+        if (edit.value) {
+          next.add(edit.key);
+        } else {
+          next.remove(edit.key);
+        }
+      }
+      if (server == null && setEquals(next, _hiddenFlags)) return;
+      _hiddenFlags = next;
+      unawaited(
+        _quietly(
+          () => store.replaceHiddenFlags(
+            next,
+            ownerScope: ownerScope,
+            canWrite: stillCurrent,
+          ),
+        ),
+      );
+      final hidden = _hiddenCardIds;
+      if (!_rateInFlight && hidden.contains(_state.current?.id)) {
+        // The current card may have just been restored by a local Undo. Drop
+        // it immediately, even if the accompanying queue fetch fails.
+        final index = _state.index;
+        _set(
+          _state.copyWith(
+            queue: [
+              ..._state.queue.take(index),
+              for (final card in _state.queue.skip(index))
+                if (!hidden.contains(card.id)) card,
+            ],
+            showBack: false,
           ),
         );
       }
-      return;
+    } finally {
+      if (identical(_hiddenEditsDuringRead, edited)) {
+        _hiddenEditsDuringRead = null;
+      }
     }
-    final next = _applyPendingFlagOps(server, pending);
-    // Hides and undos that happened while the reads were in flight win.
-    next
-      ..addAll(_hiddenCardIds.difference(before))
-      ..removeAll(before.difference(_hiddenCardIds))
-      ..addAll(_hidesInFlight);
-    _hiddenCardIds = next;
-    unawaited(
-      _quietly(
-        () => store.replaceHiddenCards(
-          next,
-          ownerScope: ownerScope,
-          canWrite: stillCurrent,
-        ),
-      ),
-    );
   }
 
   Future<void> _quietly(Future<void> Function() write) async {
@@ -3626,9 +3672,9 @@ class ReviewController extends ChangeNotifier {
         // identities for an unlike, including ones unknown at tap time. A
         // failed read keeps the intent queued rather than guessing.
         final serverLikes = entry['reason'] == 'like'
-            ? (await api.fetchLikedFlags())
-                  .where((flag) => flag['card_id'] == entry['card_id'])
-                  .toList()
+            ? await api.fetchLikedFlags(
+                cardId: (entry['card_id'] as num).toInt(),
+              )
             : <Map<String, dynamic>>[];
         if (!_flushStillOwnsSession(ownerId, ownerScope)) break;
         if (entry['op'] == dismissOp) {

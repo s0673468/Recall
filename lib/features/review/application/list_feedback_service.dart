@@ -45,7 +45,11 @@ class ListFeedbackService {
         merged.removeWhere(
           (existing) =>
               existing['card_id'] == flag['card_id'] &&
-              ids.contains(existing['client_id']),
+              (flag['reason'] == 'like'
+                  // Replay withdraws every open like for this card, including
+                  // a remote like discovered after the offline tap.
+                  ? existing['reason'] == 'like'
+                  : ids.contains(existing['client_id'])),
         );
       } else {
         merged.add(flag);

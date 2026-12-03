@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:health_anki_flutter/features/review/data/recall_api.dart';
 import 'package:health_anki_flutter/features/settings/application/recall_prefs_controller.dart';
 import 'package:health_anki_flutter/features/settings/domain/recall_prefs.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -12,7 +11,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'support/prefs_rows.dart';
 
 // Only synthetic owners and settings; no transport or credentials.
-class _SettingsApi implements RecallApi {
+class _SettingsApi with FakeRecallPrefsMerge {
   String owner = 'synthetic-a';
   final saved = <Map<String, dynamic>>[];
   Future<void> Function()? beforeSave;

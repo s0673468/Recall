@@ -12,6 +12,10 @@ import '../domain/content_revalidation.dart';
 import 'models.dart';
 import 'review_replay.dart';
 
+/// Return null if the originating settings session ended during the read.
+typedef RecallPrefsMerge =
+    Map<String, dynamic>? Function(Map<String, dynamic>? current);
+
 final _reviewAbortSignal = Object();
 
 /// Scope cancellation to this replay, including requests made by legacy
@@ -205,6 +209,54 @@ class RecallApi implements ReviewReplayGateway {
     await _upsertUserSetting('recall_prefs', value);
   }
 
+  /// Apply a device's edits to the latest row. The comparison is part of the
+  /// write, so a Hub/phone update after our read forces a fresh merge.
+  Future<Map<String, dynamic>?> mergeRecallPrefs(
+    String ownerId,
+    RecallPrefsMerge merge,
+  ) async {
+    final settings = client.from('user_settings');
+    for (var attempt = 0; attempt < 3; attempt++) {
+      final row = await settings
+          .select('settings_value')
+          .eq('user_id', ownerId)
+          .eq('settings_key', 'recall_prefs')
+          .maybeSingle();
+      final previous = row?['settings_value'];
+      final next = merge(previous is Map<String, dynamic> ? previous : null);
+      if (next == null) return null;
+
+      final PostgrestFilterBuilder<dynamic> write;
+      if (row == null) {
+        write = settings.upsert(
+          {
+            'user_id': ownerId,
+            'settings_key': 'recall_prefs',
+            'settings_value': next,
+          },
+          onConflict: 'user_id,settings_key',
+          ignoreDuplicates: true,
+        );
+      } else {
+        final update = settings
+            .update({'settings_value': next})
+            .eq('user_id', ownerId)
+            .eq('settings_key', 'recall_prefs');
+        write = previous == null
+            ? update.isFilter('settings_value', null)
+            : update.eq('settings_value', jsonEncode(previous));
+      }
+      final receipt = await write.select('settings_value');
+      if (receipt.isEmpty) continue;
+      if (receipt.length == 1 &&
+          receipt.single['settings_value'] is Map<String, dynamic>) {
+        return receipt.single['settings_value'] as Map<String, dynamic>;
+      }
+      throw const FormatException('Invalid study preferences write receipt.');
+    }
+    throw StateError('Study preferences changed during all three writes.');
+  }
+
   Future<Object?> _fetchUserSetting(String key) async {
     final row = await client
         .from('user_settings')
@@ -237,6 +289,7 @@ class RecallApi implements ReviewReplayGateway {
   }) async {
     final included = deckId == null ? includedDeckIds : null;
     if (included != null && included.isEmpty) return const [];
+    RangeError.checkNotNegative(newLimit, 'newLimit');
     // Keep one cutoff and local day even if network reads cross midnight.
     final now = _localNow();
     final revalidationsFuture = _fetchContentRevalidationQueueOrEmpty(
@@ -288,15 +341,13 @@ class RecallApi implements ReviewReplayGateway {
     final results = await Future.wait<List<Map<String, dynamic>>>([
       _fetchAllDueRows(dueQ),
       () async {
-        final introducedToday = await _newCardsIntroducedToday(
+        final remainingNewLimit = await _remainingNewSlots(
+          newLimit,
           now: now,
           deckId: deckId,
           includedDeckIds: included,
         );
-        final remainingNewLimit = (newLimit - introducedToday).clamp(
-          0,
-          newLimit,
-        );
+        if (remainingNewLimit == 0) return const <Map<String, dynamic>>[];
         return newQ
             .order('id', ascending: newAscending)
             .limit(remainingNewLimit);
@@ -500,17 +551,16 @@ class RecallApi implements ReviewReplayGateway {
     }
   }
 
-  /// Count distinct cards whose first-ever review was recorded during the
-  /// current study day. The setting is a daily introduction budget, not a
-  /// per-fetch page size. Repeated reviews of a card already present in the
-  /// pre-day history do not consume another new-card slot.
-  Future<int> _newCardsIntroducedToday({
+  /// Only a card first reviewed this study day consumes an introduction slot.
+  /// Once the budget is exhausted, later history cannot admit any new cards.
+  Future<int> _remainingNewSlots(
+    int newLimit, {
     required DateTime now,
     int? deckId,
     Set<int>? includedDeckIds,
   }) async {
     final included = deckId == null ? includedDeckIds : null;
-    if (included != null && included.isEmpty) return 0;
+    if (newLimit == 0) return 0;
     final localStart = _useStudyDay
         ? StudyDay.start(now)
         : _localMidnight(now.year, now.month, now.day);
@@ -537,13 +587,13 @@ class RecallApi implements ReviewReplayGateway {
       todayQ = todayQ.inFilter('cards.notes.deck_id', ids);
     }
     final todayCardIds = await _fetchIntroductionCardIds(todayQ);
-    if (todayCardIds.isEmpty) return 0;
+    if (todayCardIds.isEmpty) return newLimit;
 
     // Keep the prior-history URL bounded even after a large review day.
     // A batch of 100 numeric IDs also leaves room for the existing deck filter.
     const priorCardBatchSize = 100;
     final sortedTodayIds = todayCardIds.toList()..sort();
-    final seenBefore = <int>{};
+    var remaining = newLimit;
     for (
       var offset = 0;
       offset < sortedTodayIds.length;
@@ -564,11 +614,14 @@ class RecallApi implements ReviewReplayGateway {
         final ids = included.toList()..sort();
         priorQ = priorQ.inFilter('cards.notes.deck_id', ids);
       }
-      seenBefore.addAll(
-        await _fetchIntroductionCardIds(priorQ, expectedCardIds: batch.toSet()),
+      final seenBefore = await _fetchIntroductionCardIds(
+        priorQ,
+        expectedCardIds: batch.toSet(),
       );
+      remaining -= batch.where((id) => !seenBefore.contains(id)).length;
+      if (remaining <= 0) return 0;
     }
-    return todayCardIds.difference(seenBefore).length;
+    return remaining;
   }
 
   Future<Set<int>> _fetchIntroductionCardIds(
@@ -1002,7 +1055,7 @@ class RecallApi implements ReviewReplayGateway {
   }
 
   /// Open likes are preferences and never part of the hidden-card set.
-  Future<List<Map<String, dynamic>>> fetchLikedFlags() async {
+  Future<List<Map<String, dynamic>>> fetchLikedFlags({int? cardId}) async {
     final flags = <Map<String, dynamic>>[];
     int? afterId;
     while (true) {
@@ -1011,6 +1064,7 @@ class RecallApi implements ReviewReplayGateway {
           .select('id,card_id,client_event_id')
           .eq('status', 'open')
           .eq('reason', 'like');
+      if (cardId != null) query = query.eq('card_id', cardId);
       if (afterId != null) query = query.gt('id', afterId);
       final page = await query
           .order('id', ascending: true)
@@ -1036,13 +1090,17 @@ class RecallApi implements ReviewReplayGateway {
 
   /// Card ids with an open "don't like" or "delete" flag. Those cards stay out
   /// of the queue until the weekly review resolves or dismisses the flag.
-  Future<Set<int>> fetchHiddenCardIds() async {
-    final hidden = <int>{};
+  Future<Set<int>> fetchHiddenCardIds() async => {
+    for (final flag in await fetchHiddenFlags()) flag.cardId,
+  };
+
+  Future<Set<HiddenFlag>> fetchHiddenFlags() async {
+    final hidden = <HiddenFlag>{};
     int? afterId;
     while (true) {
       var query = client
           .from('note_flags')
-          .select('id,card_id')
+          .select('id,card_id,client_event_id')
           .eq('status', 'open')
           .inFilter('reason', const ['dislike', 'delete']);
       if (afterId != null) query = query.gt('id', afterId);
@@ -1058,7 +1116,11 @@ class RecallApi implements ReviewReplayGateway {
       }
       hidden.addAll({
         for (final row in page)
-          if (row['card_id'] is num) (row['card_id'] as num).toInt(),
+          if (row['card_id'] is num)
+            (
+              cardId: (row['card_id'] as num).toInt(),
+              clientId: row['client_event_id'] as String?,
+            ),
       });
       afterId = nextId;
     }

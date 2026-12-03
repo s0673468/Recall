@@ -99,8 +99,22 @@ void main() {
 
     await RecallApi(client, clock: () => fixture.now).fetchQueue(newLimit: 2);
 
-    expect(fixture.newLimit, 0);
+    expect(fixture.newLimit, isNull);
+    expect(fixture.priorRequests, isNotEmpty);
   });
+
+  test(
+    'disabled introductions do not depend on history availability',
+    () async {
+      final fixture = _HistoryFixture(cap: 1, today: [(1, 41)], failAfter: 0);
+      final client = fixture.client();
+      addTearDown(client.dispose);
+      final queue = await RecallApi(client).fetchQueue(deckId: 1, newLimit: 0);
+      expect(queue, isEmpty);
+      expect(fixture.historyRequests, isEmpty);
+      expect(fixture.newLimit, isNull);
+    },
+  );
 
   for (final explicitDeck in [true, false]) {
     test(

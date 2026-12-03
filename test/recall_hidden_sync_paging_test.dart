@@ -9,6 +9,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:health_anki_flutter/features/review/application/fsrs_engine.dart';
 import 'package:health_anki_flutter/features/review/application/review_controller.dart';
 import 'package:health_anki_flutter/features/review/data/local_review_store.dart';
+import 'package:health_anki_flutter/features/review/data/models.dart';
 import 'package:health_anki_flutter/features/review/data/recall_api.dart';
 
 import 'support/recall_test_harness.dart';
@@ -20,7 +21,7 @@ class _DownloadedHidesApi extends FakeRecallApi {
     : super([testCard(id: 90), testCard(id: 4), testCard(id: 80)]);
 
   @override
-  Future<Set<int>> fetchHiddenCardIds() => remote.fetchHiddenCardIds();
+  Future<Set<HiddenFlag>> fetchHiddenFlags() => remote.fetchHiddenFlags();
 }
 
 // Synthetic rows and an intercepted .invalid endpoint; no auth/session data.
@@ -50,9 +51,9 @@ void main() {
   test('remote hides page by flag ID through a smaller server cap', () async {
     // Nonconsecutive IDs and multiple open flags for the same card are normal.
     // Card IDs are neither unique per flag nor ordered like the flag IDs.
-    final rows = [
-      {'id': 3, 'card_id': 90},
-      {'id': 7, 'card_id': 90},
+    final rows = <Map<String, Object>>[
+      {'id': 3, 'card_id': 90, 'client_event_id': 'first-hide'},
+      {'id': 7, 'card_id': 90, 'client_event_id': 'second-hide'},
       {'id': 12, 'card_id': 4},
       {'id': 25, 'card_id': 80},
       {'id': 30, 'card_id': 2},
@@ -63,7 +64,10 @@ void main() {
         requests.add(request.url);
         final cursor = request.url.queryParameters['id'];
         final after = cursor == null ? 0 : int.parse(cursor.substring(3));
-        final page = rows.where((row) => row['id']! > after).take(2).toList();
+        final page = rows
+            .where((row) => (row['id'] as int) > after)
+            .take(2)
+            .toList();
         return _json(request, page);
       }),
     );
@@ -77,11 +81,18 @@ void main() {
     ]);
     for (final uri in requests) {
       expect(uri.path, '/rest/v1/note_flags');
-      expect(uri.queryParameters['select'], 'id,card_id');
+      expect(uri.queryParameters['select'], 'id,card_id,client_event_id');
       expect(uri.queryParameters['status'], 'eq.open');
       expect(uri.queryParameters['reason'], 'in.("dislike","delete")');
       expect(uri.queryParameters['order'], startsWith('id.asc'));
     }
+    expect(await api.fetchHiddenFlags(), {
+      (cardId: 90, clientId: 'first-hide'),
+      (cardId: 90, clientId: 'second-hide'),
+      (cardId: 4, clientId: null),
+      (cardId: 80, clientId: null),
+      (cardId: 2, clientId: null),
+    });
   });
 
   test(

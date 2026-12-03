@@ -19,6 +19,8 @@ import 'package:health_anki_flutter/features/review/domain/stats_models.dart';
 import 'package:health_anki_flutter/features/settings/domain/recall_prefs.dart';
 import 'package:health_anki_flutter/navigation/recall_deep_links.dart';
 
+import 'prefs_rows.dart';
+
 const desktopFsrsParameters = [
   0.98086613,
   2.09384704,
@@ -216,7 +218,7 @@ class FakeServer {
       reviewLog.removeWhere((row) => row['id'] == logId);
 }
 
-class FakeRecallApi implements RecallApi {
+class FakeRecallApi with FakeRecallPrefsMerge {
   final List<ReviewCard> queue;
   final FsrsSettings? fsrsSettings;
   final List<DeckRow> decks;
@@ -498,7 +500,12 @@ class FakeRecallApi implements RecallApi {
   bool failDismissFlag = false;
 
   @override
-  Future<Set<int>> fetchHiddenCardIds() async {
+  Future<Set<int>> fetchHiddenCardIds() async => {
+    for (final flag in await fetchHiddenFlags()) flag.cardId,
+  };
+
+  @override
+  Future<Set<HiddenFlag>> fetchHiddenFlags() async {
     if (failFetchHidden) throw StateError('offline');
     final committed = [...flagged];
     final dismissed = {...dismissedFlags};
@@ -507,16 +514,20 @@ class FakeRecallApi implements RecallApi {
       for (final flag in committed)
         if ((flag['reason'] == 'dislike' || flag['reason'] == 'delete') &&
             !dismissed.contains(flag['client_id']))
-          (flag['card_id'] as num).toInt(),
+          (
+            cardId: (flag['card_id'] as num).toInt(),
+            clientId: flag['client_id'] as String?,
+          ),
     };
   }
 
   @override
-  Future<List<Map<String, dynamic>>> fetchLikedFlags() async {
+  Future<List<Map<String, dynamic>>> fetchLikedFlags({int? cardId}) async {
     if (failFetchHidden) throw StateError('offline');
     return [
       for (final flag in flagged)
         if (flag['reason'] == 'like' &&
+            (cardId == null || flag['card_id'] == cardId) &&
             !dismissedFlags.contains(flag['client_id']))
           Map<String, dynamic>.from(flag),
     ];

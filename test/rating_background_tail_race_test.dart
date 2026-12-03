@@ -92,7 +92,8 @@ class _Api extends SanitizedRecallApi {
   bool firstQueue = true;
 
   @override
-  Future<Set<int>> fetchHiddenCardIds() async => hideUpcoming ? {102} : {};
+  Future<Set<HiddenFlag>> fetchHiddenFlags() async =>
+      hideUpcoming ? {(cardId: 102, clientId: 'remote-hide-102')} : {};
 
   @override
   Future<List<ReviewCard>> fetchQueue({

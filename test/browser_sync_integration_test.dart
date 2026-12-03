@@ -17,6 +17,8 @@ import 'package:health_anki_flutter/features/review/domain/stats_models.dart';
 import 'package:health_anki_flutter/features/settings/application/recall_prefs_controller.dart';
 import 'package:health_anki_flutter/features/settings/domain/recall_prefs.dart';
 
+import 'support/prefs_rows.dart';
+
 // Sanitized shared cloud model. RPC replay/conflict semantics themselves have
 // detailed coverage in recall_multi_device_sync_test.dart and
 // recall_review_controller_test.dart; this suite tests the browser wiring
@@ -27,7 +29,7 @@ class _Cloud {
   final reviews = <Map<String, dynamic>>[];
 }
 
-class _Api extends RecallApi {
+class _Api extends RecallApi with FakeRecallPrefsMerge {
   final _Cloud cloud;
   bool offline = false;
   int queueFetches = 0;
@@ -92,7 +94,7 @@ class _Api extends RecallApi {
   }
 
   @override
-  Future<Set<int>> fetchHiddenCardIds() async {
+  Future<Set<HiddenFlag>> fetchHiddenFlags() async {
     _connected();
     return {};
   }

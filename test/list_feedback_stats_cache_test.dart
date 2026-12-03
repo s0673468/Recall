@@ -57,7 +57,7 @@ class _Api implements RecallApi {
   Future<List<DeckRow>> fetchDecks() async => const [];
 
   @override
-  Future<Set<int>> fetchHiddenCardIds() async => const {};
+  Future<Set<HiddenFlag>> fetchHiddenFlags() async => const {};
 
   @override
   Future<List<DateTime>> fetchDueDates({
