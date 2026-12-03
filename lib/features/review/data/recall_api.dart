@@ -1090,13 +1090,17 @@ class RecallApi implements ReviewReplayGateway {
 
   /// Card ids with an open "don't like" or "delete" flag. Those cards stay out
   /// of the queue until the weekly review resolves or dismisses the flag.
-  Future<Set<int>> fetchHiddenCardIds() async {
-    final hidden = <int>{};
+  Future<Set<int>> fetchHiddenCardIds() async => {
+    for (final flag in await fetchHiddenFlags()) flag.cardId,
+  };
+
+  Future<Set<HiddenFlag>> fetchHiddenFlags() async {
+    final hidden = <HiddenFlag>{};
     int? afterId;
     while (true) {
       var query = client
           .from('note_flags')
-          .select('id,card_id')
+          .select('id,card_id,client_event_id')
           .eq('status', 'open')
           .inFilter('reason', const ['dislike', 'delete']);
       if (afterId != null) query = query.gt('id', afterId);
@@ -1112,7 +1116,11 @@ class RecallApi implements ReviewReplayGateway {
       }
       hidden.addAll({
         for (final row in page)
-          if (row['card_id'] is num) (row['card_id'] as num).toInt(),
+          if (row['card_id'] is num)
+            (
+              cardId: (row['card_id'] as num).toInt(),
+              clientId: row['client_event_id'] as String?,
+            ),
       });
       afterId = nextId;
     }

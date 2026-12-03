@@ -9,6 +9,7 @@ import 'package:supabase_flutter/supabase_flutter.dart' show User;
 import 'package:health_anki_flutter/features/review/application/fsrs_engine.dart';
 import 'package:health_anki_flutter/features/review/application/review_controller.dart';
 import 'package:health_anki_flutter/features/review/data/local_review_store.dart';
+import 'package:health_anki_flutter/features/review/data/models.dart';
 
 import 'support/recall_test_harness.dart';
 
@@ -40,8 +41,9 @@ class _Api extends FakeRecallApi {
   final hiddenByOwner = <String, Set<int>>{};
 
   @override
-  Future<Set<int>> fetchHiddenCardIds() async => {
-    ...?hiddenByOwner[currentUser?.id],
+  Future<Set<HiddenFlag>> fetchHiddenFlags() async => {
+    for (final cardId in hiddenByOwner[currentUser?.id] ?? const <int>{})
+      (cardId: cardId, clientId: 'remote-hide-$cardId'),
   };
 }
 

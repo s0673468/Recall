@@ -60,9 +60,9 @@ class _RoundApi extends FakeRecallApi {
   }
 
   @override
-  Future<Set<int>> fetchHiddenCardIds() async {
+  Future<Set<HiddenFlag>> fetchHiddenFlags() async {
     await _wait('hidden');
-    return super.fetchHiddenCardIds();
+    return super.fetchHiddenFlags();
   }
 
   @override

@@ -94,7 +94,7 @@ class _Api extends RecallApi with FakeRecallPrefsMerge {
   }
 
   @override
-  Future<Set<int>> fetchHiddenCardIds() async {
+  Future<Set<HiddenFlag>> fetchHiddenFlags() async {
     _connected();
     return {};
   }

@@ -500,7 +500,12 @@ class FakeRecallApi with FakeRecallPrefsMerge {
   bool failDismissFlag = false;
 
   @override
-  Future<Set<int>> fetchHiddenCardIds() async {
+  Future<Set<int>> fetchHiddenCardIds() async => {
+    for (final flag in await fetchHiddenFlags()) flag.cardId,
+  };
+
+  @override
+  Future<Set<HiddenFlag>> fetchHiddenFlags() async {
     if (failFetchHidden) throw StateError('offline');
     final committed = [...flagged];
     final dismissed = {...dismissedFlags};
@@ -509,7 +514,10 @@ class FakeRecallApi with FakeRecallPrefsMerge {
       for (final flag in committed)
         if ((flag['reason'] == 'dislike' || flag['reason'] == 'delete') &&
             !dismissed.contains(flag['client_id']))
-          (flag['card_id'] as num).toInt(),
+          (
+            cardId: (flag['card_id'] as num).toInt(),
+            clientId: flag['client_id'] as String?,
+          ),
     };
   }
 

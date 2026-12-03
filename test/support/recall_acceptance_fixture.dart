@@ -506,7 +506,7 @@ class SanitizedRecallApi extends RecallApi with FakeRecallPrefsMerge {
   }
 
   @override
-  Future<Set<int>> fetchHiddenCardIds() async {
+  Future<Set<HiddenFlag>> fetchHiddenFlags() async {
     _requireOnline();
     return {
       for (final flag
@@ -514,7 +514,10 @@ class SanitizedRecallApi extends RecallApi with FakeRecallPrefsMerge {
               const <Map<String, dynamic>>[])
         if ((flag['reason'] == 'dislike' || flag['reason'] == 'delete') &&
             !_dismissedFlagIds.contains(flag['client_id']))
-          (flag['card_id'] as num).toInt(),
+          (
+            cardId: (flag['card_id'] as num).toInt(),
+            clientId: flag['client_id'] as String?,
+          ),
     };
   }
 
