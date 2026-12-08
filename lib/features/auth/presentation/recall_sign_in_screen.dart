@@ -19,6 +19,7 @@ class _RecallSignInScreenState extends State<RecallSignInScreen> {
   final _emailFocus = FocusNode();
   final _passwordFocus = FocusNode();
   String? _validationMessage;
+  bool _dismissedAuthError = false;
 
   @override
   void dispose() {
@@ -35,6 +36,7 @@ class _RecallSignInScreenState extends State<RecallSignInScreen> {
     final password = _password.text;
     if (email.isEmpty || password.isEmpty) {
       setState(() {
+        _dismissedAuthError = true;
         _validationMessage = email.isEmpty && password.isEmpty
             ? 'Enter your email and password.'
             : email.isEmpty
@@ -44,7 +46,10 @@ class _RecallSignInScreenState extends State<RecallSignInScreen> {
       (email.isEmpty ? _emailFocus : _passwordFocus).requestFocus();
       return;
     }
-    _clearValidation();
+    setState(() {
+      _dismissedAuthError = false;
+      _validationMessage = null;
+    });
     await widget.controller.signIn(email: email, password: password);
   }
 
@@ -66,7 +71,9 @@ class _RecallSignInScreenState extends State<RecallSignInScreen> {
               listenable: widget.controller,
               builder: (context, _) {
                 final state = widget.controller.state;
-                final error = _validationMessage ?? state.error;
+                final error =
+                    _validationMessage ??
+                    (_dismissedAuthError ? null : state.error);
                 return Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:health_anki_flutter/features/auth/presentation/recall_sign_in_screen.dart';
@@ -5,12 +7,62 @@ import 'package:health_anki_flutter/features/review/application/review_controlle
 import 'package:health_anki_flutter/features/review/application/review_state.dart';
 import 'package:house_style/house_style.dart';
 
-class _Controller extends ChangeNotifier implements ReviewController {
+class _RecordingController extends ChangeNotifier implements ReviewController {
+  final submissions = <({String email, String password})>[];
+  ReviewState _state = const ReviewState(loading: false);
+  late Completer<String> _signInResult;
+
   @override
-  ReviewState get state => const ReviewState(loading: false);
+  ReviewState get state => _state;
+
+  @override
+  Future<void> signIn({required String email, required String password}) async {
+    submissions.add((email: email, password: password));
+    _signInResult = Completer<String>();
+    _state = _state.copyWith(authSubmitting: true, error: null);
+    notifyListeners();
+
+    final error = await _signInResult.future;
+    _state = _state.copyWith(authSubmitting: false, error: error);
+    notifyListeners();
+  }
+
+  void failSignIn(String error) => _signInResult.complete(error);
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+final _emailField = find.byKey(const Key('recall_sign_in_email'));
+final _passwordField = find.byKey(const Key('recall_sign_in_password'));
+final _signInButton = find.widgetWithText(FilledButton, 'Sign in');
+
+Future<_RecordingController> _pumpSignIn(WidgetTester tester) async {
+  final controller = _RecordingController();
+  addTearDown(controller.dispose);
+  tester.view.physicalSize = const Size(320, 780);
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.resetPhysicalSize);
+  addTearDown(tester.view.resetDevicePixelRatio);
+  await tester.pumpWidget(
+    MaterialApp(
+      theme: buildHouseTheme(),
+      debugShowCheckedModeBanner: false,
+      builder: (context, child) => MediaQuery(
+        data: MediaQuery.of(
+          context,
+        ).copyWith(textScaler: const TextScaler.linear(2)),
+        child: child!,
+      ),
+      home: RecallSignInScreen(controller: controller),
+    ),
+  );
+  return controller;
+}
+
+Future<void> _submitFromKeyboard(WidgetTester tester) async {
+  await tester.showKeyboard(_passwordField);
+  await tester.testTextInput.receiveAction(TextInputAction.done);
 }
 
 void main() {
@@ -22,38 +74,20 @@ void main() {
     testWidgets('empty sign-in announces "$message" and focuses the field', (
       tester,
     ) async {
-      final controller = _Controller();
-      addTearDown(controller.dispose);
-      tester.view.physicalSize = const Size(320, 780);
-      tester.view.devicePixelRatio = 1;
-      addTearDown(tester.view.resetPhysicalSize);
-      addTearDown(tester.view.resetDevicePixelRatio);
-      await tester.pumpWidget(
-        MaterialApp(
-          theme: buildHouseTheme(),
-          builder: (context, child) => MediaQuery(
-            data: MediaQuery.of(
-              context,
-            ).copyWith(textScaler: const TextScaler.linear(2)),
-            child: child!,
-          ),
-          home: RecallSignInScreen(controller: controller),
-        ),
-      );
+      final controller = await _pumpSignIn(tester);
 
-      final emailField = find.byKey(const Key('recall_sign_in_email'));
-      final passwordField = find.byKey(const Key('recall_sign_in_password'));
-      if (email.isNotEmpty) await tester.enterText(emailField, email);
+      if (email.isNotEmpty) await tester.enterText(_emailField, email);
       if (password.isNotEmpty) {
-        await tester.enterText(passwordField, password);
-        await tester.testTextInput.receiveAction(TextInputAction.done);
+        await tester.enterText(_passwordField, password);
+        await _submitFromKeyboard(tester);
       } else {
-        await tester.tap(find.widgetWithText(FilledButton, 'Sign in'));
+        await tester.tap(_signInButton);
       }
       await tester.pumpAndSettle();
 
       final banner = find.byType(HouseStatusBanner);
       expect(find.text(message), findsOneWidget);
+      expect(controller.submissions, isEmpty);
       expect(
         tester
             .getSemantics(banner)
@@ -62,7 +96,9 @@ void main() {
             .isLiveRegion,
         isTrue,
       );
-      final firstEmptyField = email.trim().isEmpty ? emailField : passwordField;
+      final firstEmptyField = email.trim().isEmpty
+          ? _emailField
+          : _passwordField;
       expect(
         tester.widget<TextField>(firstEmptyField).focusNode!.hasFocus,
         isTrue,
@@ -74,5 +110,72 @@ void main() {
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox.shrink());
     });
+  }
+
+  for (final useKeyboard in [false, true]) {
+    final submitPath = useKeyboard ? 'keyboard' : 'button';
+    testWidgets(
+      '$submitPath sign-in dismisses a stale error after validation',
+      (tester) async {
+        final controller = await _pumpSignIn(tester);
+        const email = 'Learner@example.invalid';
+        const password = '  local only  ';
+        final authError = find.text('Wrong email or password.');
+
+        Future<void> submit() async {
+          if (useKeyboard) {
+            await _submitFromKeyboard(tester);
+          } else {
+            await tester.tap(_signInButton);
+          }
+          await tester.pumpAndSettle();
+        }
+
+        for (final control in [_emailField, _passwordField, _signInButton]) {
+          final size = tester.getSize(control);
+          expect(size.width, greaterThanOrEqualTo(48));
+          expect(size.height, greaterThanOrEqualTo(48));
+        }
+        await tester.enterText(_emailField, '  $email  ');
+        await tester.enterText(_passwordField, password);
+        await submit();
+        expect(controller.submissions, [(email: email, password: password)]);
+
+        final loadingButton = find.widgetWithText(FilledButton, 'Signing in…');
+        expect(tester.widget<FilledButton>(loadingButton).onPressed, isNull);
+        await tester.tap(loadingButton);
+        await _submitFromKeyboard(tester);
+        await tester.pumpAndSettle();
+        expect(controller.submissions, hasLength(1));
+
+        controller.failSignIn('Wrong email or password.');
+        await tester.pumpAndSettle();
+        expect(authError, findsOneWidget);
+
+        await tester.enterText(_passwordField, '');
+        await submit();
+        expect(find.text('Enter your password.'), findsOneWidget);
+        expect(authError, findsNothing);
+        expect(controller.submissions, hasLength(1));
+
+        const replacementPassword = 'another local password';
+        await tester.enterText(_passwordField, replacementPassword);
+        await tester.pumpAndSettle();
+        expect(authError, findsNothing, reason: 'The previous error is stale.');
+        expect(find.byType(HouseStatusBanner), findsNothing);
+        expect(controller.submissions, hasLength(1));
+
+        await submit();
+        expect(controller.submissions, [
+          (email: email, password: password),
+          (email: email, password: replacementPassword),
+        ]);
+        controller.failSignIn('Wrong email or password.');
+        await tester.pumpAndSettle();
+        expect(authError, findsOneWidget);
+        expect(tester.takeException(), isNull);
+        await tester.pumpWidget(const SizedBox.shrink());
+      },
+    );
   }
 }
