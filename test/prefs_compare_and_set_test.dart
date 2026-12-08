@@ -15,7 +15,7 @@ import 'support/recall_test_harness.dart' show testUser;
 const _owner = 'synthetic-owner';
 
 class _Api extends RecallApi {
-  const _Api(super.client);
+  const _Api(super.client, {super.prefsRequestTimeout});
 
   @override
   User get currentUser => testUser(_owner);
@@ -63,6 +63,37 @@ class _SettingsTable {
       request: request,
     );
   }
+}
+
+class _StallOneRequest extends http.BaseClient {
+  final http.Client _inner;
+  final String stalledMethod;
+  bool stalled = false;
+  bool cancelled = false;
+
+  _StallOneRequest(this._inner, this.stalledMethod);
+
+  @override
+  Future<http.StreamedResponse> send(http.BaseRequest request) async {
+    if (request.method != stalledMethod || stalled) return _inner.send(request);
+    stalled = true;
+    final signal = request is http.AbortableRequest
+        ? request.abortTrigger
+        : null;
+    if (signal == null) return _inner.send(request);
+
+    // A lost write receipt can mean Postgres already committed the change.
+    if (request.method == 'PATCH') {
+      final response = await _inner.send(request);
+      await response.stream.drain<void>();
+    }
+    await signal;
+    cancelled = true;
+    throw http.RequestAbortedException();
+  }
+
+  @override
+  void close() => _inner.close();
 }
 
 void main() {
@@ -149,4 +180,47 @@ void main() {
       expect(storage.containsKey(pending), isFalse);
     },
   );
+
+  for (final method in ['GET', 'PATCH']) {
+    test(
+      'a hung settings $method is cancelled and the pending edit can retry',
+      () async {
+        final table = _SettingsTable(
+          const RecallPrefs().toJson(),
+          interleavings: 0,
+        );
+        final transport = _StallOneRequest(MockClient(table.respond), method);
+        final client = SupabaseClient(
+          'https://prefs.invalid',
+          '',
+          authOptions: const AuthClientOptions(autoRefreshToken: false),
+          httpClient: transport,
+        );
+        addTearDown(client.dispose);
+        final controller = RecallPrefsController(
+          api: _Api(
+            client,
+            prefsRequestTimeout: const Duration(milliseconds: 100),
+          ),
+        );
+        addTearDown(controller.dispose);
+        await controller.activateOwner(_owner);
+
+        await controller
+            .update(const RecallPrefs(desiredRetention: .94))
+            .timeout(const Duration(seconds: 2));
+        final storage = await SharedPreferences.getInstance();
+        expect(transport.cancelled, isTrue);
+        expect(storage.containsKey(pending), isTrue);
+
+        table.row = {...table.row!, 'new_limit_default': 7};
+        final attemptedRequests = table.requests.length;
+        await controller.syncOwner();
+        expect(table.requests[attemptedRequests].method, 'GET');
+        expect(table.row!['desired_retention'], .94);
+        expect(table.row!['new_limit_default'], 7);
+        expect(storage.containsKey(pending), isFalse);
+      },
+    );
+  }
 }

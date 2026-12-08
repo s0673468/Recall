@@ -19,6 +19,7 @@ import '../../domain/recall_prefs.dart';
 class SettingsScreen extends StatefulWidget {
   final RecallPrefsController prefs;
   final ReviewController controller;
+  final String ownerId;
   final StudyReminderController? reminder;
   final bool nativeIos;
 
@@ -26,6 +27,7 @@ class SettingsScreen extends StatefulWidget {
     super.key,
     required this.prefs,
     required this.controller,
+    required this.ownerId,
     this.reminder,
     this.nativeIos = false,
   });
@@ -92,7 +94,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   RecallPrefs get _prefs => widget.prefs.value;
 
-  void _apply(RecallPrefs next) => widget.prefs.update(next);
+  bool get _canEdit => widget.prefs.canEditFor(widget.ownerId);
+
+  bool get _currentSession =>
+      widget.ownerId == widget.controller.currentUser?.id;
+
+  void _apply(RecallPrefs next) {
+    if (_canEdit) unawaited(widget.prefs.update(next));
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -102,7 +111,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         color: HsColors.canvas,
         child: SafeArea(
           child: ListenableBuilder(
-            listenable: widget.prefs,
+            listenable: Listenable.merge([widget.prefs, widget.controller]),
             builder: (context, _) => Align(
               alignment: Alignment.topCenter,
               child: ConstrainedBox(
@@ -117,15 +126,22 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   children: [
                     const HousePushedHeader(title: 'Settings'),
                     const SizedBox(height: HsSpace.titleToContent),
-                    _schedulingCard(context),
-                    if (widget.reminder != null) ...[
+                    if (_canEdit) ...[
+                      _schedulingCard(context),
+                      if (widget.reminder != null) ...[
+                        const SizedBox(height: (6 * HsSpace.grid)),
+                        _reminderCard(context, widget.reminder!),
+                      ],
                       const SizedBox(height: (6 * HsSpace.grid)),
-                      _reminderCard(context, widget.reminder!),
+                      _perDeckCard(context),
+                    ] else if (_currentSession)
+                      const Text('Loading study settings…')
+                    else
+                      const Text('Settings are unavailable for this session.'),
+                    if (_currentSession) ...[
+                      const SizedBox(height: (6 * HsSpace.grid)),
+                      _accountCard(context),
                     ],
-                    const SizedBox(height: (6 * HsSpace.grid)),
-                    _perDeckCard(context),
-                    const SizedBox(height: (6 * HsSpace.grid)),
-                    _accountCard(context),
                     const SizedBox(height: HsSpace.betweenSections),
                   ],
                 ),

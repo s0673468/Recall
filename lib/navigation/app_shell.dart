@@ -146,10 +146,13 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   }
 
   void _openSettings() {
+    final ownerId = widget.controller.currentUser?.id;
+    if (ownerId == null) return;
     Navigator.of(context).push(
       buildRecallPageRoute<void>(
         nativeIos: _nativeIos,
         builder: (_) => SettingsScreen(
+          ownerId: ownerId,
           prefs: widget.prefs,
           controller: widget.controller,
           reminder: _nativeIos || _nativeAndroid ? widget.reminder : null,

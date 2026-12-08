@@ -106,13 +106,13 @@ class _Api extends RecallApi with FakeRecallPrefsMerge {
   }
 
   @override
-  Future<Map<String, dynamic>?> fetchRecallPrefs() async {
+  Future<Map<String, dynamic>?> fetchRecallPrefs({String? ownerId}) async {
     _connected();
     return Map.from(cloud.prefs);
   }
 
   @override
-  Future<void> saveRecallPrefs(Map<String, dynamic> value) async {
+  Future<void> writePrefsRow(Map<String, dynamic> value) async {
     _connected();
     cloud.prefs = Map.from(value);
   }
@@ -222,7 +222,7 @@ void main() {
       final site = await _Website.open(_Api(cloud));
       await site.controller.load();
 
-      await android.saveRecallPrefs(
+      await android.writePrefsRow(
         const RecallPrefs(newLimitDefault: 7, desiredRetention: 0.86).toJson(),
       );
       await site.coordinator.sync();
@@ -246,7 +246,7 @@ void main() {
       final active = site.controller.state.current;
       final fetches = site.api.queueFetches;
 
-      await android.saveRecallPrefs(
+      await android.writePrefsRow(
         const RecallPrefs(newLimitDefault: 9, desiredRetention: 0.85).toJson(),
       );
       await site.coordinator.sync();
@@ -291,7 +291,7 @@ void main() {
       expect(reopened.prefs.value.newLimitDefault, 11);
 
       // A stale phone value must not override the website's pending local edit.
-      await android.saveRecallPrefs(
+      await android.writePrefsRow(
         const RecallPrefs(newLimitDefault: 3).toJson(),
       );
       reopened.api.offline = false;

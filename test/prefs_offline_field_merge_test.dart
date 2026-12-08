@@ -32,13 +32,13 @@ class _DeviceApi with FakeRecallPrefsMerge {
   );
 
   @override
-  Future<Map<String, dynamic>?> fetchRecallPrefs() async {
+  Future<Map<String, dynamic>?> fetchRecallPrefs({String? ownerId}) async {
     if (offline) throw Exception('offline');
     return cloud.row.toJson();
   }
 
   @override
-  Future<void> saveRecallPrefs(Map<String, dynamic> value) async {
+  Future<void> writePrefsRow(Map<String, dynamic> value) async {
     if (offline) throw Exception('offline');
     cloud.row = RecallPrefs.fromJson(value);
   }
@@ -62,7 +62,7 @@ class _RawRowApi with FakeRecallPrefsMerge {
   );
 
   @override
-  Future<Map<String, dynamic>?> fetchRecallPrefs() async {
+  Future<Map<String, dynamic>?> fetchRecallPrefs({String? ownerId}) async {
     if (offline) throw Exception('offline');
     final current = row;
     return current == null
@@ -71,7 +71,7 @@ class _RawRowApi with FakeRecallPrefsMerge {
   }
 
   @override
-  Future<void> saveRecallPrefs(Map<String, dynamic> value) async {
+  Future<void> writePrefsRow(Map<String, dynamic> value) async {
     if (offline) throw Exception('offline');
     row = jsonDecode(jsonEncode(value)) as Map<String, dynamic>;
   }
@@ -270,13 +270,14 @@ void main() {
       expect(RecallPrefs.fromJson(api.row).desiredRetention, 0.85);
     });
 
-    test('a whole-object record from an older build keeps its deck removal '
-        'after the upgrade', () async {
-      // The older build removed deck 5's override offline and queued the
-      // whole object; the cloud still has deck 5.
-      const cloud = RecallPrefs(perDeck: {5: 9, 6: 4});
-      const oldBuildValue = RecallPrefs(perDeck: {6: 4});
-      final api = _RawRowApi()..row = cloud.toJson();
+    test('an explicit deck removal queued with a legacy snapshot survives '
+        'replay', () async {
+      const oldBuildValue = RecallPrefs(perDeck: {5: 9, 6: 4});
+      final api = _RawRowApi()
+        ..row = {
+          ...const RecallPrefs().toJson(),
+          'per_deck': {'5': 9, '05': 9, '6': 4},
+        };
       final pendingKey = RecallPrefsController.pendingKeyForOwner(owner);
       SharedPreferences.setMockInitialValues({
         RecallPrefsController.localKeyForOwner(owner): jsonEncode(
@@ -289,14 +290,27 @@ void main() {
       await phone.activateOwner(owner);
       expect(phone.value, oldBuildValue);
 
-      // After the upgrade, still offline, the user changes retention.
+      // The snapshot alone cannot prove a removal. After the upgrade the
+      // user explicitly removes deck 5 and changes retention while offline.
       api.offline = true;
-      await phone.update(phone.value.copyWith(desiredRetention: 0.85));
+      final requested = phone.value
+          .withDeckOverride(5, null)
+          .copyWith(desiredRetention: 0.85);
+      await phone.update(requested);
       final storage = await SharedPreferences.getInstance();
+      final pending = jsonDecode(storage.getString(pendingKey)!) as Map;
+      expect(pending.remove('pending_legacy_edits'), {
+        'v': 2,
+        'values': {'desired_retention': 0.85, 'per_deck:5': null},
+        'edited_at': {
+          'desired_retention': evening.toIso8601String(),
+          'per_deck:5': evening.toIso8601String(),
+        },
+      });
       expect(
-        jsonDecode(storage.getString(pendingKey)!),
-        oldBuildValue.copyWith(desiredRetention: 0.85).toJson(),
-        reason: 'the record stays a whole object, removal included',
+        pending,
+        requested.toJson(),
+        reason: 'the whole local value still reflects the explicit edits',
       );
 
       api.offline = false;
@@ -304,6 +318,12 @@ void main() {
 
       final synced = RecallPrefs.fromJson(api.row);
       expect(synced.perDeck, {6: 4});
+      expect(
+        api.row,
+        containsPair('per_deck', {
+          '6': {'new_limit': 4},
+        }),
+      );
       expect(synced.desiredRetention, 0.85);
       expect(storage.getString(pendingKey), isNull);
     });

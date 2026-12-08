@@ -26,12 +26,12 @@ class _SettingsApi with FakeRecallPrefsMerge {
   );
 
   @override
-  Future<void> saveRecallPrefs(Map<String, dynamic> value) async {
+  Future<void> writePrefsRow(Map<String, dynamic> value) async {
     saved.add(Map.of(value));
   }
 
   @override
-  Future<Map<String, dynamic>?> fetchRecallPrefs() async {
+  Future<Map<String, dynamic>?> fetchRecallPrefs({String? ownerId}) async {
     fetches++;
     // Deliberately lagging cloud read, like a replica after a write.
     return const RecallPrefs(newLimitDefault: 30).toJson();

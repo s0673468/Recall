@@ -29,14 +29,15 @@ class _SettingsApi with FakeRecallPrefsMerge {
   Map<String, dynamic> cloud = const RecallPrefs().toJson();
 
   @override
-  Future<void> saveRecallPrefs(Map<String, dynamic> value) async {
+  Future<void> writePrefsRow(Map<String, dynamic> value) async {
     await beforeSave?.call();
     saved.add(Map.of(value));
     cloud = Map.of(value);
   }
 
   @override
-  Future<Map<String, dynamic>?> fetchRecallPrefs() async => Map.of(cloud);
+  Future<Map<String, dynamic>?> fetchRecallPrefs({String? ownerId}) async =>
+      Map.of(cloud);
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);

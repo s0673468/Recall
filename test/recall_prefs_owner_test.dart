@@ -53,15 +53,15 @@ class _PrefsRecallApi extends RecallApi with FakeRecallPrefsMerge {
   Stream<AuthState> get onAuthStateChange => authStates.stream;
 
   @override
-  Future<Map<String, dynamic>?> fetchRecallPrefs() async {
+  Future<Map<String, dynamic>?> fetchRecallPrefs({String? ownerId}) async {
     prefsFetches++;
     await beforeFetchPrefs?.call();
-    final ownerId = user?.id;
-    return ownerId == null ? null : cloudByOwner[ownerId];
+    final owner = ownerId ?? user?.id;
+    return owner == null ? null : cloudByOwner[owner];
   }
 
   @override
-  Future<void> saveRecallPrefs(Map<String, dynamic> value) async {
+  Future<void> writePrefsRow(Map<String, dynamic> value) async {
     if (failSave) throw StateError('offline');
     final ownerId = user!.id;
     await beforeSavePrefs?.call(value);

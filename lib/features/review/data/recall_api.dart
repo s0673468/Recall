@@ -50,8 +50,8 @@ Future<T> _reviewRequest<T, S, R>(PostgrestBuilder<T, S, R> request) async {
   return await request.abortSignal(abort.future);
 }
 
-/// All Supabase reads/writes for Recall. RLS scopes every row to the signed-in
-/// user, so no explicit user_id filter is needed.
+/// All Supabase reads/writes for Recall. RLS scopes rows to the signed-in user.
+/// Settings requests also pin their owner across retries and session changes.
 ///
 /// Implements [ReviewReplayGateway] so the multi-device conflict policy in
 /// `review_replay.dart` runs against Supabase here and against a modelled
@@ -62,6 +62,7 @@ class RecallApi implements ReviewReplayGateway {
   final Future<void> Function()? _removePersistedSession;
   final Future<void> Function(Future<void> Function())? _withAuthChange;
   final bool _requireReviewRpc;
+  final Duration _prefsRequestTimeout;
 
   /// Shared instant for queue cutoffs, daily budgets and review history.
   /// `clock` preserves the study zone; the legacy local calendar seams allow
@@ -71,6 +72,7 @@ class RecallApi implements ReviewReplayGateway {
   final DateTime Function(int year, int month, int day) _localMidnight;
 
   static const _fsrsSettingsKey = 'fsrs_params';
+  static const _recallPrefsKey = 'recall_prefs';
 
   const RecallApi(
     this.client, {
@@ -78,6 +80,7 @@ class RecallApi implements ReviewReplayGateway {
     Future<void> Function()? removePersistedSession,
     Future<void> Function(Future<void> Function())? withAuthChange,
     bool requireReviewRpc = false,
+    Duration prefsRequestTimeout = const Duration(seconds: 10),
     DateTime Function()? clock,
     DateTime Function()? localNow,
     DateTime Function(int year, int month, int day)? localMidnight,
@@ -85,6 +88,7 @@ class RecallApi implements ReviewReplayGateway {
        _removePersistedSession = removePersistedSession,
        _withAuthChange = withAuthChange,
        _requireReviewRpc = requireReviewRpc,
+       _prefsRequestTimeout = prefsRequestTimeout,
        _localNow = clock ?? localNow ?? DateTime.now,
        // Explicit legacy calendar injection is retained for date/DST tests.
        _useStudyDay = localNow == null && localMidnight == null,
@@ -197,16 +201,40 @@ class RecallApi implements ReviewReplayGateway {
 
   /// Recall's study preferences row (new-card limit, retention, ordering).
   /// Returns null when the row is absent so the caller keeps its defaults.
-  Future<Map<String, dynamic>?> fetchRecallPrefs() async {
-    final value = await _fetchUserSetting('recall_prefs');
+  Future<Map<String, dynamic>?> fetchRecallPrefs({String? ownerId}) async {
+    final owner = ownerId ?? currentUser?.id;
+    if (owner == null || currentUser?.id != owner) return null;
+    final row = await _readRecallPrefsRow(owner);
+    if (currentUser?.id != owner) return null;
+    final value = row?['settings_value'];
     return value is Map ? Map<String, dynamic>.from(value) : null;
   }
 
-  /// Write-through the study preferences. Relies on the same owner default
-  /// user_id the review-log inserts use, and the (user_id, settings_key)
-  /// unique constraint for the upsert.
-  Future<void> saveRecallPrefs(Map<String, dynamic> value) async {
-    await _upsertUserSetting('recall_prefs', value);
+  Future<Map<String, dynamic>?> _readRecallPrefsRow(String ownerId) =>
+      _prefsRequest(
+        client
+            .from('user_settings')
+            .select('settings_value')
+            .eq('user_id', ownerId)
+            .eq('settings_key', _recallPrefsKey)
+            .maybeSingle(),
+      );
+
+  Future<T> _prefsRequest<T, S, R>(PostgrestBuilder<T, S, R> query) {
+    final abort = Completer<void>();
+    return query
+        .abortSignal(abort.future)
+        .timeout(
+          _prefsRequestTimeout,
+          onTimeout: () {
+        // The next sync re-reads the row if a write lost its receipt.
+            abort.complete();
+            throw TimeoutException(
+              'Study preferences request timed out',
+              _prefsRequestTimeout,
+            );
+          },
+        );
   }
 
   /// Apply a device's edits to the latest row. The comparison is part of the
@@ -217,11 +245,9 @@ class RecallApi implements ReviewReplayGateway {
   ) async {
     final settings = client.from('user_settings');
     for (var attempt = 0; attempt < 3; attempt++) {
-      final row = await settings
-          .select('settings_value')
-          .eq('user_id', ownerId)
-          .eq('settings_key', 'recall_prefs')
-          .maybeSingle();
+      if (currentUser?.id != ownerId) return null;
+      final row = await _readRecallPrefsRow(ownerId);
+      if (currentUser?.id != ownerId) return null;
       final previous = row?['settings_value'];
       final next = merge(previous is Map<String, dynamic> ? previous : null);
       if (next == null) return null;
@@ -231,7 +257,7 @@ class RecallApi implements ReviewReplayGateway {
         write = settings.upsert(
           {
             'user_id': ownerId,
-            'settings_key': 'recall_prefs',
+            'settings_key': _recallPrefsKey,
             'settings_value': next,
           },
           onConflict: 'user_id,settings_key',
@@ -241,12 +267,12 @@ class RecallApi implements ReviewReplayGateway {
         final update = settings
             .update({'settings_value': next})
             .eq('user_id', ownerId)
-            .eq('settings_key', 'recall_prefs');
+            .eq('settings_key', _recallPrefsKey);
         write = previous == null
             ? update.isFilter('settings_value', null)
             : update.eq('settings_value', jsonEncode(previous));
       }
-      final receipt = await write.select('settings_value');
+      final receipt = await _prefsRequest(write.select('settings_value'));
       if (receipt.isEmpty) continue;
       if (receipt.length == 1 &&
           receipt.single['settings_value'] is Map<String, dynamic>) {
@@ -264,14 +290,6 @@ class RecallApi implements ReviewReplayGateway {
         .eq('settings_key', key)
         .maybeSingle();
     return row?['settings_value'];
-  }
-
-  Future<void> _upsertUserSetting(String key, Object? value) async {
-    await client.from('user_settings').upsert({
-      'user_id': ?currentUser?.id,
-      'settings_key': key,
-      'settings_value': value,
-    }, onConflict: 'user_id,settings_key');
   }
 
   /// The study queue: every due review/learning card (due <= now), then up to
