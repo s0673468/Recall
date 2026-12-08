@@ -523,9 +523,16 @@ class _MathFragment extends StatelessWidget {
     final mathStyle = (display || requestedDisplayStyle)
         ? MathStyle.display
         : MathStyle.text;
+    // At the same em size, KaTeX draws shorter, finer glyphs than the
+    // reading font. Adjust the inline optical size while keeping its color,
+    // authored emphasis, and the math font's glyph shapes.
+    final fontSize = style.fontSize;
+    final mathTextStyle = mathStyle == MathStyle.text && fontSize != null
+        ? style.copyWith(fontSize: fontSize * 1.12)
+        : style;
     Math buildMath(String source) => Math.tex(
       source,
-      textStyle: style,
+      textStyle: mathTextStyle,
       // WidgetSpan already applies the paragraph's accessibility text scale.
       // Letting Math read MediaQuery here would apply that scale twice.
       textScaleFactor: 1,

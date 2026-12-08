@@ -586,12 +586,18 @@ class _Header extends StatelessWidget {
             ),
           ];
           final actions = [
-            if (showBack)
-              for (final (index, flag) in flagActions.indexed)
-                FocusTraversalOrder(
-                  order: NumericFocusOrder(index + 1.0),
-                  child: flag,
-                ),
+            // Keep the title width fixed so it can't rewrap and move Undo
+            // when the answer makes the feedback buttons available.
+            for (final (index, flag) in flagActions.indexed)
+              SizedBox.square(
+                dimension: HsLayout.touchTarget,
+                child: showBack
+                    ? FocusTraversalOrder(
+                        order: NumericFocusOrder(index + 1.0),
+                        child: flag,
+                      )
+                    : null,
+              ),
             undo,
             menu,
           ];
