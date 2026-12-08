@@ -93,7 +93,7 @@ class _PrefsApi extends RecallApi with FakeRecallPrefsMerge {
   User get currentUser => user;
 
   @override
-  Future<Map<String, dynamic>?> fetchRecallPrefs() async {
+  Future<Map<String, dynamic>?> fetchRecallPrefs({String? ownerId}) async {
     fetches++;
     return Map<String, dynamic>.from(cloud);
   }

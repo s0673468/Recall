@@ -13,7 +13,7 @@ mixin FakeRecallPrefsMerge implements RecallApi {
     String ownerId,
     RecallPrefsMerge merge,
   ) async {
-    final next = merge(await fetchRecallPrefs());
+    final next = merge(await fetchRecallPrefs(ownerId: ownerId));
     if (next != null) await writePrefsRow(next);
     return next;
   }

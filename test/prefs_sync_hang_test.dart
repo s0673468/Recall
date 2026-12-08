@@ -31,7 +31,7 @@ class _StalledPrefsApi extends FakeRecallApi {
   }
 
   @override
-  Future<Map<String, dynamic>?> fetchRecallPrefs() async {
+  Future<Map<String, dynamic>?> fetchRecallPrefs({String? ownerId}) async {
     fetches++;
     if (!stallSave) await gate.future;
     return null;

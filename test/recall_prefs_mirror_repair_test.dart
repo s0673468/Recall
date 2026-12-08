@@ -36,7 +36,8 @@ class _SettingsApi with FakeRecallPrefsMerge {
   }
 
   @override
-  Future<Map<String, dynamic>?> fetchRecallPrefs() async => Map.of(cloud);
+  Future<Map<String, dynamic>?> fetchRecallPrefs({String? ownerId}) async =>
+      Map.of(cloud);
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);

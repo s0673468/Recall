@@ -327,9 +327,11 @@ class SanitizedRecallApi extends RecallApi with FakeRecallPrefsMerge {
   Future<FsrsSettings?> fetchFsrsSettings() async => null;
 
   @override
-  Future<Map<String, dynamic>?> fetchRecallPrefs() async {
+  Future<Map<String, dynamic>?> fetchRecallPrefs({String? ownerId}) async {
     _requireOnline();
-    final row = _prefsRowsByOwner[_requireOwnerId()];
+    final currentOwner = _requireOwnerId();
+    if (ownerId != null && ownerId != currentOwner) return null;
+    final row = _prefsRowsByOwner[currentOwner];
     return row == null ? null : Map<String, dynamic>.from(row);
   }
 

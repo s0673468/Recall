@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -10,7 +11,7 @@ import 'package:health_anki_flutter/features/review/data/recall_api.dart';
 import 'package:health_anki_flutter/features/settings/application/recall_prefs_controller.dart';
 import 'package:health_anki_flutter/features/settings/domain/recall_prefs.dart';
 
-import 'support/recall_test_harness.dart' show testUser;
+import 'support/recall_test_harness.dart' show FakeRecallApi, testUser;
 
 const _owner = 'synthetic-owner';
 const _older = '2026-12-08T10:00:00.123Z';
@@ -21,10 +22,29 @@ final _pendingKey = RecallPrefsController.pendingKeyForOwner(_owner);
 final _mirrorKey = RecallPrefsController.localKeyForOwner(_owner);
 
 class _Api extends RecallApi {
-  const _Api(super.client);
+  _Api(super.client);
+
+  String? owner = _owner;
 
   @override
-  User get currentUser => testUser(_owner);
+  User? get currentUser => owner == null ? null : testUser(owner!);
+}
+
+class _DelayedReadApi extends FakeRecallApi {
+  _DelayedReadApi() : super([]) {
+    user = testUser(_owner);
+  }
+
+  final started = Completer<void>();
+  final response = Completer<Map<String, dynamic>>();
+  String? requestedOwner;
+
+  @override
+  Future<Map<String, dynamic>?> fetchRecallPrefs({String? ownerId}) {
+    requestedOwner = ownerId;
+    started.complete();
+    return response.future;
+  }
 }
 
 /// Emulates just the settings row. Its PATCH only succeeds if the JSON still
@@ -33,6 +53,8 @@ class _SettingsRow {
   Map<String, dynamic> row = const RecallPrefs().toJson();
   Map<String, dynamic>? interleavedHubRow;
   bool offline = false;
+  Future<void> Function()? beforeRead;
+  Future<void> Function()? beforeReceipt;
   final methods = <String>[];
 
   Future<http.Response> respond(http.Request request) async {
@@ -41,6 +63,7 @@ class _SettingsRow {
     expect(request.url.path, '/rest/v1/user_settings');
     final rows = <Map<String, dynamic>>[];
     if (request.method == 'GET') {
+      await beforeRead?.call();
       rows.add({'settings_value': row});
     } else {
       row = interleavedHubRow ?? row;
@@ -51,6 +74,7 @@ class _SettingsRow {
         row =
             jsonDecode(request.body)['settings_value'] as Map<String, dynamic>;
         rows.add({'settings_value': row});
+        await beforeReceipt?.call();
       }
     }
     return http.Response(
@@ -235,7 +259,7 @@ void main() {
             newLimitDefault: 37,
             desiredRetention: .95,
             newOrder: NewOrder.random,
-            perDeck: {7: 8, 8: 10, 9: 6},
+            perDeck: {7: 8, 8: 10, 9: 6, 11: 4},
           ),
           stamps,
         ),
@@ -309,7 +333,7 @@ void main() {
   );
 
   test(
-    'an update before owner activation only writes the local mirror',
+    'a signed-out compatibility update only writes the local mirror',
     () async {
       SharedPreferences.setMockInitialValues({});
       final hubRow = _row(const RecallPrefs(desiredRetention: .95), {
@@ -317,6 +341,7 @@ void main() {
       });
       final table = _SettingsRow()..row = hubRow;
       final phone = _phone(table, () => _reconnect);
+      (phone.api as _Api).owner = null;
       const local = RecallPrefs(desiredRetention: .85);
       await phone.update(local);
 
@@ -330,4 +355,188 @@ void main() {
       );
     },
   );
+
+  test('a legacy retention replay preserves unfamiliar deck data', () async {
+    final decks = {
+      '11': {'new_limit': 4},
+      '12': 'unknown deck format',
+      '13': {'other_setting': true},
+    };
+    SharedPreferences.setMockInitialValues({
+      _pendingKey: jsonEncode(
+        const RecallPrefs(desiredRetention: .85).toJson(),
+      ),
+    });
+    final table = _SettingsRow()..row['per_deck'] = decks;
+    final phone = _phone(table, () => _reconnect);
+    await phone.activateOwner(_owner);
+    await phone.syncOwner();
+
+    expect(table.row['desired_retention'], .85);
+    expect(table.row['per_deck'], decks);
+  });
+
+  test('receipt retires the legacy snapshot and rebases newer edits', () async {
+    final legacy = {
+      ...const RecallPrefs(desiredRetention: .85, perDeck: {9: 6}).toJson(),
+      'pending_legacy_edits': {
+        'v': 2,
+        'values': {'per_deck:9': 6},
+        'edited_at': {'per_deck:9': _older},
+      },
+    };
+    final before = const RecallPrefs(desiredRetention: .90).toJson();
+    SharedPreferences.setMockInitialValues({_pendingKey: jsonEncode(legacy)});
+    final table = _SettingsRow()
+      ..row = {
+        ...before,
+        'new_order': 'random',
+        'edited_at': {'new_order': _hub},
+      };
+    final firstAccepted = Completer<void>();
+    final firstReceipt = Completer<void>();
+    final secondRead = Completer<void>();
+    final allowSecondRead = Completer<void>();
+    table.beforeReceipt = () async {
+      table.beforeReceipt = null;
+      firstAccepted.complete();
+      await firstReceipt.future;
+    };
+    final phone = _phone(table, () => _reconnect);
+    await phone.activateOwner(_owner);
+    final first = phone.syncOwner();
+    await firstAccepted.future;
+
+    final second = phone.update(phone.value.copyWith(newLimitDefault: 29));
+    final storage = await SharedPreferences.getInstance();
+    await Future<void>.delayed(Duration.zero);
+    final inFlight = jsonDecode(storage.getString(_pendingKey)!) as Map;
+    expect(inFlight['pending_legacy_edits']['values'], {
+      'per_deck:9': 6,
+      'new_limit_default': 29,
+    });
+    table.beforeRead = () async {
+      secondRead.complete();
+      await allowSecondRead.future;
+    };
+    // An older client writes unstamped retention after the first write.
+    table.row = {...table.row, 'desired_retention': .94};
+    firstReceipt.complete();
+    await first;
+    await secondRead.future;
+    final queued = jsonDecode(storage.getString(_pendingKey)!) as Map;
+    allowSecondRead.complete();
+    await second;
+
+    expect(queued.keys, contains('pending_patch'));
+    expect(queued.keys, isNot(contains('pending_legacy_edits')));
+    expect(queued['new_order'], 'random');
+    expect(queued['pending_patch']['values'], {'new_limit_default': 29});
+    expect(table.row['desired_retention'], .94);
+    expect(table.row['new_limit_default'], 29);
+    expect(phone.value.desiredRetention, .94);
+    expect(storage.getString(_pendingKey), isNull);
+  });
+
+  test('signed-in edits wait for initial owner hydration', () async {
+    SharedPreferences.setMockInitialValues({});
+    final storage = await SharedPreferences.getInstance();
+    final table = _SettingsRow()..offline = true;
+    final phone = _phone(table, () => _reconnect);
+    const local = RecallPrefs(newLimitDefault: 29);
+
+    await phone.update(local);
+    expect(phone.value, const RecallPrefs());
+    expect(storage.getString(RecallPrefsController.localKey), isNull);
+    expect(storage.getString(_pendingKey), isNull);
+
+    await phone.activateOwner(_owner);
+    await phone.update(local);
+    expect(phone.value, local);
+    expect(storage.getString(_pendingKey), isNotNull);
+  });
+
+  test(
+    'a switched session cannot queue an edit for its previous owner',
+    () async {
+      SharedPreferences.setMockInitialValues({
+        _mirrorKey: '{"new_limit_default":7}',
+      });
+      final storage = await SharedPreferences.getInstance();
+      final table = _SettingsRow()..offline = true;
+      final phone = _phone(table, () => _reconnect);
+      await phone.activateOwner(_owner);
+      (phone.api as _Api).owner = 'owner-b';
+
+      await phone.update(const RecallPrefs(newLimitDefault: 31));
+      expect(phone.value.newLimitDefault, 7);
+      expect(storage.getString(_mirrorKey), '{"new_limit_default":7}');
+      expect(storage.getString(_pendingKey), isNull);
+
+      await phone.activateOwner('owner-b');
+      await phone.update(const RecallPrefs(newLimitDefault: 31));
+      expect(
+        storage.getString(RecallPrefsController.pendingKeyForOwner('owner-b')),
+        isNotNull,
+      );
+    },
+  );
+
+  test(
+    'a settings response after an auth switch cannot update the old mirror',
+    () async {
+      SharedPreferences.setMockInitialValues({
+        _mirrorKey: '{"new_limit_default":7}',
+      });
+      final api = _DelayedReadApi();
+      final phone = RecallPrefsController(api: api);
+      addTearDown(phone.dispose);
+      await phone.activateOwner(_owner);
+      final sync = phone.syncOwner();
+      await api.started.future;
+      api.user = testUser('owner-b');
+      api.response.complete(const RecallPrefs(newLimitDefault: 9).toJson());
+      await sync;
+
+      final storage = await SharedPreferences.getInstance();
+      expect(api.requestedOwner, _owner);
+      expect(phone.value.newLimitDefault, 7);
+      expect(storage.getString(_mirrorKey), '{"new_limit_default":7}');
+    },
+  );
+
+  test('a retried settings read still targets its originating owner', () async {
+    SharedPreferences.setMockInitialValues({
+      _mirrorKey: '{"new_limit_default":7}',
+    });
+    final filters = <String?>[];
+    late _Api api;
+    final client = SupabaseClient(
+      'https://prefs.invalid',
+      '',
+      authOptions: const AuthClientOptions(autoRefreshToken: false),
+      httpClient: MockClient((request) async {
+        filters.add(request.url.queryParameters['user_id']);
+        if (filters.length == 1) {
+          api.owner = 'owner-b';
+          return http.Response('', 503);
+        }
+        final matches =
+            filters.last == 'eq.${api.currentUser!.id}' || filters.last == null;
+        return http.Response(
+          matches ? '[{"settings_value":{"new_limit_default":31}}]' : '[]',
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      }),
+    );
+    addTearDown(client.dispose);
+    api = _Api(client);
+    final phone = RecallPrefsController(api: api);
+    addTearDown(phone.dispose);
+    await phone.activateOwner(_owner);
+    await phone.syncOwner();
+    expect(filters, ['eq.$_owner', 'eq.$_owner']);
+    expect(phone.value.newLimitDefault, 7);
+  });
 }

@@ -25,7 +25,8 @@ class _SettingsApi with FakeRecallPrefsMerge {
   );
 
   @override
-  Future<Map<String, dynamic>?> fetchRecallPrefs() async => cloud.toJson();
+  Future<Map<String, dynamic>?> fetchRecallPrefs({String? ownerId}) async =>
+      cloud.toJson();
 
   @override
   Future<void> writePrefsRow(Map<String, dynamic> value) async {

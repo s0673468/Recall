@@ -485,13 +485,19 @@ void main() {
   );
 
   testWidgets('Settings explains the common daily reset', (tester) async {
-    final api = _HistoryApi([testCard()]);
+    const owner = 'synthetic-owner';
+    final api = _HistoryApi([testCard()])..user = testUser(owner);
     final controller = build(api);
     final prefs = RecallPrefsController(api: api);
     addTearDown(prefs.dispose);
+    await prefs.activateOwner(owner);
     await tester.pumpWidget(
       MaterialApp(
-        home: SettingsScreen(prefs: prefs, controller: controller),
+        home: SettingsScreen(
+          ownerId: owner,
+          prefs: prefs,
+          controller: controller,
+        ),
       ),
     );
     expect(find.text(StudyDay.resetDescription), findsOneWidget);
