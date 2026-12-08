@@ -20,17 +20,16 @@ Dry run (no network, verifies parsing only):
   python import_to_supabase.py --dry-run
 """
 
+import datetime as dt
+import json
 import os
 import re
-import math
-import sys
-import json
-import struct
 import shutil
 import sqlite3
+import struct
+import sys
 import tempfile
 import time
-import datetime as dt
 from contextlib import closing
 from pathlib import Path
 
@@ -55,7 +54,7 @@ FSRS_SETTINGS_KEY = "fsrs_params"
 SCHEDULE_COLUMNS = (
     "stability", "difficulty", "state", "due", "reps", "lapses", "last_review"
 )
-NOTE_CONTENT_COLUMNS = ("deck_id", "mid", "front", "back", "tags", "has_latex", "deleted")
+NOTE_COLUMNS = ("deck_id", "mid", "front", "back", "tags", "has_latex", "anki_mod", "deleted")
 SNAPSHOT_ATTEMPTS = 3
 
 
@@ -256,6 +255,10 @@ def _instant(value):
     return dt.datetime.fromisoformat(value.replace("Z", "+00:00"))
 
 
+def _float32(value):
+    return struct.unpack("!f", struct.pack("!f", float(value)))[0]
+
+
 def _same_schedule(row, schedule):
     """True when a cloud row already holds `schedule`. PostgREST echoes `real`
     columns at float32 precision and timestamps in its own format; anything
@@ -265,7 +268,7 @@ def _same_schedule(row, schedule):
         if have is None or want is None:
             same = have is None and want is None
         elif col in ("stability", "difficulty"):
-            same = math.isclose(float(have), want, rel_tol=1e-6, abs_tol=1e-6)
+            same = _float32(have) == _float32(want)
         elif col in ("due", "last_review"):
             try:
                 same = _instant(have) == _instant(want)
@@ -367,19 +370,15 @@ def run(sb):
         for row in _fetch_all(
             sb,
             "notes",
-            ",".join(("guid", "anki_mod") + NOTE_CONTENT_COLUMNS),
+            ",".join(("guid", "updated_at") + NOTE_COLUMNS),
             user_id=USER_ID,
         )
     }
-    changed_content = set()
-    note_rows = []
-    for note in notes:
-        guid = note["guid"]
-        current = cloud_notes.get(guid, {})
-        if not _same_values(current, note, NOTE_CONTENT_COLUMNS):
-            changed_content.add(guid)
-        if guid in changed_content or current.get("anki_mod") != note["anki_mod"]:
-            note_rows.append(note)
+    note_rows = [
+        note for note in notes
+        if not _same_values(cloud_notes.get(note["guid"], {}), note, NOTE_COLUMNS)
+    ]
+    written_notes = {note["guid"] for note in note_rows}
     if note_rows:
         sb.table("notes").upsert(note_rows, on_conflict="user_id,guid").execute()
     if fsrs_settings and not _fetch_all(
@@ -392,7 +391,7 @@ def run(sb):
         sb.table("user_settings").insert(fsrs_settings).execute()
 
     note_ids = {guid: row["id"] for guid, row in cloud_notes.items()}
-    if any(note["guid"] not in note_ids for note in note_rows):
+    if written_notes.difference(note_ids):
         note_ids.update(
             (row["guid"], row["id"])
             for row in _fetch_all(sb, "notes", "id,guid", user_id=USER_ID)
@@ -416,7 +415,7 @@ def run(sb):
         for row in _fetch_all(
             sb,
             "cards",
-            ",".join(("guid", "cloud_seen") + link_columns + SCHEDULE_COLUMNS),
+            ",".join(("guid", "cloud_seen", "updated_at") + link_columns + SCHEDULE_COLUMNS),
             user_id=USER_ID,
         )
     }
@@ -442,8 +441,13 @@ def run(sb):
             schedule = {k: seed[k] for k in SCHEDULE_COLUMNS}
             new_rows.append({**base, **schedule})
             continue
-        # Note content changes also move the card's confirmation version.
-        if guid in changed_content or not _same_values(current, base, link_columns):
+        # Carry each note write through to the card version, even if the
+        # previous import stopped after committing the note.
+        if (
+            guid in written_notes
+            or not _same_values(current, base, link_columns)
+            or _instant(current["updated_at"]) < _instant(cloud_notes[guid]["updated_at"])
+        ):
             link_rows.append(base)
         if current["cloud_seen"] is False:
             schedule = {k: seed[k] for k in SCHEDULE_COLUMNS}

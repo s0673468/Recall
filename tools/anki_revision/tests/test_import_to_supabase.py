@@ -641,6 +641,53 @@ class ChangedRowsTest(unittest.TestCase):
         )
         self.assertEqual(self.cloud.tables["notes"][-1]["front"], " Front edited?")
 
+    def test_retry_repairs_card_version_after_interrupted_note_write(self):
+        before, versions = self.timestamps(), self.versions()
+        self.collection.con.execute(
+            "UPDATE notes SET flds = ? WHERE id = 1", ("Edited?\x1fBack 1.",)
+        )
+
+        def interrupt_card_write(query):
+            if query.table_name == "cards":
+                raise RuntimeError("interrupted before card write")
+
+        self.cloud.before_write = interrupt_card_write
+        with self.assertRaisesRegex(RuntimeError, "interrupted before card write"):
+            self.run_import()
+        self.cloud.before_write = None
+        partial = self.timestamps()
+        self.assertNotEqual(partial[("notes", self.first)], before[("notes", self.first)])
+        self.assertEqual(self.versions(), versions)
+
+        self.run_import()
+
+        self.assert_delta(partial, {("cards", self.first)}, [("cards", "upsert")])
+        self.assertNotEqual(self.versions()[self.first], versions[self.first])
+        before = self.timestamps()
+        self.run_import()
+        self.assert_delta(before, set(), [])
+
+    def test_distinct_float32_values_reseed_and_the_echo_skips(self):
+        card = next(row for row in self.cloud.tables["cards"] if row["guid"] == self.first)
+        self.cloud.rewrite("cards", card, {"stability": 3.1415927, "difficulty": 4.0})
+        self.collection.con.execute(
+            "UPDATE cards SET data = ? WHERE id = 1",
+            (json.dumps({"s": 3.14159301, "d": 4.00000051}),),
+        )
+        before = self.timestamps()
+
+        self.run_import()
+
+        self.assert_delta(before, {("cards", self.first)}, [("cards", "update")])
+        self.assertEqual(card["stability"], 3.14159301)
+        self.assertEqual(card["difficulty"], 4.00000051)
+        # Model a shortest round-tripping decimal from PostgreSQL.
+        card["stability"] = 3.141593
+        card["difficulty"] = 4.0000005
+        before = self.timestamps()
+        self.run_import()
+        self.assert_delta(before, set(), [])
+
     def test_tag_suspension_rename_and_mod_updates_touch_only_affected_rows(self):
         changes = (
             ("UPDATE notes SET tags = ' test ' WHERE id = 1", [
@@ -648,7 +695,9 @@ class ChangedRowsTest(unittest.TestCase):
             ]),
             ("UPDATE cards SET queue = -1 WHERE id = 1", [("cards", self.first)]),
             ("UPDATE decks SET name = 'Renamed' WHERE id = 1", [("decks", 1)]),
-            ("UPDATE notes SET mod = mod + 1 WHERE id = 1", [("notes", self.first)]),
+            ("UPDATE notes SET mod = mod + 1 WHERE id = 1", [
+                ("notes", self.first), ("cards", self.first),
+            ]),
         )
         for statement, rows in changes:
             with self.subTest(statement=statement):
@@ -663,6 +712,9 @@ class ChangedRowsTest(unittest.TestCase):
         self.assertEqual(self.versions()[self.first][1], "test")
         self.assertTrue(self.cloud.tables["cards"][-1]["suspended"])
         self.assertEqual(self.cloud.tables["decks"][-1]["name"], "Renamed")
+        before = self.timestamps()
+        self.run_import()
+        self.assert_delta(before, set(), [])
 
     def test_note_deletion_only_tombstones_its_note_and_card_once(self):
         before = self.timestamps()
@@ -681,6 +733,31 @@ class ChangedRowsTest(unittest.TestCase):
         before = self.timestamps()
         self.run_import()
         self.assert_delta(before, set(), [])
+
+    def test_import_revives_tombstones_and_repairs_a_card_link(self):
+        deck = next(row for row in self.cloud.tables["decks"] if row["deck_id"] == 1)
+        note, other_note = self.cloud.tables["notes"]
+        card = next(row for row in self.cloud.tables["cards"] if row["guid"] == self.first)
+        self.cloud.rewrite("decks", deck, {"deleted": True})
+        self.cloud.rewrite("notes", note, {"deleted": True})
+        self.cloud.rewrite("cards", card, {"deleted": True, "note_id": other_note["id"]})
+        before = self.timestamps()
+
+        self.run_import()
+
+        self.assert_delta(
+            before, {("decks", 1), ("notes", self.first), ("cards", self.first)},
+            [("decks", "upsert"), ("notes", "upsert"), ("cards", "upsert")],
+        )
+        self.assertEqual(card["note_id"], note["id"])
+        self.assertTrue(all(row["deleted"] is False for row in (deck, note, card)))
+
+        # Relinking alone is sufficient to move the card version.
+        self.cloud.rewrite("cards", card, {"note_id": other_note["id"]})
+        before = self.timestamps()
+        self.run_import()
+        self.assert_delta(before, {("cards", self.first)}, [("cards", "upsert")])
+        self.assertEqual(card["note_id"], note["id"])
 
     def test_stale_cleanup_does_not_rewrite_a_concurrent_tombstone(self):
         self.collection.con.execute("DELETE FROM cards WHERE nid = 1")
