@@ -19,6 +19,7 @@ import '../../../settings/domain/recall_prefs.dart';
 class DecksScreen extends StatefulWidget {
   final ReviewController controller;
   final RecallApi api;
+  final VoidCallback? onOpenSettings;
   final LocalReviewStore? store;
   final void Function(int? deckId) onStudyDeck;
   final VoidCallback? onSearchCards;
@@ -31,6 +32,7 @@ class DecksScreen extends StatefulWidget {
     super.key,
     required this.controller,
     required this.api,
+    this.onOpenSettings,
     this.store,
     required this.onStudyDeck,
     this.onSearchCards,
@@ -184,7 +186,10 @@ class DecksScreenState extends State<DecksScreen> {
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         const SizedBox(height: HsSpace.titleToContent),
-                        const HousePageHeader(title: 'Decks'),
+                        RecallTabHeader(
+                          title: 'Decks',
+                          onOpenSettings: widget.onOpenSettings,
+                        ),
                         const SizedBox(height: (6 * HsSpace.grid)),
                         TextField(
                           key: const Key('recall_deck_search'),

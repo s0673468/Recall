@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_math_fork/flutter_math.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:house_style/house_style.dart';
@@ -350,7 +351,8 @@ class CardFace extends StatefulWidget {
       } else {
         spans.add(
           WidgetSpan(
-            alignment: PlaceholderAlignment.middle,
+            alignment: PlaceholderAlignment.baseline,
+            baseline: TextBaseline.alphabetic,
             child: _MathFragment(
               expression: expression,
               fallback: m.group(0)!,
@@ -523,16 +525,26 @@ class _MathFragment extends StatelessWidget {
     final mathStyle = (display || requestedDisplayStyle)
         ? MathStyle.display
         : MathStyle.text;
-    // At the same em size, KaTeX draws shorter, finer glyphs than the
-    // reading font. Adjust the inline optical size while keeping its color,
-    // authored emphasis, and the math font's glyph shapes.
-    final fontSize = style.fontSize;
-    final mathTextStyle = mathStyle == MathStyle.text && fontSize != null
-        ? style.copyWith(fontSize: fontSize * 1.12)
-        : style;
+    // The renderer's sans-serif math font has a closer stroke weight to the
+    // reading face. Symbols outside that font keep their native TeX glyphs.
+    final inline = mathStyle == MathStyle.text;
+    final inlineSize = (style.fontSize ?? HsType.reading.fontSize!) * 1.12;
+    final useReadingWeight =
+        inline &&
+        (style.fontWeight == null || style.fontWeight == FontWeight.normal) &&
+        !MediaQuery.boldTextOf(context);
+    final inlineOptions = useReadingWeight
+        ? MathOptions(
+            style: mathStyle,
+            fontSize: inlineSize,
+            color: style.color ?? DefaultTextStyle.of(context).style.color!,
+            mathFontOptions: const FontOptions(fontFamily: 'SansSerif'),
+          )
+        : null;
     Math buildMath(String source) => Math.tex(
       source,
-      textStyle: mathTextStyle,
+      options: inlineOptions,
+      textStyle: inline ? style.copyWith(fontSize: inlineSize) : style,
       // WidgetSpan already applies the paragraph's accessibility text scale.
       // Letting Math read MediaQuery here would apply that scale twice.
       textScaleFactor: 1,
@@ -564,34 +576,45 @@ class _MathFragment extends StatelessWidget {
       );
     }
 
-    // TeX environments (notably matrices) are structurally indivisible.
-    // Everything else first gets source-level breakpoints around top-level
-    // relations and large operators, then flutter_math_fork's AST breakpoints.
-    // The source pass matters because sized/nested groups are otherwise one
-    // enormous AST node and get scaled into an unreadable single line.
-    final sourceParts = hasEnvironment
-        ? [normalizedExpression]
-        : _splitForNarrowLayout(normalizedExpression);
-    final parts = hasEnvironment
-        ? [math]
-        : [
-            for (final source in sourceParts)
-              ...buildMath(source).texBreak().parts,
-          ];
-    if (parts.length == 1) {
-      return _BoundedMathPart(part: parts.single, maxWidth: maxWidth);
+    if (hasEnvironment) {
+      return _BoundedMathPart(part: math, maxWidth: maxWidth);
     }
-    return ConstrainedBox(
-      constraints: BoxConstraints(maxWidth: maxWidth),
-      child: Wrap(
+
+    // Keep an expression together when it fits. The renderer computes TeX
+    // spacing from adjacent atoms, which are lost at eager line breaks.
+    Widget wrappedMath() {
+      final parts = [
+        for (final source in _splitForNarrowLayout(normalizedExpression))
+          ...buildMath(source).texBreak().parts,
+      ];
+      if (parts.isEmpty) {
+        return _BoundedMathPart(part: math, maxWidth: maxWidth);
+      }
+      if (parts.length == 1) {
+        return _BoundedMathPart(part: parts.single, maxWidth: maxWidth);
+      }
+      return Wrap(
         alignment: WrapAlignment.center,
         crossAxisAlignment: WrapCrossAlignment.center,
-        runSpacing: 4,
+        runSpacing: HsSpace.grid,
         children: [
           for (final part in parts)
             _BoundedMathPart(part: part, maxWidth: maxWidth),
         ],
-      ),
+      );
+    }
+
+    // Keep the existing break layout for explicitly display-style inline math.
+    if (requestedDisplayStyle) return wrappedMath();
+    return _MathLine(
+      children: [
+        math,
+        LayoutBuilder(
+          builder: (_, constraints) => constraints.maxWidth == 0
+              ? const SizedBox.shrink()
+              : wrappedMath(),
+        ),
+      ],
     );
   }
 
@@ -667,6 +690,61 @@ class _MathFragment extends StatelessWidget {
 
   static bool _isAsciiLetter(int code) =>
       (code >= 0x41 && code <= 0x5a) || (code >= 0x61 && code <= 0x7a);
+}
+
+/// Lays out the TeX line at its natural size before building a wrapped version.
+class _MathLine extends MultiChildRenderObjectWidget {
+  const _MathLine({required super.children});
+
+  @override
+  RenderObject createRenderObject(BuildContext context) => _RenderMathLine();
+}
+
+class _MathLineParentData extends ContainerBoxParentData<RenderBox> {}
+
+class _RenderMathLine extends RenderBox
+    with
+        ContainerRenderObjectMixin<
+          RenderBox,
+          ContainerBoxParentData<RenderBox>
+        > {
+  RenderBox? _visible;
+
+  @override
+  void setupParentData(RenderBox child) {
+    if (child.parentData is! _MathLineParentData) {
+      child.parentData = _MathLineParentData();
+    }
+  }
+
+  @override
+  void performLayout() {
+    final line = firstChild!;
+    final wrapping = lastChild!;
+    line.layout(const BoxConstraints(), parentUsesSize: true);
+    final fits = line.size.width <= constraints.maxWidth;
+    wrapping.layout(
+      fits ? BoxConstraints.tight(Size.zero) : constraints.loosen(),
+      parentUsesSize: true,
+    );
+    final visible = fits ? line : wrapping;
+    _visible = visible;
+    size = constraints.constrain(visible.size);
+  }
+
+  @override
+  double? computeDistanceToActualBaseline(TextBaseline baseline) =>
+      _visible?.getDistanceToActualBaseline(baseline);
+
+  @override
+  void visitChildrenForSemantics(RenderObjectVisitor visitor) {
+    if (_visible case final visible?) visitor(visible);
+  }
+
+  @override
+  void paint(PaintingContext context, Offset offset) {
+    if (_visible case final visible?) context.paintChild(visible, offset);
+  }
 }
 
 class _BoundedMathPart extends StatelessWidget {

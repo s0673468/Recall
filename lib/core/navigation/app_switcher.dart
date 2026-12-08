@@ -110,40 +110,39 @@ Future<void> _openApp(BuildContext context, HealthWebApp app) async {
   }
 }
 
-/// A compact pill row linking the active Health apps, highlighting [current].
+/// A labelled app switcher that highlights [current].
 /// Configured browser builds navigate in-place. Native mobile prefers installed
 /// app links and opens an explicitly configured web fallback when unavailable.
 /// Other native platforms render nothing.
 class AppSwitcher extends StatelessWidget {
   final HealthWebApp current;
-  final WrapAlignment alignment;
 
-  const AppSwitcher({
-    super.key,
-    required this.current,
-    this.alignment = WrapAlignment.start,
-  });
+  const AppSwitcher({super.key, required this.current});
 
-  /// Whether the switcher renders at all on this platform. Use this to hide
-  /// surrounding chrome (section cards, headers) on non-web builds.
+  /// Whether the current platform has an app destination.
   static bool get isSupported => supportsAppSwitcher();
 
   @override
   Widget build(BuildContext context) {
     if (!isSupported) return const SizedBox.shrink();
-    return Wrap(
-      spacing: HsSpace.betweenTiles,
-      runSpacing: HsSpace.betweenTiles,
-      alignment: alignment,
-      children: [
-        for (final app in HealthWebApp.all)
-          HouseChoiceChip(
-            key: Key('app_switcher_${app.name.toLowerCase()}'),
-            label: app.name,
-            selected: app == current,
-            onTap: app == current ? null : () => _openApp(context, app),
+    return Semantics(
+      container: true,
+      explicitChildNodes: true,
+      label: 'Switch apps',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const ExcludeSemantics(child: HouseSectionLabel('Switch apps')),
+          const SizedBox(height: HsSpace.relatedLines),
+          HouseSegmented<HealthWebApp>(
+            options: {for (final app in HealthWebApp.all) app: app.name},
+            selected: current,
+            onChanged: (app) {
+              if (app != current) _openApp(context, app);
+            },
           ),
-      ],
+        ],
+      ),
     );
   }
 }

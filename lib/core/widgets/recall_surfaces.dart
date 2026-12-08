@@ -1,6 +1,59 @@
 import 'package:flutter/material.dart';
 import 'package:house_style/house_style.dart';
 
+/// A tab title with the Settings shortcut used on phones. Wide windows have
+/// the same shortcut in the shared navigation rail.
+class RecallTabHeader extends StatelessWidget {
+  const RecallTabHeader({super.key, required this.title, this.onOpenSettings});
+
+  final String title;
+  final VoidCallback? onOpenSettings;
+
+  @override
+  Widget build(BuildContext context) {
+    final open = onOpenSettings;
+    final header = HousePageHeader(title: title);
+    if (open == null || MediaQuery.sizeOf(context).width >= HsLayout.railFrom) {
+      return header;
+    }
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Expanded(child: header),
+        RecallSettingsButton(onPressed: open),
+      ],
+    );
+  }
+}
+
+class RecallSettingsButton extends StatelessWidget {
+  const RecallSettingsButton({super.key, required this.onPressed});
+
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    container: true,
+    label: 'Settings',
+    button: true,
+    enabled: true,
+    onTap: onPressed,
+    excludeSemantics: true,
+    child: Tooltip(
+      message: 'Settings',
+      excludeFromSemantics: true,
+      child: IconButton(
+        icon: const Icon(
+          Icons.settings_outlined,
+          size: HsHeader.iconSize,
+          color: HsHeader.iconColor,
+        ),
+        onPressed: onPressed,
+      ),
+    ),
+  );
+}
+
 /// A panel that also accepts a tap on the whole automatic-review card.
 class RecallHeroPanel extends StatelessWidget {
   const RecallHeroPanel({

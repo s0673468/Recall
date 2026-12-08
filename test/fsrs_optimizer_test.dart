@@ -51,10 +51,7 @@ void main() {
         home: Scaffold(body: FsrsOptimizerStatusLine(engine: engine)),
       ),
     );
-    expect(
-      find.text('Scheduler: package defaults (21 weights)'),
-      findsOneWidget,
-    );
+    expect(find.text('Using the standard review schedule.'), findsOneWidget);
 
     engine.configure(
       FsrsSettings(
@@ -69,7 +66,9 @@ void main() {
       ),
     );
     expect(
-      find.textContaining('Scheduler: suggested parameters not applied'),
+      find.text(
+        'A personalized schedule has been calculated. Recall is still using the standard schedule.',
+      ),
       findsOneWidget,
     );
     expect(engine.parameters, defaultParameters);
@@ -87,7 +86,9 @@ void main() {
       ),
     );
     expect(
-      find.textContaining('Scheduler: personal parameters'),
+      find.text(
+        'Using a schedule based on your reviews. Last updated 2026-08-01.',
+      ),
       findsOneWidget,
     );
     expect(engine.parameters, _parameters);

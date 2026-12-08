@@ -13,7 +13,7 @@ import '../../../reminders/application/study_reminder_controller.dart';
 import '../../application/recall_prefs_controller.dart';
 import '../../domain/recall_prefs.dart';
 
-/// Recall's settings surface (pushed from the Study header gear): scheduling
+/// Recall's settings surface: scheduling
 /// (retention, new-cards/day, new-card order), per-deck new-card overrides, and
 /// the account sign-out (relocated from the Stats tab).
 class SettingsScreen extends StatefulWidget {
@@ -51,17 +51,19 @@ class FsrsOptimizerStatusLine extends StatelessWidget {
 
   String get label => switch (engine.configurationStatus) {
     FsrsConfigurationStatus.packageDefaults =>
-      'Scheduler: package defaults (21 weights)',
+      'Using the standard review schedule.',
     FsrsConfigurationStatus.suggested =>
-      'Scheduler: suggested parameters not applied (using package defaults)',
+      'A personalized schedule has been calculated. '
+          'Recall is still using the standard schedule.',
     FsrsConfigurationStatus.applied =>
-      'Scheduler: personal parameters (${_fittedLabel()})',
+      'Using a schedule based on your reviews.${_fittedLabel()}',
   };
 
   String _fittedLabel() {
     final fittedAt = engine.fittedAt;
-    if (fittedAt == null) return '21 weights';
-    return '21 weights, fitted ${fittedAt.toIso8601String().substring(0, 10)}';
+    if (fittedAt == null) return '';
+    final date = fittedAt.toIso8601String().substring(0, 10);
+    return ' Last updated $date.';
   }
 
   Widget _line(BuildContext context) => ListTile(
@@ -174,10 +176,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   Widget _schedulingCard(BuildContext context) {
     final retention = _dragRetention ?? _prefs.desiredRetention;
-    final mult = retentionWorkloadMultiplier(retention);
+    final multiplier = retentionWorkloadMultiplier(
+      retention,
+    ).toStringAsFixed(1);
     return _section(
       title: 'Scheduling',
-      subtitle: 'How Recall paces reviews and introduces new cards.',
+      subtitle: 'Choose how often you want to remember a card during review.',
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -185,7 +189,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             children: [
               const Expanded(
                 child: Text(
-                  'Desired retention',
+                  'Memory target',
                   style: TextStyle(
                     color: HsColors.textPrimary,
                     fontWeight: FontWeight.w500,
@@ -206,7 +210,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             divisions:
                 ((RecallPrefs.maxRetention - RecallPrefs.minRetention) / 0.01)
                     .round(),
-            label: 'Desired retention: ${(retention * 100).round()}%',
+            label: 'Memory target: ${(retention * 100).round()}%',
             semanticFormatterCallback: (value) => '${(value * 100).round()}%',
             activeColor: HsColors.accent,
             onChanged: (v) => setState(() => _dragRetention = v),
@@ -216,8 +220,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
             },
           ),
           Text(
-            '≈ workload ×${mult.toStringAsFixed(1)} vs the 90% baseline. '
-            'Higher retention means more reviews.',
+            multiplier == '1.0'
+                ? 'About the same daily reviews as the default (1.0×).'
+                : 'About $multiplier× as many daily reviews as the default (90%).',
             style: Theme.of(context).textTheme.bodySmall,
           ),
           const Divider(color: HsColors.rule, height: HsSpace.betweenSections),
@@ -232,7 +237,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ),
           const SizedBox(height: HsSpace.titleToContent),
           const Text(
-            'New-card order',
+            'Order of new cards',
             style: TextStyle(
               color: HsColors.textPrimary,
               fontWeight: FontWeight.w600,
@@ -250,6 +255,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ),
           const SizedBox(height: (6 * HsSpace.grid)),
           ExpansionTile(
+            tilePadding: EdgeInsets.zero,
             title: const Text('Scheduler details'),
             children: [
               FsrsOptimizerStatusLine(
@@ -272,7 +278,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         final settings = reminder.value;
         return _section(
           title: 'Study reminder',
-          subtitle: 'One gentle daily nudge, delivered by this device.',
+          subtitle: 'A daily notification on this device.',
           child: Column(
             children: [
               SwitchListTile.adaptive(
@@ -396,13 +402,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
       listenable: widget.controller,
       builder: (context, _) {
         final decks = widget.controller.state.decks;
+        final customLimits = _prefs.perDeck.length;
         return ExpansionTile(
+          tilePadding: EdgeInsets.zero,
           expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
           title: const Text('Per-deck new-card limits'),
           subtitle: Text(
             decks.isEmpty
-                ? 'Deck list loads after your first sync.'
-                : '${_prefs.perDeck.length} overrides · ${_prefs.newLimitDefault} new cards per day by default',
+                ? 'Your decks will appear here after they sync.'
+                : '${_prefs.newLimitDefault} new cards a day by default'
+                      '${customLimits == 0 ? '' : ' · $customLimits with their own limit'}',
             style: Theme.of(context).textTheme.bodySmall,
           ),
           children: [
@@ -456,7 +465,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             TextButton(
               onPressed: () => onSet(_prefs.newLimitDefault),
               child: Text(
-                'Set override',
+                'Set a limit',
                 semanticsLabel: 'Set new-card limit for $name',
               ),
             ),
