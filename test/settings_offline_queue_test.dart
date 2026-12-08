@@ -28,9 +28,9 @@ class _OfflineSettingsApi extends FakeRecallApi {
   }
 
   @override
-  Future<void> saveRecallPrefs(Map<String, dynamic> value) async {
+  Future<void> writePrefsRow(Map<String, dynamic> value) async {
     if (offline) throw StateError('synthetic offline storage');
-    await super.saveRecallPrefs(value);
+    await super.writePrefsRow(value);
   }
 }
 

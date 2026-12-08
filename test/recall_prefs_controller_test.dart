@@ -61,16 +61,27 @@ void main() {
       expect(controller.hasStoredPrefs, isTrue);
     });
 
-    test('update() writes local + cloud and flips hasStoredPrefs', () async {
-      SharedPreferences.setMockInitialValues({});
-      final api = FakeRecallApi([testCard()]);
-      final controller = RecallPrefsController(api: api);
-      await controller.update(const RecallPrefs(desiredRetention: 0.8));
-      expect(controller.hasStoredPrefs, isTrue);
-      expect(api.savedRecallPrefs.single['desired_retention'], 0.8);
-      final sp = await SharedPreferences.getInstance();
-      expect(sp.getString(RecallPrefsController.localKey), isNotNull);
-    });
+    test(
+      'signed-in update writes local + cloud and flips hasStoredPrefs',
+      () async {
+        SharedPreferences.setMockInitialValues({});
+        final api = FakeRecallApi([testCard()])
+          ..user = testUser('synthetic-owner');
+        final controller = RecallPrefsController(api: api);
+        addTearDown(controller.dispose);
+        await controller.activateOwner('synthetic-owner');
+        await controller.update(const RecallPrefs(desiredRetention: 0.8));
+        expect(controller.hasStoredPrefs, isTrue);
+        expect(api.savedRecallPrefs.single['desired_retention'], 0.8);
+        final sp = await SharedPreferences.getInstance();
+        expect(
+          sp.getString(
+            RecallPrefsController.localKeyForOwner('synthetic-owner'),
+          ),
+          isNotNull,
+        );
+      },
+    );
   });
 
   group('ReviewController prefs', () {

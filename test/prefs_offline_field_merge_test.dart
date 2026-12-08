@@ -38,7 +38,7 @@ class _DeviceApi with FakeRecallPrefsMerge {
   }
 
   @override
-  Future<void> saveRecallPrefs(Map<String, dynamic> value) async {
+  Future<void> writePrefsRow(Map<String, dynamic> value) async {
     if (offline) throw Exception('offline');
     cloud.row = RecallPrefs.fromJson(value);
   }
@@ -71,7 +71,7 @@ class _RawRowApi with FakeRecallPrefsMerge {
   }
 
   @override
-  Future<void> saveRecallPrefs(Map<String, dynamic> value) async {
+  Future<void> writePrefsRow(Map<String, dynamic> value) async {
     if (offline) throw Exception('offline');
     row = jsonDecode(jsonEncode(value)) as Map<String, dynamic>;
   }
@@ -274,9 +274,12 @@ void main() {
         'after the upgrade', () async {
       // The older build removed deck 5's override offline and queued the
       // whole object; the cloud still has deck 5.
-      const cloud = RecallPrefs(perDeck: {5: 9, 6: 4});
       const oldBuildValue = RecallPrefs(perDeck: {6: 4});
-      final api = _RawRowApi()..row = cloud.toJson();
+      final api = _RawRowApi()
+        ..row = {
+          ...const RecallPrefs().toJson(),
+          'per_deck': {'5': 9, '05': 9, '6': 4},
+        };
       final pendingKey = RecallPrefsController.pendingKeyForOwner(owner);
       SharedPreferences.setMockInitialValues({
         RecallPrefsController.localKeyForOwner(owner): jsonEncode(
@@ -293,8 +296,14 @@ void main() {
       api.offline = true;
       await phone.update(phone.value.copyWith(desiredRetention: 0.85));
       final storage = await SharedPreferences.getInstance();
+      final pending = jsonDecode(storage.getString(pendingKey)!) as Map;
+      expect(pending.remove('pending_legacy_edits'), {
+        'v': 2,
+        'values': {'desired_retention': 0.85},
+        'edited_at': {'desired_retention': evening.toIso8601String()},
+      });
       expect(
-        jsonDecode(storage.getString(pendingKey)!),
+        pending,
         oldBuildValue.copyWith(desiredRetention: 0.85).toJson(),
         reason: 'the record stays a whole object, removal included',
       );

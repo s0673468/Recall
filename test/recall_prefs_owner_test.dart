@@ -61,7 +61,7 @@ class _PrefsRecallApi extends RecallApi with FakeRecallPrefsMerge {
   }
 
   @override
-  Future<void> saveRecallPrefs(Map<String, dynamic> value) async {
+  Future<void> writePrefsRow(Map<String, dynamic> value) async {
     if (failSave) throw StateError('offline');
     final ownerId = user!.id;
     await beforeSavePrefs?.call(value);

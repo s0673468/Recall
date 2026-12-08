@@ -137,7 +137,7 @@ void main() {
     await api.signIn(email: 'account-a@example.invalid', password: 'local');
     final accountA = api.currentUser!.id;
     final card = (await api.fetchQueue()).first;
-    await api.saveRecallPrefs({'new_limit': 37});
+    await api.mergeRecallPrefs(accountA, (row) => {...?row, 'new_limit': 37});
     await api.applyReview({
       'card_id': card.id,
       'guid': card.guid,

@@ -38,10 +38,10 @@ class _StalledPrefsApi extends FakeRecallApi {
   }
 
   @override
-  Future<void> saveRecallPrefs(Map<String, dynamic> value) async {
+  Future<void> writePrefsRow(Map<String, dynamic> value) async {
     saves++;
     if (stallSave) await gate.future;
-    await super.saveRecallPrefs(value);
+    await super.writePrefsRow(value);
   }
 }
 
@@ -103,7 +103,7 @@ void main() {
       expect(stallSave ? api.saves : api.fetches, 1);
       api.gate.complete();
       await queued;
-      expect(api.fetches, stallSave ? 1 : 2);
+      expect(api.fetches, 2, reason: 'Replay reads the row before writing.');
       expect(api.saves, stallSave ? 1 : 0);
       final storage = await SharedPreferences.getInstance();
       expect(storage.containsKey(pendingKey), isFalse);

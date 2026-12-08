@@ -26,7 +26,7 @@ class _SettingsApi with FakeRecallPrefsMerge {
   );
 
   @override
-  Future<void> saveRecallPrefs(Map<String, dynamic> value) async {
+  Future<void> writePrefsRow(Map<String, dynamic> value) async {
     saved.add(Map.of(value));
   }
 

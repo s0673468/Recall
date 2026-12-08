@@ -202,13 +202,6 @@ class RecallApi implements ReviewReplayGateway {
     return value is Map ? Map<String, dynamic>.from(value) : null;
   }
 
-  /// Write-through the study preferences. Relies on the same owner default
-  /// user_id the review-log inserts use, and the (user_id, settings_key)
-  /// unique constraint for the upsert.
-  Future<void> saveRecallPrefs(Map<String, dynamic> value) async {
-    await _upsertUserSetting('recall_prefs', value);
-  }
-
   /// Apply a device's edits to the latest row. The comparison is part of the
   /// write, so a Hub/phone update after our read forces a fresh merge.
   Future<Map<String, dynamic>?> mergeRecallPrefs(
@@ -264,14 +257,6 @@ class RecallApi implements ReviewReplayGateway {
         .eq('settings_key', key)
         .maybeSingle();
     return row?['settings_value'];
-  }
-
-  Future<void> _upsertUserSetting(String key, Object? value) async {
-    await client.from('user_settings').upsert({
-      'user_id': ?currentUser?.id,
-      'settings_key': key,
-      'settings_value': value,
-    }, onConflict: 'user_id,settings_key');
   }
 
   /// The study queue: every due review/learning card (due <= now), then up to

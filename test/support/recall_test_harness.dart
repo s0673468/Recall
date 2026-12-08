@@ -392,7 +392,7 @@ class FakeRecallApi with FakeRecallPrefsMerge {
   Future<Map<String, dynamic>?> fetchRecallPrefs() async => recallPrefsRow;
 
   @override
-  Future<void> saveRecallPrefs(Map<String, dynamic> value) async =>
+  Future<void> writePrefsRow(Map<String, dynamic> value) async =>
       savedRecallPrefs.add(value);
 
   /// Every restore entry undoReview received, in order.

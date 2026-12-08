@@ -6,13 +6,15 @@ import 'package:health_anki_flutter/features/settings/domain/recall_prefs_patch.
 /// Run the controller's merge against a fixture's in-memory read/write hooks.
 /// The transport and interleaving tests use the real RecallApi implementation.
 mixin FakeRecallPrefsMerge implements RecallApi {
+  Future<void> writePrefsRow(Map<String, dynamic> value);
+
   @override
   Future<Map<String, dynamic>?> mergeRecallPrefs(
     String ownerId,
     RecallPrefsMerge merge,
   ) async {
     final next = merge(await fetchRecallPrefs());
-    if (next != null) await saveRecallPrefs(next);
+    if (next != null) await writePrefsRow(next);
     return next;
   }
 }

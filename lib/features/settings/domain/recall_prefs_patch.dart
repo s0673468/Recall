@@ -11,9 +11,8 @@ import 'recall_prefs.dart';
 /// Each applied field also records its edit time under [editedAtKey] in the
 /// row. A queued edit that is older than the edit already stored for the same
 /// field is skipped, so a late offline change never beats a newer one. Writers
-/// that do not stamp (older builds, Recall Hub today) keep the stamps they
-/// find, so their own edits are not ordered: against them a queued edit wins
-/// unless the stored stamp is newer, as before this patch format existed.
+/// that do not stamp cannot order their edits against other devices. An
+/// unstamped replay leaves fields with a stored edit time alone.
 ///
 /// Field keys are the row's JSON keys, plus `per_deck:<deckId>` for each deck
 /// override; a null per-deck value removes that override.
@@ -35,7 +34,13 @@ class RecallPrefsPatch {
   /// Field key → when this device made that edit (UTC).
   final Map<String, DateTime> editedAt;
 
-  const RecallPrefsPatch._(this.values, this.editedAt);
+  final bool _replacesDeckOverrides;
+
+  const RecallPrefsPatch._(
+    this.values,
+    this.editedAt, {
+    bool replacesDeckOverrides = false,
+  }) : _replacesDeckOverrides = replacesDeckOverrides;
 
   static const empty = RecallPrefsPatch._({}, {});
 
@@ -72,15 +77,24 @@ class RecallPrefsPatch {
 
   /// Every field of [value] with no edit time: how a whole settings object
   /// queued by an older build is replayed. Such a record cannot say which
-  /// fields its owner changed, so it still sets all of them (as it always
-  /// did), but it never overrides a field another device stamped.
-  factory RecallPrefsPatch.wholeValue(RecallPrefs value) => RecallPrefsPatch._({
-    _newLimitKey: value.newLimitDefault,
-    _retentionKey: value.desiredRetention,
-    _orderKey: value.newOrder.key,
-    for (final entry in value.perDeck.entries)
-      '$_deckPrefix${entry.key}': entry.value,
-  }, const {});
+  /// fields its owner changed, so it still sets all of them and removes
+  /// missing deck overrides when they have no stored edit time. [edits]
+  /// carries changes made on this build after it loaded the legacy record.
+  factory RecallPrefsPatch.wholeValue(
+    RecallPrefs value, {
+    RecallPrefsPatch edits = empty,
+  }) => RecallPrefsPatch._(
+    {
+      _newLimitKey: value.newLimitDefault,
+      _retentionKey: value.desiredRetention,
+      _orderKey: value.newOrder.key,
+      for (final entry in value.perDeck.entries)
+        '$_deckPrefix${entry.key}': entry.value,
+      ...edits.values,
+    },
+    edits.editedAt,
+    replacesDeckOverrides: true,
+  );
 
   /// This patch with [newer]'s fields laid over it.
   RecallPrefsPatch followedBy(RecallPrefsPatch newer) => RecallPrefsPatch._(
@@ -109,11 +123,10 @@ class RecallPrefsPatch {
 
   /// [stored] (the row's current JSON, or null when absent) with this patch's
   /// fields merged in. Unknown keys and every field this patch does not name
-  /// are kept as stored. A field whose stored edit is newer than this patch's
-  /// edit (or stamped at all, when this edit has no time) keeps the stored
-  /// value. A stored edit time more than [futureTolerance] after [now] came
-  /// from a clock running ahead; it is not trusted to be newer, so such a
-  /// device cannot lock a field against every later edit.
+  /// are kept as stored, except missing deck overrides in a legacy snapshot.
+  /// An unstamped edit leaves stamped fields alone. When both edits have a
+  /// time, the stored value wins if it is newer. A stored edit time more than
+  /// [futureTolerance] after [now] is not trusted to be newer.
   Map<String, dynamic> applyTo(Object? stored, {required DateTime now}) {
     final latestTrusted = now.toUtc().add(futureTolerance);
     final row = stored is Map
@@ -125,18 +138,36 @@ class RecallPrefsPatch {
     final stamps = Map<String, dynamic>.from(storedStamps);
     Map<String, dynamic>? perDeck;
 
-    for (final entry in values.entries) {
+    final storedDecks = row['per_deck'];
+    final edits = _replacesDeckOverrides && storedDecks is Map
+        ? {
+            for (final id in storedDecks.keys.whereType<String>())
+              if (int.tryParse(id) != null) '$_deckPrefix$id': null,
+            ...values,
+          }
+        : values;
+    for (final entry in edits.entries) {
       final key = entry.key;
-      final ours = editedAt[key];
-      final raw = storedStamps[key];
+      final deckKey = key.startsWith(_deckPrefix)
+          ? key.substring(_deckPrefix.length)
+          : null;
+      // A stored override can use a noncanonical key like "05". Compare its
+      // canonical stamp, but remove the override by its stored key.
+      final stampKey = deckKey == null
+          ? key
+          : '$_deckPrefix${int.parse(deckKey)}';
+      final ours = editedAt[stampKey] ?? editedAt[key];
+      final raw = storedStamps[stampKey] ?? storedStamps[key];
       final theirs = raw is String ? DateTime.tryParse(raw) : null;
-      final trusted = theirs != null && !theirs.isAfter(latestTrusted);
-      if (trusted && (ours == null || theirs.isAfter(ours))) continue;
-      if (key.startsWith(_deckPrefix)) {
-        perDeck ??= row['per_deck'] is Map
-            ? Map<String, dynamic>.from(row['per_deck'] as Map)
+      if (theirs != null &&
+          (ours == null ||
+              (!theirs.isAfter(latestTrusted) && theirs.isAfter(ours)))) {
+        continue;
+      }
+      if (deckKey != null) {
+        perDeck ??= storedDecks is Map
+            ? Map<String, dynamic>.from(storedDecks)
             : <String, dynamic>{};
-        final deckKey = key.substring(_deckPrefix.length);
         final existing = perDeck[deckKey];
         final deck = existing is Map
             ? Map<String, dynamic>.from(existing)
@@ -154,7 +185,7 @@ class RecallPrefsPatch {
       } else {
         row[key] = entry.value;
       }
-      if (ours != null) stamps[key] = ours.toUtc().toIso8601String();
+      if (ours != null) stamps[stampKey] = ours.toUtc().toIso8601String();
     }
     if (perDeck != null) row['per_deck'] = perDeck;
     if (stamps.isNotEmpty) row[editedAtKey] = stamps;

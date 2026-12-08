@@ -192,32 +192,24 @@ class RecallPrefsController extends ChangeNotifier {
         } else {
           if (_ownerId != ownerId || api.currentUser?.id != ownerId) return;
           final versionAtSend = _version;
-          final Map<String, dynamic> accepted;
+          final Map<String, dynamic>? accepted;
           try {
-            if (pending.legacy) {
-              // An older build queued the whole object and cannot say which
-              // fields changed; replay it as it always was.
-              accepted = pending.value.toJson();
-              await api.saveRecallPrefs(accepted);
-            } else {
-              final receipt = await api.mergeRecallPrefs(ownerId, (cloud) {
-                if (_ownerId != ownerId || api.currentUser?.id != ownerId) {
-                  return null;
-                }
-                // A new row includes the whole local value. On a conflict
-                // the API calls this again with the current server value.
-                return pending.patch.applyTo(
-                  cloud ?? pending.value.toJson(),
-                  now: _clock(),
-                );
-              });
-              if (receipt == null) return;
-              accepted = receipt;
-            }
+            accepted = await api.mergeRecallPrefs(ownerId, (cloud) {
+              if (_ownerId != ownerId || api.currentUser?.id != ownerId) {
+                return null;
+              }
+              // A new row includes the whole local value. On a conflict
+              // the API calls this again with the current server value.
+              return pending.replayPatch.applyTo(
+                cloud ?? pending.value.toJson(),
+                now: _clock(),
+              );
+            });
           } catch (_) {
             debugPrint('Recall: prefs cloud write deferred (offline?)');
             return;
           }
+          if (accepted == null) return;
 
           // A newer update may have replaced the pending record while this
           // write was in flight. Clear only the edits the server accepted.
@@ -343,20 +335,18 @@ class RecallPrefsController extends ChangeNotifier {
         final pendingKey = pendingKeyForOwner(ownerId);
         final existingRaw = prefs.get(pendingKey);
         final existing = _decodePending(existingRaw);
-        if (existingRaw != null && (existing == null || existing.legacy)) {
-          // An older build's whole object (or an unreadable record) cannot
-          // say which fields it changed, including deck overrides it removed.
-          // Keep replacing it whole, as that build did, so none of its edits
-          // are lost; it replays whole once and later edits become patches.
-          await _setStringStrict(prefs, pendingKey, encoded);
-        } else {
-          final queued = existing?.patch ?? RecallPrefsPatch.empty;
-          await _setStringStrict(
-            prefs,
-            pendingKey,
-            _PendingPrefs(next, queued.followedBy(edit)).encode(),
-          );
-        }
+        final queued = existing?.patch ?? RecallPrefsPatch.empty;
+        // Keep the whole snapshot when an old or unreadable record cannot
+        // tell us what changed. Also keep the times of edits made this time.
+        await _setStringStrict(
+          prefs,
+          pendingKey,
+          _PendingPrefs(
+            next,
+            queued.followedBy(edit),
+            legacy: existing?.legacy ?? (existingRaw != null),
+          ).encode(),
+        );
       }
       await _setStringStrict(prefs, localKeyForOwner(ownerId), encoded);
       if (_ownerId == ownerId && _version == version) {
@@ -399,17 +389,18 @@ class RecallPrefsController extends ChangeNotifier {
       }
       final value = RecallPrefs.fromJson(decoded);
       final patch = decoded[_PendingPrefs.patchKey];
-      if (patch == null) {
-        return _PendingPrefs(
-          value,
-          RecallPrefsPatch.wholeValue(value),
-          legacy: true,
-        );
-      }
-      if (patch is! Map) {
+      final legacy = patch == null;
+      final edits = patch ?? decoded[_PendingPrefs.legacyEditsKey];
+      if (edits != null && edits is! Map) {
         throw const FormatException('Pending settings patch is malformed.');
       }
-      return _PendingPrefs(value, RecallPrefsPatch.fromJson(patch));
+      return _PendingPrefs(
+        value,
+        edits == null
+            ? RecallPrefsPatch.empty
+            : RecallPrefsPatch.fromJson(edits),
+        legacy: legacy,
+      );
     } catch (_) {
       debugPrint('Recall: pending prefs decode failed (non-fatal)');
       return null;
@@ -504,29 +495,34 @@ class RecallPrefsController extends ChangeNotifier {
     _hasStored = true;
     notifyListeners();
     final prefs = await _prefsLoader();
+    // Signed-in settings writes require an activated owner. This mirror has
+    // no owner and cannot safely be sent during startup or an account switch.
     await prefs.setString(localKey, jsonEncode(next.toJson()));
-    try {
-      await api.saveRecallPrefs(next.toJson());
-    } catch (_) {
-      debugPrint('Recall: prefs cloud write deferred (offline?)');
-    }
   }
 }
 
 /// One owner's pending settings record. It keeps the full latest local value
 /// (what this device shows, and what an older build would replay after a
-/// downgrade) next to the patch of fields this device changed, which is what
-/// this build sends.
+/// downgrade) next to the patch of fields this build changed. A legacy
+/// record must also replay its whole value for fields without edit times.
 class _PendingPrefs {
   static const patchKey = 'pending_patch';
+  // Older readers still see a whole pending value when they ignore this key.
+  static const legacyEditsKey = 'pending_legacy_edits';
 
   final RecallPrefs value;
   final RecallPrefsPatch patch;
 
-  /// An older build queued the whole object with no patch.
+  /// An older build queued the whole object before any edits in [patch].
   final bool legacy;
 
   const _PendingPrefs(this.value, this.patch, {this.legacy = false});
 
-  String encode() => jsonEncode({...value.toJson(), patchKey: patch.toJson()});
+  RecallPrefsPatch get replayPatch =>
+      legacy ? RecallPrefsPatch.wholeValue(value, edits: patch) : patch;
+
+  String encode() => jsonEncode({
+    ...value.toJson(),
+    (legacy ? legacyEditsKey : patchKey): patch.toJson(),
+  });
 }

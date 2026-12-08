@@ -99,7 +99,7 @@ class _PrefsApi extends RecallApi with FakeRecallPrefsMerge {
   }
 
   @override
-  Future<void> saveRecallPrefs(Map<String, dynamic> value) async {
+  Future<void> writePrefsRow(Map<String, dynamic> value) async {
     final copy = Map<String, dynamic>.from(value);
     saved.add(copy);
     cloud = copy;
