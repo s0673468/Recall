@@ -95,21 +95,14 @@ class RatingBar extends StatelessWidget {
               textAlign: TextAlign.center,
               style: HsType.label.copyWith(color: labelColor),
             ),
-            if (interval != null)
-              Text(
-                HouseFormat.duration(interval),
-                softWrap: false,
-                style: HsType.caption.copyWith(color: intervalColor),
-              )
-            else
-              // Keep the card in place when an interval becomes available.
-              SizedBox(
-                height:
-                    MediaQuery.textScalerOf(
-                      context,
-                    ).scale(HsType.caption.fontSize!) *
-                    HsType.caption.height!,
-              ),
+            // Lay out the same line before and after the interval appears,
+            // including the font's own line metrics at the current text scale.
+            Text(
+              interval == null ? ' ' : HouseFormat.duration(interval),
+              maxLines: 1,
+              softWrap: false,
+              style: HsType.caption.copyWith(color: intervalColor),
+            ),
           ],
         ),
       ),

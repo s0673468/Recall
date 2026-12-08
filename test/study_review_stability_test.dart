@@ -47,8 +47,10 @@ class _Controller extends ChangeNotifier implements ReviewController {
     notifyListeners();
   }
 
+  Map<Rating, Duration> intervals = const {};
+
   @override
-  Map<Rating, Duration> previewCurrentIntervals() => const {};
+  Map<Rating, Duration> previewCurrentIntervals() => intervals;
 
   @override
   Future<void> rate(
@@ -110,6 +112,85 @@ void main() {
       'MaterialIcons',
     )..addFont(rootBundle.load('fonts/MaterialIcons-Regular.otf'))).load();
   });
+  for (final (width, scale) in [(390.0, 1.0), (320.0, 2.0)]) {
+    testWidgets(
+      'Undo and rating bounds stay fixed on reveal at ${width}dp ${scale}x',
+      (tester) async {
+        tester.view.physicalSize = Size(width, 780);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        final controller = _Controller()
+          ..intervals = const {
+            Rating.again: Duration(minutes: 10),
+            Rating.hard: Duration(hours: 1, minutes: 30),
+            Rating.good: Duration(days: 3),
+            Rating.easy: Duration(days: 40),
+          };
+        controller.state = controller.state.copyWith(
+          deckFilter: 1,
+          decks: const [DeckRow(deckId: 1, name: 'Geometry practice')],
+          index: 1,
+        );
+        addTearDown(controller.dispose);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: buildHouseTheme(),
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(
+                context,
+              ).copyWith(textScaler: TextScaler.linear(scale)),
+              child: child!,
+            ),
+            home: Scaffold(
+              body: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: HsLayout.pageMargin,
+                ),
+                child: StudyScreen(controller: controller, nativeIos: false),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final undo = find.byKey(const Key('recall_study_undo'));
+        final ratings = [
+          for (final label in ['Again', 'Hard', 'Good', 'Easy'])
+            find.widgetWithText(FilledButton, label, skipOffstage: false),
+        ];
+        final reveal = find.text('Show answer');
+        await tester.ensureVisible(reveal);
+        await tester.pumpAndSettle();
+        final undoBefore = tester.getRect(undo);
+        final ratingsBefore = ratings.map(tester.getRect).toList();
+        expect(tester.widget<IconButton>(undo).onPressed, isNotNull);
+        expect(find.text('Good').hitTestable(), findsNothing);
+
+        await tester.tap(reveal);
+        await tester.pumpAndSettle();
+
+        expect(controller.state.showBack, isTrue);
+        expect(tester.getRect(undo), undoBefore);
+        expect(ratings.map(tester.getRect), orderedEquals(ratingsBefore));
+        expect(tester.getSize(undo).shortestSide, greaterThanOrEqualTo(48));
+        for (final rating in ratings) {
+          expect(tester.getSize(rating).shortestSide, greaterThanOrEqualTo(48));
+        }
+        await tester.ensureVisible(find.text('Easy'));
+        await tester.pumpAndSettle();
+        expect(
+          ratings.every((rating) => rating.hitTestable().evaluate().isNotEmpty),
+          isTrue,
+        );
+        expect(tester.takeException(), isNull);
+        await tester.pumpWidget(const SizedBox.shrink());
+      },
+    );
+  }
+
   for (final (size, scale) in [
     (const Size(390, 844), 1.0),
     (const Size(320, 740), 1.0),

@@ -16,23 +16,42 @@ class RecallSignInScreen extends StatefulWidget {
 class _RecallSignInScreenState extends State<RecallSignInScreen> {
   final _email = TextEditingController();
   final _password = TextEditingController();
+  final _emailFocus = FocusNode();
+  final _passwordFocus = FocusNode();
+  String? _validationMessage;
 
   @override
   void dispose() {
     _email.dispose();
     _password.dispose();
+    _emailFocus.dispose();
+    _passwordFocus.dispose();
     super.dispose();
   }
 
   Future<void> _submit() async {
+    if (widget.controller.state.authSubmitting) return;
     final email = _email.text.trim();
     final password = _password.text;
-    if (widget.controller.state.authSubmitting ||
-        email.isEmpty ||
-        password.isEmpty) {
+    if (email.isEmpty || password.isEmpty) {
+      setState(() {
+        _validationMessage = email.isEmpty && password.isEmpty
+            ? 'Enter your email and password.'
+            : email.isEmpty
+            ? 'Enter your email.'
+            : 'Enter your password.';
+      });
+      (email.isEmpty ? _emailFocus : _passwordFocus).requestFocus();
       return;
     }
+    _clearValidation();
     await widget.controller.signIn(email: email, password: password);
+  }
+
+  void _clearValidation() {
+    if (_validationMessage != null) {
+      setState(() => _validationMessage = null);
+    }
   }
 
   @override
@@ -47,6 +66,7 @@ class _RecallSignInScreenState extends State<RecallSignInScreen> {
               listenable: widget.controller,
               builder: (context, _) {
                 final state = widget.controller.state;
+                final error = _validationMessage ?? state.error;
                 return Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
@@ -69,6 +89,8 @@ class _RecallSignInScreenState extends State<RecallSignInScreen> {
                             child: TextField(
                               key: const Key('recall_sign_in_email'),
                               controller: _email,
+                              focusNode: _emailFocus,
+                              onChanged: (_) => _clearValidation(),
                               keyboardType: TextInputType.emailAddress,
                               autocorrect: false,
                               enableSuggestions: false,
@@ -87,6 +109,8 @@ class _RecallSignInScreenState extends State<RecallSignInScreen> {
                             child: TextField(
                               key: const Key('recall_sign_in_password'),
                               controller: _password,
+                              focusNode: _passwordFocus,
+                              onChanged: (_) => _clearValidation(),
                               obscureText: true,
                               autofillHints: const [AutofillHints.password],
                               onSubmitted: (_) => _submit(),
@@ -107,14 +131,14 @@ class _RecallSignInScreenState extends State<RecallSignInScreen> {
                                 HsType.caption.height! *
                                 4,
                             child: SingleChildScrollView(
-                              child: state.error == null
+                              child: error == null
                                   ? const SizedBox.shrink()
                                   : Padding(
                                       padding: const EdgeInsets.only(
                                         top: HsSpace.relatedLines,
                                       ),
                                       child: HouseStatusBanner(
-                                        message: state.error!,
+                                        message: error,
                                         status: HouseStatus.danger,
                                       ),
                                     ),
