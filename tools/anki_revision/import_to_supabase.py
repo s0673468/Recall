@@ -55,6 +55,7 @@ FSRS_SETTINGS_KEY = "fsrs_params"
 SCHEDULE_COLUMNS = (
     "stability", "difficulty", "state", "due", "reps", "lapses", "last_review"
 )
+NOTE_CONTENT_COLUMNS = ("deck_id", "mid", "front", "back", "tags", "has_latex", "deleted")
 SNAPSHOT_ATTEMPTS = 3
 
 
@@ -277,6 +278,12 @@ def _same_schedule(row, schedule):
     return True
 
 
+def _same_values(row, payload, columns):
+    # SQLite payloads and PostgREST JSON use the same scalar types here.
+    # Compare the written values exactly, including whitespace in text.
+    return all(row.get(column) == payload[column] for column in columns)
+
+
 def _snapshot_file_state(path):
     """Detect writes, replacement, and appearance/disappearance of a WAL."""
     try:
@@ -335,7 +342,7 @@ def _read_payloads():
 
 
 def run(sb):
-    """Do the one-way upsert against an already-built Supabase client."""
+    """Import changed desktop rows through an already-built Supabase client."""
     # Capture possible removals before the local snapshot. Decks published by
     # another import after this point must not become our cleanup candidates.
     previous_decks = _fetch_all(
@@ -343,8 +350,38 @@ def run(sb):
     )
     decks, notes, card_seed, fsrs_settings = _read_payloads()
 
-    sb.table("decks").upsert(decks, on_conflict="user_id,deck_id").execute()
-    sb.table("notes").upsert(notes, on_conflict="user_id,guid").execute()
+    cloud_decks = {
+        row["deck_id"]: row
+        for row in _fetch_all(sb, "decks", "deck_id,name,deleted", user_id=USER_ID)
+    }
+    deck_rows = [
+        deck
+        for deck in decks
+        if not _same_values(cloud_decks.get(deck["deck_id"], {}), deck, ("name", "deleted"))
+    ]
+    if deck_rows:
+        sb.table("decks").upsert(deck_rows, on_conflict="user_id,deck_id").execute()
+
+    cloud_notes = {
+        row["guid"]: row
+        for row in _fetch_all(
+            sb,
+            "notes",
+            ",".join(("guid", "anki_mod") + NOTE_CONTENT_COLUMNS),
+            user_id=USER_ID,
+        )
+    }
+    changed_content = set()
+    note_rows = []
+    for note in notes:
+        guid = note["guid"]
+        current = cloud_notes.get(guid, {})
+        if not _same_values(current, note, NOTE_CONTENT_COLUMNS):
+            changed_content.add(guid)
+        if guid in changed_content or current.get("anki_mod") != note["anki_mod"]:
+            note_rows.append(note)
+    if note_rows:
+        sb.table("notes").upsert(note_rows, on_conflict="user_id,guid").execute()
     if fsrs_settings and not _fetch_all(
         sb,
         "user_settings",
@@ -354,23 +391,12 @@ def run(sb):
     ):
         sb.table("user_settings").insert(fsrs_settings).execute()
 
-    note_ids = {
-        r["guid"]: r["id"] for r in _fetch_all(sb, "notes", "id,guid", user_id=USER_ID)
-    }
-    seen = {
-        r["guid"]
-        for r in _fetch_all(sb, "cards", "guid", user_id=USER_ID, cloud_seen=True)
-    }
-    unseen = {
-        r["guid"]: r
-        for r in _fetch_all(
-            sb,
-            "cards",
-            ",".join(("guid",) + SCHEDULE_COLUMNS),
-            user_id=USER_ID,
-            cloud_seen=False,
+    note_ids = {guid: row["id"] for guid, row in cloud_notes.items()}
+    if any(note["guid"] not in note_ids for note in note_rows):
+        note_ids.update(
+            (row["guid"], row["id"])
+            for row in _fetch_all(sb, "notes", "id,guid", user_id=USER_ID)
         )
-    }
 
     # `suspended` shipped in migration 002; probe so a not-yet-migrated cloud
     # (e.g. the autosync job racing the migration) degrades to the old payload
@@ -381,6 +407,19 @@ def run(sb):
     except Exception:
         has_suspended = False
         print("note: cards.suspended column absent — skipping suspension sync")
+
+    link_columns = ("note_id", "deleted")
+    if has_suspended:
+        link_columns += ("suspended",)
+    cloud_cards = {
+        row["guid"]: row
+        for row in _fetch_all(
+            sb,
+            "cards",
+            ",".join(("guid", "cloud_seen") + link_columns + SCHEDULE_COLUMNS),
+            user_id=USER_ID,
+        )
+    }
 
     # Homogeneous writes: PostgREST derives the column list from the payload,
     # so mixing full rows with base-only rows either nulls out scheduling on seen
@@ -398,15 +437,18 @@ def run(sb):
         }
         if has_suspended:
             base["suspended"] = seed["suspended"]
-        schedule = {k: seed[k] for k in SCHEDULE_COLUMNS}
-        if guid in seen:
-            link_rows.append(base)
-        elif guid in unseen:
-            link_rows.append(base)
-            if not _same_schedule(unseen[guid], schedule):
-                reseed.append((guid, schedule))
-        else:
+        current = cloud_cards.get(guid)
+        if current is None:
+            schedule = {k: seed[k] for k in SCHEDULE_COLUMNS}
             new_rows.append({**base, **schedule})
+            continue
+        # Note content changes also move the card's confirmation version.
+        if guid in changed_content or not _same_values(current, base, link_columns):
+            link_rows.append(base)
+        if current["cloud_seen"] is False:
+            schedule = {k: seed[k] for k in SCHEDULE_COLUMNS}
+            if not _same_schedule(current, schedule):
+                reseed.append((guid, schedule))
     if new_rows:
         # Insert only: a row created since the read is left untouched.
         sb.table("cards").upsert(
@@ -423,14 +465,15 @@ def run(sb):
         ).eq("cloud_seen", False).execute()
 
     live = {n["guid"] for n in notes}
-    stale = [g for g in note_ids if g not in live]
-    if stale:
-        sb.table("notes").update({"deleted": True}).eq("user_id", USER_ID).in_(
-            "guid", stale
-        ).execute()
-        sb.table("cards").update({"deleted": True}).eq("user_id", USER_ID).in_(
-            "guid", stale
-        ).execute()
+    stale = [guid for guid in cloud_notes if guid not in live]
+    for table, rows in (("notes", cloud_notes), ("cards", cloud_cards)):
+        pending = [
+            guid for guid in stale if guid in rows and rows[guid]["deleted"] is False
+        ]
+        if pending:
+            sb.table(table).update({"deleted": True}).eq("user_id", USER_ID).eq(
+                "deleted", False
+            ).in_("guid", pending).execute()
 
     # Deck identity survives renames/moves. Hide absent decks without removing
     # their rows/history, but only if no other import has touched them since
@@ -444,7 +487,9 @@ def run(sb):
 
     seeded = len(new_rows) + len(reseed)
     print(
-        f"decks={len(decks)} notes={len(notes)} cards_seeded={seeded} stale={len(stale)}"
+        f"decks={len(decks)} notes={len(notes)} cards_seeded={seeded} stale={len(stale)} "
+        f"decks_written={len(deck_rows)} notes_written={len(note_rows)} "
+        f"cards_linked={len(link_rows)}"
     )
 
 

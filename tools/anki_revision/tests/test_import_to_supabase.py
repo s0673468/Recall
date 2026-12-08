@@ -11,6 +11,7 @@ import contextlib
 import io
 import json
 import sqlite3
+import struct
 import sys
 import tempfile
 import unittest
@@ -294,12 +295,20 @@ class FakeSupabase:
         self.after_select = None
         self.before_write = None
         self.updates = []
+        self.writes = []
+        self.version = 0
 
     def table(self, name):
         return FakeQuery(self, name)
 
+    def timestamp(self):
+        self.version += 1
+        return f"2026-10-22T00:00:00.{self.version:06d}+00:00"
+
     def add(self, table, row):
-        row = {"id": self.next_id[table], **row}
+        if table == "cards":
+            row = {"cloud_seen": False, **row}
+        row = {"id": self.next_id[table], "updated_at": self.timestamp(), **row}
         self.next_id[table] = row["id"] + 1
         self.tables[table].append(row)
         return row
@@ -308,6 +317,7 @@ class FakeSupabase:
         heap = self.tables[table]
         heap.remove(row)
         row.update(values)
+        row["updated_at"] = self.timestamp()
         heap.append(row)
 
     def run(self, query: FakeQuery):
@@ -324,6 +334,7 @@ class FakeSupabase:
             if self.after_select:
                 self.after_select(query, page)
             return page
+        self.writes.append(query)
         if self.before_write:
             self.before_write(query)
         if query.action == "insert":
@@ -403,7 +414,7 @@ class RunTest(unittest.TestCase):
             def phone_reviews_first_card(query, page):
                 if (
                     query.table_name == "cards"
-                    and query.columns.split(",")[-1] == "guid"
+                    and "cloud_seen" in query.columns.split(",")
                     and page
                     and query.start == 0
                 ):
@@ -419,6 +430,7 @@ class RunTest(unittest.TestCase):
             ):
                 importer.run(sb)
 
+            self.assertIsNone(sb.after_select)
             for row in sb.tables["cards"]:
                 with self.subTest(guid=row["guid"]):
                     self.assertEqual(row["stability"], 41.0)
@@ -533,6 +545,159 @@ class RunTest(unittest.TestCase):
                 payload for table, payload in sb.updates if "stability" in payload
             ]
             self.assertEqual(len(scheduled), 1)
+            (seeds,) = [
+                query
+                for query in sb.writes
+                if query.table_name == "cards"
+                and query.action == "upsert"
+                and query.ignore_duplicates
+            ]
+            self.assertEqual([row["guid"] for row in seeds.payload], [fresh])
+            (links,) = [
+                query
+                for query in sb.writes
+                if query.table_name == "cards"
+                and query.action == "upsert"
+                and not query.ignore_duplicates
+            ]
+            for payload in links.payload:
+                self.assertTrue(set(importer.SCHEDULE_COLUMNS).isdisjoint(payload))
+
+
+class ChangedRowsTest(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        self.collection = Collection(self.root / "collection.anki2")
+        self.addCleanup(self.collection.con.close)
+        self.first = self.collection.card(1, ctype=2, queue=2, due=100)
+        self.collection.card(2, ctype=2, queue=2, due=100)
+        params = b"\x32\x54" + struct.pack("<21f", *([1.0] * 21))
+        self.collection.con.execute(
+            "INSERT INTO deck_config VALUES (1, 'Home', ?)", (params,)
+        )
+        self.cloud = FakeSupabase(max_rows=2)
+        self.run_import()
+        self.assertEqual(len(self.cloud.tables["user_settings"]), 1)
+
+    def run_import(self):
+        self.collection.con.commit()
+        self.cloud.writes.clear()
+        with (
+            mock.patch.object(importer, "LIVE_DB", str(self.collection.path)),
+            mock.patch.object(tempfile, "tempdir", str(self.root)),
+            contextlib.redirect_stdout(io.StringIO()) as output,
+        ):
+            importer.run(self.cloud)
+        return output.getvalue()
+
+    def timestamps(self):
+        return {
+            (table, row.get("guid", row.get("deck_id", row["id"]))): row["updated_at"]
+            for table, rows in self.cloud.tables.items()
+            for row in rows
+        }
+
+    def versions(self):
+        tags = {row["guid"]: row["tags"] for row in self.cloud.tables["notes"]}
+        return {
+            row["guid"]: (row["updated_at"], tags[row["guid"]])
+            for row in self.cloud.tables["cards"]
+        }
+
+    def assert_delta(self, before, rows, writes):
+        after = self.timestamps()
+        self.assertEqual(after.keys(), before.keys())
+        self.assertEqual({key for key in after if after[key] != before[key]}, rows)
+        self.assertEqual([(q.table_name, q.action) for q in self.cloud.writes], writes)
+
+    def test_unchanged_import_leaves_every_timestamp_and_confirmation_version(self):
+        before, versions = self.timestamps(), self.versions()
+
+        summary = self.run_import()
+
+        self.assert_delta(before, set(), [])
+        self.assertEqual(self.versions(), versions)
+        self.assertIn("decks=3 notes=2 cards_seeded=0 stale=0", summary)
+        self.assertIn("decks_written=0 notes_written=0 cards_linked=0", summary)
+
+    def test_front_edit_only_invalidates_its_card_confirmation(self):
+        before, versions = self.timestamps(), self.versions()
+        self.collection.con.execute(
+            "UPDATE notes SET flds = ?, mod = mod + 1 WHERE id = 1",
+            (" Front edited?\x1fBack 1.",),
+        )
+
+        self.run_import()
+
+        self.assert_delta(
+            before, {("notes", self.first), ("cards", self.first)},
+            [("notes", "upsert"), ("cards", "upsert")],
+        )
+        after = self.versions()
+        self.assertEqual(
+            {guid for guid in after if after[guid] != versions[guid]}, {self.first}
+        )
+        self.assertEqual(self.cloud.tables["notes"][-1]["front"], " Front edited?")
+
+    def test_tag_suspension_rename_and_mod_updates_touch_only_affected_rows(self):
+        changes = (
+            ("UPDATE notes SET tags = ' test ' WHERE id = 1", [
+                ("notes", self.first), ("cards", self.first),
+            ]),
+            ("UPDATE cards SET queue = -1 WHERE id = 1", [("cards", self.first)]),
+            ("UPDATE decks SET name = 'Renamed' WHERE id = 1", [("decks", 1)]),
+            ("UPDATE notes SET mod = mod + 1 WHERE id = 1", [("notes", self.first)]),
+        )
+        for statement, rows in changes:
+            with self.subTest(statement=statement):
+                before = self.timestamps()
+                self.collection.con.execute(statement)
+
+                self.run_import()
+
+                self.assert_delta(
+                    before, set(rows), [(table, "upsert") for table, _ in rows]
+                )
+        self.assertEqual(self.versions()[self.first][1], "test")
+        self.assertTrue(self.cloud.tables["cards"][-1]["suspended"])
+        self.assertEqual(self.cloud.tables["decks"][-1]["name"], "Renamed")
+
+    def test_note_deletion_only_tombstones_its_note_and_card_once(self):
+        before = self.timestamps()
+        self.collection.con.execute("DELETE FROM cards WHERE nid = 1")
+        self.collection.con.execute("DELETE FROM notes WHERE id = 1")
+
+        self.run_import()
+
+        self.assert_delta(
+            before, {("notes", self.first), ("cards", self.first)},
+            [("notes", "update"), ("cards", "update")],
+        )
+        for table in ("notes", "cards"):
+            self.assertTrue(self.cloud.tables[table][-1]["deleted"])
+
+        before = self.timestamps()
+        self.run_import()
+        self.assert_delta(before, set(), [])
+
+    def test_stale_cleanup_does_not_rewrite_a_concurrent_tombstone(self):
+        self.collection.con.execute("DELETE FROM cards WHERE nid = 1")
+        self.collection.con.execute("DELETE FROM notes WHERE id = 1")
+        note = next(row for row in self.cloud.tables["notes"] if row["guid"] == self.first)
+        tombstones = []
+
+        def tombstone_before_update(query):
+            if query.table_name == "notes":
+                self.cloud.rewrite("notes", note, {"deleted": True})
+                tombstones.append(note["updated_at"])
+
+        self.cloud.before_write = tombstone_before_update
+        self.run_import()
+
+        self.assertEqual(tombstones, [note["updated_at"]])
+        self.assertTrue(self.cloud.tables["cards"][-1]["deleted"])
 
 
 if __name__ == "__main__":

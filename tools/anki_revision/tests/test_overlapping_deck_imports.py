@@ -10,28 +10,6 @@ from unittest import mock
 from test_import_to_supabase import Collection, FakeSupabase, importer
 
 
-class TimestampedSupabase(FakeSupabase):
-    """Model the decks table's default and touch_updated_at trigger."""
-
-    def __init__(self):
-        super().__init__(max_rows=2)
-        self.version = 0
-
-    def timestamp(self):
-        self.version += 1
-        return f"2026-10-22T00:00:00.{self.version:06d}+00:00"
-
-    def add(self, table, row):
-        if table == "decks":
-            row = {**row, "updated_at": self.timestamp()}
-        return super().add(table, row)
-
-    def rewrite(self, table, row, values):
-        if table == "decks":
-            values = {**values, "updated_at": self.timestamp()}
-        super().rewrite(table, row, values)
-
-
 class OverlappingDeckImportsTest(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory(dir=Path.cwd())
@@ -40,7 +18,7 @@ class OverlappingDeckImportsTest(unittest.TestCase):
         self.collection = Collection(self.root / "synthetic.anki2")
         self.addCleanup(self.collection.con.close)
         self.collection.con.execute("DELETE FROM decks WHERE id != 1")
-        self.cloud = TimestampedSupabase()
+        self.cloud = FakeSupabase(max_rows=2)
         self.owner = "synthetic-owner"
 
     def run_import(self):
@@ -63,6 +41,7 @@ class OverlappingDeckImportsTest(unittest.TestCase):
 
     def publish_newer_snapshot(self):
         self.cloud.before_write = None
+        self.cloud.after_select = None
         self.collection.con.execute("INSERT INTO decks VALUES (2, 'New empty deck')")
         self.run_import()
 
@@ -77,13 +56,14 @@ class OverlappingDeckImportsTest(unittest.TestCase):
     def test_newer_imports_new_empty_deck_survives_older_cleanup(self):
         stale = self.add_cloud_deck(3)
 
-        def overlap(query):
-            if query.table_name == "notes" and query.action == "upsert":
+        def overlap(query, _page):
+            if query.table_name == "notes":
                 self.publish_newer_snapshot()
 
-        self.cloud.before_write = overlap
+        self.cloud.after_select = overlap
         self.run_import()
 
+        self.assertIsNone(self.cloud.after_select)
         self.assert_newer_deck_is_visible()
         self.assertTrue(stale["deleted"])
 
@@ -91,13 +71,14 @@ class OverlappingDeckImportsTest(unittest.TestCase):
         deck = self.add_cloud_deck(2)
         identity = deck["id"]
 
-        def overlap(query):
-            if query.table_name == "notes" and query.action == "upsert":
+        def overlap(query, _page):
+            if query.table_name == "notes":
                 self.publish_newer_snapshot()
 
-        self.cloud.before_write = overlap
+        self.cloud.after_select = overlap
         self.run_import()
 
+        self.assertIsNone(self.cloud.after_select)
         self.assert_newer_deck_is_visible()
         self.assertEqual(deck["id"], identity)
 
