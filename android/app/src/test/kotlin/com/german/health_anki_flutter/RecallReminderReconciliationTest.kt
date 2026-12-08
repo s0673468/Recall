@@ -6,6 +6,7 @@ import android.content.ContextWrapper
 import android.content.SharedPreferences
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import java.time.Instant
@@ -102,6 +103,8 @@ class RecallReminderReconciliationTest {
         val replacement = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
         val prefs = context.getSharedPreferences("recall_reminder", Context.MODE_PRIVATE)
         val main = Looper.getMainLooper()
+        nowMillis = at(0, 0, day = 24) - 1
+        assertTrue(SystemClock.setCurrentTimeMillis(nowMillis))
         for ((method, args) in listOf("setOwner" to null, "cancel" to null)) {
             RecallReminderScheduler.setOwner(context, owner)
             apply(settings.copy(dueCount = 12, dueCountUpdatedAt = nowMillis))
@@ -138,7 +141,8 @@ class RecallReminderReconciliationTest {
                                     if (stallFirstCommit.getAndSet(false)) {
                                         assertFalse("Storage commit ran on Android's main thread", Looper.myLooper() == main)
                                         writeEntered.countDown()
-                                        check(releaseWrite.await(5, SECONDS))
+                                        // The test releases the write in finally, even if an assertion fails.
+                                        releaseWrite.await()
                                     }
                                     return editor.commit()
                                 }
@@ -156,7 +160,7 @@ class RecallReminderReconciliationTest {
                     "minute" to 0,
                     "dueCount" to 7,
                     "studiedToday" to false,
-                    "dueCountUpdatedAt" to System.currentTimeMillis(),
+                    "dueCountUpdatedAt" to nowMillis,
                     "ownerKey" to replacement,
                 ))
                 var mainResponded = false
