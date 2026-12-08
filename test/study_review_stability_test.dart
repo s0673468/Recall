@@ -112,7 +112,7 @@ void main() {
       'MaterialIcons',
     )..addFont(rootBundle.load('fonts/MaterialIcons-Regular.otf'))).load();
   });
-  for (final (width, scale) in [(390.0, 1.0), (320.0, 2.0)]) {
+  for (final (width, scale) in [(360.0, 1.0), (390.0, 1.0), (320.0, 2.0)]) {
     testWidgets(
       'Undo and rating bounds stay fixed on reveal at ${width}dp ${scale}x',
       (tester) async {
@@ -149,7 +149,11 @@ void main() {
                 padding: const EdgeInsets.symmetric(
                   horizontal: HsLayout.pageMargin,
                 ),
-                child: StudyScreen(controller: controller, nativeIos: false),
+                child: StudyScreen(
+                  controller: controller,
+                  nativeIos: false,
+                  onOpenSettings: () {},
+                ),
               ),
             ),
           ),
@@ -161,6 +165,10 @@ void main() {
           for (final label in ['Again', 'Hard', 'Good', 'Easy'])
             find.widgetWithText(FilledButton, label, skipOffstage: false),
         ];
+        final like = find.byKey(const Key('recall_flag_like'));
+        final dislike = find.byKey(const Key('recall_flag_dislike'));
+        expect(like, findsNothing);
+        expect(dislike, findsNothing);
         final reveal = find.text('Show answer');
         await tester.ensureVisible(reveal);
         await tester.pumpAndSettle();
@@ -173,6 +181,8 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(controller.state.showBack, isTrue);
+        expect(like, findsOneWidget);
+        expect(dislike, findsOneWidget);
         expect(tester.getRect(undo), undoBefore);
         expect(ratings.map(tester.getRect), orderedEquals(ratingsBefore));
         expect(tester.getSize(undo).shortestSide, greaterThanOrEqualTo(48));

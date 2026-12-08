@@ -178,6 +178,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     ),
     DecksScreen(
       onSearchCards: _openCardSearch,
+      onOpenSettings: _openSettings,
       key: _decksKey,
       store: widget.controller.store,
       controller: widget.controller,
@@ -188,8 +189,18 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
         _selectIndex(0);
       },
     ),
-    StatsScreen(key: _statsKey, api: widget.api, controller: widget.controller),
-    ReadScreen(key: _readKey, api: widget.api, store: widget.controller.store),
+    StatsScreen(
+      key: _statsKey,
+      api: widget.api,
+      controller: widget.controller,
+      onOpenSettings: _openSettings,
+    ),
+    ReadScreen(
+      key: _readKey,
+      api: widget.api,
+      store: widget.controller.store,
+      onOpenSettings: _openSettings,
+    ),
   ];
 
   void _selectIndex(int index) {

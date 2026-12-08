@@ -35,6 +35,72 @@ Widget _host(Widget child) => MaterialApp(
 );
 
 void main() {
+  testWidgets(
+    'inline math has TeX spacing, reading color and a baseline at 2x',
+    (tester) async {
+      const color = Color(0xffbcc4c7);
+
+      Future<void> pumpMath(String expression) => tester.pumpWidget(
+        _host(
+          Builder(
+            builder: (context) => MediaQuery(
+              data: MediaQuery.of(
+                context,
+              ).copyWith(textScaler: const TextScaler.linear(2)),
+              child: CardFace(
+                html: 'In the equation \\($expression\\), each term matters.',
+                hasLatex: true,
+                style: const TextStyle(fontSize: 18, color: color),
+                selectable: false,
+              ),
+            ),
+          ),
+        ),
+      );
+
+      Future<double> mathWidth(String expression) async {
+        await pumpMath(expression);
+        final math = find.byType(Math);
+        expect(math, findsOneWidget);
+        final options = tester.widget<Math>(math).options!;
+        expect(options.color, color);
+        expect(options.mathFontOptions!.fontFamily, 'SansSerif');
+        expect(options.mathFontOptions!.fontWeight, FontWeight.normal);
+        final richText = tester.widget<Text>(
+          find
+              .descendant(
+                of: find.byType(CardFace),
+                matching: find.byType(Text),
+              )
+              .first,
+        );
+        final span = (richText.textSpan! as TextSpan).children!
+            .whereType<WidgetSpan>()
+            .single;
+        expect(span.alignment, PlaceholderAlignment.baseline);
+        expect(span.baseline, TextBaseline.alphabetic);
+        expect(tester.takeException(), isNull);
+        return tester.getSize(math).width;
+      }
+
+      final x = await mathWidth('x');
+      final y = await mathWidth('y');
+      for (final operator in ['=', '+']) {
+        final operatorWidth = await mathWidth(operator);
+        expect(
+          await mathWidth('x${operator}y'),
+          greaterThan(x + operatorWidth + y),
+        );
+      }
+
+      await pumpMath(List.filled(8, 'x=y+z').join('+'));
+      final wrapped = find.byType(Wrap);
+      expect(wrapped, findsOneWidget);
+      expect(tester.getSize(wrapped).width * 2, lessThanOrEqualTo(320));
+      expect(tester.takeException(), isNull);
+    },
+  );
+
   group('CardFace rich HTML', () {
     testWidgets('absolute https <img> renders the signed-in owner image', (
       tester,

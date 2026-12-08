@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fsrs/fsrs.dart' show Rating;
 import 'package:house_style/house_style.dart';
@@ -12,6 +13,7 @@ import 'package:health_anki_flutter/features/review/domain/stats_models.dart';
 import 'package:health_anki_flutter/features/review/presentation/screens/study_screen.dart';
 import 'package:health_anki_flutter/features/review/presentation/widgets/rating_bar.dart';
 import 'package:health_anki_flutter/features/settings/application/recall_prefs_controller.dart';
+import 'package:health_anki_flutter/features/settings/presentation/screens/settings_screen.dart';
 import 'package:health_anki_flutter/navigation/app_shell.dart';
 import 'package:health_anki_flutter/navigation/recall_deep_links.dart';
 
@@ -134,6 +136,45 @@ void main() {
     await tester.tap(find.descendant(of: chrome, matching: find.text(label)));
     await tester.pumpAndSettle();
   }
+
+  testWidgets('each phone tab opens Settings at 320 dp with 2x text', (
+    tester,
+  ) async {
+    final controller = await pumpShell(
+      tester,
+      size: const Size(320, 780),
+      isWeb: false,
+      nativeAndroid: true,
+      textScale: 2,
+    );
+    final prefs = tester.widget<AppShell>(find.byType(AppShell)).prefs;
+    await prefs.activateOwner(controller.currentUser!.id);
+    await tester.pumpAndSettle();
+
+    for (final tab in ['Study', 'Decks', 'Stats', 'Read']) {
+      await select(tester, tab);
+      final button = find.widgetWithIcon(IconButton, Icons.settings_outlined);
+      expect(button.hitTestable(), findsOneWidget, reason: tab);
+      expect(tester.getSize(button).shortestSide, greaterThanOrEqualTo(48));
+      final label = find.bySemanticsLabel('Settings');
+      expect(label, findsOneWidget, reason: tab);
+      expect(
+        tester
+            .getSemantics(label)
+            .getSemanticsData()
+            .hasAction(SemanticsAction.tap),
+        isTrue,
+      );
+      await tester.tap(button);
+      await tester.pumpAndSettle();
+      expect(find.byType(SettingsScreen), findsOneWidget);
+      expect(find.text('Memory target'), findsOneWidget);
+      tester.state<NavigatorState>(find.byType(Navigator)).pop();
+      await tester.pumpAndSettle();
+      expect(button.hitTestable(), findsOneWidget, reason: tab);
+    }
+    expect(tester.takeException(), isNull);
+  });
 
   void expectCompanion(
     WidgetTester tester, {

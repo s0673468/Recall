@@ -9,6 +9,7 @@ import 'package:fsrs/fsrs.dart' show Rating;
 import '../../../../theme/ui_tokens.dart';
 import '../../../../core/platform/recall_platform.dart';
 import '../../../../core/widgets/recall_content_swap.dart';
+import '../../../../core/widgets/recall_surfaces.dart';
 import '../../application/review_controller.dart';
 import '../../data/local_review_preferences.dart';
 import '../../data/local_review_store.dart';
@@ -26,7 +27,7 @@ class StudyScreen extends StatelessWidget {
   final RecallApi? api;
   final LocalReviewStore? store;
 
-  /// Opens settings from the secondary-actions menu.
+  /// Opens settings from the header or secondary-actions menu.
   final VoidCallback? onOpenSettings;
   final bool? nativeIos;
 
@@ -89,17 +90,30 @@ class StudyScreen extends StatelessWidget {
     return KeyEventResult.handled;
   }
 
-  VoidCallback? _headerSettings(BuildContext context) =>
+  VoidCallback? _directSettings(BuildContext context) =>
       MediaQuery.sizeOf(context).width >= HsLayout.railFrom &&
           context.findAncestorWidgetOfExactType<HouseScaffold>() != null
       ? null
       : onOpenSettings;
+
+  Widget _withStatusHeader(BuildContext context, Widget child) {
+    final open = _directSettings(context);
+    if (open == null) return child;
+    return Column(
+      children: [
+        RecallTabHeader(title: 'Study', onOpenSettings: open),
+        Expanded(child: child),
+      ],
+    );
+  }
 
   Widget _completed(BuildContext context, Widget child) => Column(
     children: [
       Row(
         children: [
           Expanded(child: Text('Study', style: HsType.pageTitle)),
+          if (_directSettings(context) case final open?)
+            RecallSettingsButton(onPressed: open),
           IconButton(
             tooltip: 'More options',
             icon: const Icon(Icons.more_horiz, size: HsHeader.iconSize),
@@ -107,7 +121,7 @@ class StudyScreen extends StatelessWidget {
               context,
               controller,
               nativeIos: nativeIos ?? recallRunsAsNativeIos(),
-              onOpenSettings: _headerSettings(context),
+              onOpenSettings: onOpenSettings,
             ),
           ),
         ],
@@ -167,22 +181,28 @@ class StudyScreen extends StatelessWidget {
             : null;
 
         if (s.loading) {
-          return const RecallContentSwap(
-            child: Center(
-              key: ValueKey('study_loading'),
-              child: CircularProgressIndicator(),
+          return _withStatusHeader(
+            context,
+            const RecallContentSwap(
+              child: Center(
+                key: ValueKey('study_loading'),
+                child: CircularProgressIndicator(),
+              ),
             ),
           );
         }
         if (s.error != null && s.queue.isEmpty) {
-          return RecallContentSwap(
-            child: _Message(
-              key: const ValueKey('study_error'),
-              icon: Icons.cloud_off_outlined,
-              title: 'Could not load',
-              subtitle: s.error!,
-              action: 'Retry',
-              onAction: controller.refresh,
+          return _withStatusHeader(
+            context,
+            RecallContentSwap(
+              child: _Message(
+                key: const ValueKey('study_error'),
+                icon: Icons.cloud_off_outlined,
+                title: 'Could not load',
+                subtitle: s.error!,
+                action: 'Retry',
+                onAction: controller.refresh,
+              ),
             ),
           );
         }
@@ -294,11 +314,12 @@ class StudyScreen extends StatelessWidget {
               : () => unawaited(
                   _absorbRefusedSave(controller.hideCurrent('dislike')),
                 ),
+          onSettings: _directSettings(context),
           onMore: () => _showStudyOptions(
             context,
             controller,
             nativeIos: nativeIos ?? recallRunsAsNativeIos(),
-            onOpenSettings: _headerSettings(context),
+            onOpenSettings: onOpenSettings,
           ),
           onSession: () => _showSessionOptions(
             context,
@@ -471,6 +492,7 @@ class _Header extends StatelessWidget {
   final bool liked;
   final String? notice;
   final VoidCallback onMore;
+  final VoidCallback? onSettings;
   final VoidCallback onSession;
   const _Header({
     required this.title,
@@ -481,6 +503,7 @@ class _Header extends StatelessWidget {
     required this.offline,
     required this.pendingSync,
     required this.onMore,
+    this.onSettings,
     this.syncErrors = 0,
     this.serverError = false,
     required this.onSession,
@@ -512,7 +535,8 @@ class _Header extends StatelessWidget {
       LayoutBuilder(
         builder: (context, constraints) {
           final stackActions =
-              constraints.maxWidth < 340 ||
+              constraints.maxWidth <
+                  340 + (onSettings == null ? 0 : HsLayout.touchTarget) ||
               MediaQuery.textScalerOf(context).scale(1) > 1.3;
           final heading = Text(
             key: const Key('recall_study_title'),
@@ -585,6 +609,12 @@ class _Header extends StatelessWidget {
               onPressed: onDislike,
             ),
           ];
+          final settings = onSettings == null
+              ? null
+              : FocusTraversalOrder(
+                  order: const NumericFocusOrder(4),
+                  child: RecallSettingsButton(onPressed: onSettings!),
+                );
           final actions = [
             // Keep the title width fixed so it can't rewrap and move Undo
             // when the answer makes the feedback buttons available.
@@ -610,13 +640,17 @@ class _Header extends StatelessWidget {
                       heading,
                       Row(
                         mainAxisAlignment: MainAxisAlignment.end,
-                        children: actions,
+                        children: [
+                          if (settings != null) ...[settings, const Spacer()],
+                          ...actions,
+                        ],
                       ),
                     ],
                   )
                 : Row(
                     children: [
                       Expanded(child: heading),
+                      ?settings,
                       ...actions,
                     ],
                   ),

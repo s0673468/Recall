@@ -3,7 +3,7 @@
 /// never the device zone; keep this rule aligned with Recall Hub.
 class StudyDay {
   static const resetDescription =
-      'Daily counts and new-card limits reset at midnight America/Sao_Paulo (UTC−03:00).';
+      'Daily counts and new-card limits reset at midnight in São Paulo.';
   static const _offset = Duration(hours: 3);
 
   static DateTime start(DateTime instant) {

@@ -35,6 +35,7 @@ const kRecentReadingLimit = 5;
 /// Recent concept reading with library results shown only while searching.
 class ReadScreen extends StatefulWidget {
   final RecallApi api;
+  final VoidCallback? onOpenSettings;
   final LocalReviewStore store;
   final OpenReadingPrimer? onOpenPrimer;
   final List<String> relatedNodeIds;
@@ -45,6 +46,7 @@ class ReadScreen extends StatefulWidget {
   ReadScreen({
     super.key,
     required this.api,
+    this.onOpenSettings,
     LocalReviewStore? store,
     this.onOpenPrimer,
     this.relatedNodeIds = const [],
@@ -144,17 +146,22 @@ class ReadScreenState extends State<ReadScreen> {
     if (mounted) setState(_fetch);
   }
 
+  Widget? _header(BuildContext context) => widget.showHeader
+      ? RecallTabHeader(title: 'Read', onOpenSettings: widget.onOpenSettings)
+      : null;
+
   @override
   Widget build(BuildContext context) => RefreshIndicator(
     onRefresh: () => reload(refresh: true),
     child: FutureBuilder<_ReadData>(
       future: _data,
       builder: (context, snapshot) {
+        final header = _header(context);
         late final Widget content;
         if (snapshot.connectionState != ConnectionState.done &&
             !snapshot.hasData) {
           content = _ReadLoading(
-            showHeader: widget.showHeader,
+            header: header,
             libraryFirst: widget.libraryFirst,
             hasRelatedPages: widget.relatedNodeIds.isNotEmpty,
           );
@@ -164,7 +171,7 @@ class ReadScreenState extends State<ReadScreen> {
             physics: const AlwaysScrollableScrollPhysics(),
             padding: const EdgeInsets.symmetric(vertical: HsSpace.relatedLines),
             children: [
-              if (widget.showHeader) const HousePageHeader(title: 'Read'),
+              ?header,
               const SizedBox(height: HsSpace.betweenSections),
               const RecallStatePanel(
                 icon: Icons.cloud_off_outlined,
@@ -273,8 +280,8 @@ class ReadScreenState extends State<ReadScreen> {
               bottom: HsSpace.betweenSections,
             ),
             children: [
-              if (widget.showHeader) ...[
-                const HousePageHeader(title: 'Read'),
+              if (header != null) ...[
+                header,
                 const SizedBox(height: (6 * HsSpace.grid)),
               ],
               if (relatedPages.isNotEmpty && !_searching) ...[
@@ -373,12 +380,12 @@ class ReadScreenState extends State<ReadScreen> {
 }
 
 class _ReadLoading extends StatelessWidget {
-  final bool showHeader;
+  final Widget? header;
   final bool libraryFirst;
   final bool hasRelatedPages;
 
   const _ReadLoading({
-    required this.showHeader,
+    required this.header,
     required this.libraryFirst,
     required this.hasRelatedPages,
   });
@@ -403,47 +410,51 @@ class _ReadLoading extends StatelessWidget {
         ),
       ],
     );
-    return Semantics(
-      label: 'Loading primers',
-      liveRegion: true,
-      child: ExcludeSemantics(
-        child: ListView(
-          key: const ValueKey('read_loading'),
-          physics: const AlwaysScrollableScrollPhysics(),
-          padding: const EdgeInsets.only(
-            top: HsSpace.relatedLines,
-            bottom: HsSpace.betweenSections,
-          ),
-          children: [
-            if (showHeader) ...[
-              const HousePageHeader(title: 'Read'),
-              const SizedBox(height: (6 * HsSpace.grid)),
-            ],
-            if (hasRelatedPages) ...[
-              const HouseSectionLabel('For this card'),
-              const SizedBox(height: HsSpace.titleToContent),
-              const RecallListGroup(children: [_ReadSkeletonRow()]),
-              const SizedBox(height: HsSpace.betweenSections),
-            ],
-            if (libraryFirst) ...[
-              library,
-              const SizedBox(height: HsSpace.betweenSections),
-            ],
-            const HouseSectionLabel('Recent reading'),
-            const SizedBox(height: HsSpace.titleToContent),
-            const RecallListGroup(
-              key: Key('recall_read_skeleton_rows'),
-              children: [
-                _ReadSkeletonRow(),
-                _ReadSkeletonRow(widthFactor: 0.8),
-                _ReadSkeletonRow(widthFactor: 0.5),
-              ],
-            ),
-            const SizedBox(height: HsSpace.betweenSections),
-            if (!libraryFirst) library,
-          ],
-        ),
+    return ListView(
+      key: const ValueKey('read_loading'),
+      physics: const AlwaysScrollableScrollPhysics(),
+      padding: const EdgeInsets.only(
+        top: HsSpace.relatedLines,
+        bottom: HsSpace.betweenSections,
       ),
+      children: [
+        if (header case final header?) ...[
+          header,
+          const SizedBox(height: (6 * HsSpace.grid)),
+        ],
+        Semantics(
+          label: 'Loading primers',
+          liveRegion: true,
+          excludeSemantics: true,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (hasRelatedPages) ...[
+                const HouseSectionLabel('For this card'),
+                const SizedBox(height: HsSpace.titleToContent),
+                const RecallListGroup(children: [_ReadSkeletonRow()]),
+                const SizedBox(height: HsSpace.betweenSections),
+              ],
+              if (libraryFirst) ...[
+                library,
+                const SizedBox(height: HsSpace.betweenSections),
+              ],
+              const HouseSectionLabel('Recent reading'),
+              const SizedBox(height: HsSpace.titleToContent),
+              const RecallListGroup(
+                key: Key('recall_read_skeleton_rows'),
+                children: [
+                  _ReadSkeletonRow(),
+                  _ReadSkeletonRow(widthFactor: 0.8),
+                  _ReadSkeletonRow(widthFactor: 0.5),
+                ],
+              ),
+              const SizedBox(height: HsSpace.betweenSections),
+              if (!libraryFirst) library,
+            ],
+          ),
+        ),
+      ],
     );
   }
 }

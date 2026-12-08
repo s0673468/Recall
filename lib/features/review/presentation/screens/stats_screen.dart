@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:house_style/house_style.dart';
+import '../../../../core/widgets/recall_surfaces.dart';
 import '../../../../core/navigation/app_switcher.dart';
 
 import '../../application/review_controller.dart';
@@ -26,6 +27,7 @@ typedef _ConceptInputs = ({
 /// independently — a failed forecast can't blank the heatmap.
 class StatsScreen extends StatefulWidget {
   final RecallApi api;
+  final VoidCallback? onOpenSettings;
   final ReviewController controller;
 
   /// Shared date source for all chart windows; defaults to the local clock.
@@ -34,6 +36,7 @@ class StatsScreen extends StatefulWidget {
   const StatsScreen({
     super.key,
     required this.api,
+    this.onOpenSettings,
     required this.controller,
     this.clock = DateTime.now,
   });
@@ -156,8 +159,15 @@ class StatsScreenState extends State<StatsScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            const HousePageHeader(title: 'Stats'),
+            RecallTabHeader(
+              title: 'Stats',
+              onOpenSettings: widget.onOpenSettings,
+            ),
             const SizedBox(height: (6 * HsSpace.grid)),
+            if (AppSwitcher.isSupported) ...[
+              const AppSwitcher(current: HealthWebApp.recall),
+              const SizedBox(height: HsSpace.betweenSections),
+            ],
             _asyncSection<List<ReviewLogEntry>>(
               future: _reviewLog,
               label: 'retention',
@@ -305,13 +315,6 @@ class StatsScreenState extends State<StatsScreen> {
                 },
               ),
             ),
-            if (AppSwitcher.isSupported) ...[
-              const SizedBox(height: (6 * HsSpace.grid)),
-              const AppSwitcher(
-                current: HealthWebApp.recall,
-                alignment: WrapAlignment.center,
-              ),
-            ],
           ],
         ),
       ),
