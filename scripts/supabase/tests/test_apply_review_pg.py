@@ -227,6 +227,21 @@ class ApplyReviewPostgresTests(unittest.TestCase):
         self.assertEqual(self.psql(
             self.db, "select count(*) from public.review_log", as_user=OUTSIDER), "0")
 
+    def test_authenticated_reads_only_return_own_notes_cards_and_reviews(self):
+        self.owner(review(2, "owner-read-fixture"))
+        self.psql(self.db, review(3, "other-read-fixture"), as_user=OTHER)
+
+        for table, column, owner_rows, other_rows in (
+            ("notes", "id", "1\n2", "3"),
+            ("cards", "id", "1\n2", "3"),
+            ("review_log", "card_id", "2", "3"),
+        ):
+            # An unfiltered SELECT leaves ownership enforcement to PostgreSQL.
+            sql = f"select {column} from public.{table} order by {column}"
+            for account, expected in ((OWNER, owner_rows), (OTHER, other_rows)):
+                with self.subTest(table=table, account=account):
+                    self.assertEqual(self.psql(self.db, sql, as_user=account), expected)
+
     def test_signed_in_owner_defaults_and_write_policy(self):
         statements = (
             ("review_log", "card_id, guid, rating, rating_at", "3, 'g', 3, now()"),
