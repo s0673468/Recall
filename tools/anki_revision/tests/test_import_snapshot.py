@@ -36,6 +36,7 @@ class ImportSnapshotTests(unittest.TestCase):
 
             with (
                 mock.patch.object(importer, "LIVE_DB", str(collection.path)),
+                mock.patch.object(Path, "home", return_value=Path(directory)),
                 mock.patch.object(importer, "deck_name_to_id", side_effect=add_deck_after_read),
                 contextlib.redirect_stdout(io.StringIO()),
             ):
@@ -59,6 +60,7 @@ class ImportSnapshotTests(unittest.TestCase):
 
             with (
                 mock.patch.object(importer, "LIVE_DB", str(collection.path)),
+                mock.patch.object(Path, "home", return_value=root),
                 mock.patch.object(tempfile, "tempdir", str(root)),
                 contextlib.redirect_stdout(io.StringIO()),
             ):
@@ -81,7 +83,10 @@ class ImportSnapshotTests(unittest.TestCase):
             self.assertFalse((root / "anki_import_copy.anki2").exists())
 
     def test_dry_run_and_apply_parse_the_same_isolated_snapshot(self):
-        with tempfile.TemporaryDirectory() as directory:
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            tempfile.TemporaryDirectory() as home,
+        ):
             collection = Collection(Path(directory) / "synthetic.anki2")
             self.addCleanup(collection.con.close)
             collection.card(1, ctype=0, queue=0, due=1)
@@ -97,6 +102,7 @@ class ImportSnapshotTests(unittest.TestCase):
 
             with (
                 mock.patch.object(importer, "LIVE_DB", str(collection.path)),
+                mock.patch.object(Path, "home", return_value=Path(home)),
                 mock.patch.object(importer, "build_payloads", side_effect=capture),
                 mock.patch.object(tempfile, "tempdir", directory),
                 contextlib.redirect_stdout(io.StringIO()),

@@ -135,6 +135,8 @@ closed `operational-event/v2` envelopes, never subprocess output. Same-directory
 atomic replacement keeps at most 100 events and 64 KiB. Import failure does not
 advance the source stamp. Concept sync remains additive; either child failure
 keeps the source revision pending for the LaunchAgent's bounded 15-minute retry.
+If the importer lock is busy or Anki changes during import cleanup, autosync
+defers both steps to the next launch and leaves the stamp and log untouched.
 Each child process has a 20-minute timeout, and both the Anki collection and
 METIS concept graph use nanosecond change tokens. A private
 `METIS_CONCEPTS_YAML` override controls the runner, its change token, and the

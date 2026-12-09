@@ -21,6 +21,7 @@ Dry run (no network, verifies parsing only):
 """
 
 import datetime as dt
+import fcntl
 import json
 import os
 import re
@@ -56,6 +57,14 @@ SCHEDULE_COLUMNS = (
 )
 NOTE_COLUMNS = ("deck_id", "mid", "front", "back", "tags", "has_latex", "anki_mod", "deleted")
 SNAPSHOT_ATTEMPTS = 3
+
+
+class ImportBusy(BlockingIOError):
+    """Another importer holds the local lock."""
+
+
+class CollectionChanged(RuntimeError):
+    """Cleanup must be retried against a fresh snapshot."""
 
 
 def _iso(epoch):
@@ -296,16 +305,16 @@ def _snapshot_file_state(path):
     return stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns
 
 
-def _read_payloads():
+def _read_payloads(source):
     """Parse a validated private copy without taking SQLite locks on Anki.
 
     Anki holds an exclusive WAL lock while open, so even SQLite's read-only
     backup API can hang on the live collection. Copy both files with ordinary
     reads, rejecting any copy whose sources changed. Only the private copy is
     opened by SQLite, which recovers its WAL, checks it, and checkpoints it into
-    one database before parsing. Never copy Anki's process-local WAL index.
+    one database before parsing. Return the source state with the payloads so
+    cleanup can check that it still describes the current collection.
     """
-    source = Path(LIVE_DB)
     files = (source, Path(f"{source}-wal"))
     for attempt in range(SNAPSHOT_ATTEMPTS):
         # A fresh private directory per attempt also discards any stale WAL or
@@ -334,7 +343,7 @@ def _read_payloads():
                 last_error = error
             else:
                 with closing(connect(str(snapshot_path), ro=True)) as snapshot:
-                    return build_payloads(snapshot)
+                    return build_payloads(snapshot), after
         if attempt + 1 < SNAPSHOT_ATTEMPTS:
             time.sleep(0.05)
     raise RuntimeError(
@@ -344,14 +353,41 @@ def _read_payloads():
     ) from last_error
 
 
+def _check_cleanup_source(source, expected, stage):
+    current = (
+        _snapshot_file_state(source),
+        _snapshot_file_state(Path(f"{source}-wal")),
+    )
+    if current != expected:
+        raise CollectionChanged(f"Anki collection changed {stage} cleanup. Retry the import.")
+
+
 def run(sb):
     """Import changed desktop rows through an already-built Supabase client."""
+    # All imports on the hub share this lock, even with different collection
+    # paths or runtime directories. Autosync already holds .autosync.lock
+    # while it invokes us, so the importer needs its own lock.
+    lock_path = Path.home() / "Code/_runtime/recall-anki-sync/.import.lock"
+    lock_path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    fd = os.open(lock_path, os.O_CREAT | os.O_RDWR, 0o600)
+    try:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise ImportBusy("Another Recall collection import is running") from None
+        _run_locked(sb)
+    finally:
+        os.close(fd)
+
+
+def _run_locked(sb):
     # Capture possible removals before the local snapshot. Decks published by
     # another import after this point must not become our cleanup candidates.
     previous_decks = _fetch_all(
         sb, "decks", "deck_id,updated_at", user_id=USER_ID, deleted=False
     )
-    decks, notes, card_seed, fsrs_settings = _read_payloads()
+    source = Path(LIVE_DB)
+    (decks, notes, card_seed, fsrs_settings), source_state = _read_payloads(source)
 
     cloud_decks = {
         row["deck_id"]: row
@@ -470,24 +506,35 @@ def run(sb):
 
     live = {n["guid"] for n in notes}
     stale = [guid for guid in cloud_notes if guid not in live]
-    for table, rows in (("notes", cloud_notes), ("cards", cloud_cards)):
-        pending = [
+    pending_deletes = {
+        table: [
             guid for guid in stale if guid in rows and rows[guid]["deleted"] is False
         ]
+        for table, rows in (("notes", cloud_notes), ("cards", cloud_cards))
+    }
+    live_deck_ids = {d["deck_id"] for d in decks}
+    stale_decks = [d for d in previous_decks if d["deck_id"] not in live_deck_ids]
+    has_cleanup = bool(stale_decks) or any(pending_deletes.values())
+    if has_cleanup:
+        _check_cleanup_source(source, source_state, "before")
+
+    for table, pending in pending_deletes.items():
         if pending:
             sb.table(table).update({"deleted": True}).eq("user_id", USER_ID).eq(
                 "deleted", False
             ).in_("guid", pending).execute()
 
-    # Deck identity survives renames/moves. Hide absent decks without removing
-    # their rows/history, but only if no other import has touched them since
-    # our initial read. The write guard also covers a publish during cleanup.
-    live_deck_ids = {d["deck_id"] for d in decks}
-    for deck in previous_decks:
-        if deck["deck_id"] not in live_deck_ids:
-            sb.table("decks").update({"deleted": True}).eq("user_id", USER_ID).eq(
-                "deck_id", deck["deck_id"]
-            ).eq("updated_at", deck["updated_at"]).execute()
+    # Preserve deck identity and history. Keep the row version guard for
+    # cloud changes that do not take the importer lock.
+    for deck in stale_decks:
+        sb.table("decks").update({"deleted": True}).eq("user_id", USER_ID).eq(
+            "deck_id", deck["deck_id"]
+        ).eq("updated_at", deck["updated_at"]).execute()
+
+    if has_cleanup:
+        # Anki can write while the cloud updates are in flight. A fresh import
+        # restores any rows that returned to the collection during that window.
+        _check_cleanup_source(source, source_state, "during")
 
     seeded = len(new_rows) + len(reseed)
     print(
@@ -499,7 +546,7 @@ def run(sb):
 
 def dry_run():
     """Parse the collection and report counts + a sample, without any network."""
-    decks, notes, card_seed, fsrs_settings = _read_payloads()
+    (decks, notes, card_seed, fsrs_settings), _ = _read_payloads(Path(LIVE_DB))
     latex = sum(1 for n in notes if n["has_latex"])
     review = sum(1 for c in card_seed.values() if c["state"] == 2)
     print(
@@ -545,4 +592,8 @@ if __name__ == "__main__":
         client = create_client(
             os.environ["SUPABASE_URL"], os.environ["SUPABASE_SERVICE_KEY"]
         )
-        run(client)
+        try:
+            run(client)
+        except (ImportBusy, CollectionChanged) as error:
+            print(error, file=sys.stderr)
+            raise SystemExit(os.EX_TEMPFAIL) from None
