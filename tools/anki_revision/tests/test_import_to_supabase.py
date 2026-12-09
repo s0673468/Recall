@@ -425,6 +425,7 @@ class RunTest(unittest.TestCase):
             sb.after_select = phone_reviews_first_card
             with (
                 mock.patch.object(importer, "LIVE_DB", str(collection.path)),
+                mock.patch.object(Path, "home", return_value=root),
                 mock.patch.object(tempfile, "tempdir", str(root)),
                 contextlib.redirect_stdout(io.StringIO()),
             ):
@@ -460,6 +461,7 @@ class RunTest(unittest.TestCase):
         collection.con.close()
         with (
             mock.patch.object(importer, "LIVE_DB", str(collection.path)),
+            mock.patch.object(Path, "home", return_value=root),
             mock.patch.object(tempfile, "tempdir", str(root)),
             contextlib.redirect_stdout(io.StringIO()),
         ):
@@ -586,6 +588,7 @@ class ChangedRowsTest(unittest.TestCase):
         self.cloud.writes.clear()
         with (
             mock.patch.object(importer, "LIVE_DB", str(self.collection.path)),
+            mock.patch.object(Path, "home", return_value=self.root),
             mock.patch.object(tempfile, "tempdir", str(self.root)),
             contextlib.redirect_stdout(io.StringIO()) as output,
         ):

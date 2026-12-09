@@ -25,6 +25,7 @@ class DeckManagementTest(unittest.TestCase):
         with (
             mock.patch.object(importer, "LIVE_DB", str(self.collection.path)),
             mock.patch.object(importer, "USER_ID", self.owner),
+            mock.patch.object(Path, "home", return_value=self.root),
             mock.patch.object(tempfile, "tempdir", str(self.root)),
             contextlib.redirect_stdout(io.StringIO()),
         ):

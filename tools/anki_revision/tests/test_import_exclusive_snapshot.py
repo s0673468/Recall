@@ -17,17 +17,17 @@ class ExclusiveSnapshotTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
-        self.root = Path(self.temp.name)
+        self.home = Path(self.temp.name) / "home"
+        self.root = Path(self.temp.name) / "source"
+        self.root.mkdir()
         self.collection = Collection(self.root / "synthetic.anki2")
         self.addCleanup(self.collection.con.close)
         self.collection.con.commit()
 
     def read_payloads(self):
-        with (
-            mock.patch.object(importer, "LIVE_DB", str(self.collection.path)),
-            mock.patch.object(tempfile, "tempdir", str(self.root)),
-        ):
-            return importer._read_payloads()
+        with mock.patch.object(tempfile, "tempdir", str(self.root)):
+            payloads, _ = importer._read_payloads(self.collection.path)
+            return payloads
 
     def assert_only_collection_files_remain(self):
         self.assertTrue(all(p.name.startswith("synthetic.anki2") for p in self.root.iterdir()))
@@ -90,7 +90,11 @@ print('snapshot-ok')
 """
         result = subprocess.run(
             [sys.executable, "-c", program, str(self.collection.path)],
-            env={"PYTHONPATH": str(Path(__file__).parent), "TMPDIR": str(self.root)},
+            env={
+                "HOME": str(self.home),
+                "PYTHONPATH": str(Path(__file__).parent),
+                "TMPDIR": str(self.root),
+            },
             capture_output=True, text=True, timeout=3,
         )
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -243,6 +247,7 @@ print('snapshot-ok')
             with (
                 self.subTest(entrypoint=entrypoint),
                 mock.patch.object(importer, "LIVE_DB", str(self.collection.path)),
+                mock.patch.object(Path, "home", return_value=self.home),
                 mock.patch.object(tempfile, "tempdir", str(self.root)),
                 mock.patch.object(importer.shutil, "copyfile", side_effect=change_after_every_copy) as copy,
                 mock.patch.object(importer, "build_payloads") as parse,
@@ -257,11 +262,10 @@ print('snapshot-ok')
 
     def test_missing_source_fails_clearly_without_leaving_a_snapshot(self):
         with (
-            mock.patch.object(importer, "LIVE_DB", str(self.root / "missing.anki2")),
             mock.patch.object(tempfile, "tempdir", str(self.root)),
             self.assertRaisesRegex(RuntimeError, "consistent Anki snapshot after 3 attempts") as error,
         ):
-            importer._read_payloads()
+            importer._read_payloads(self.root / "missing.anki2")
         self.assertIn("collection is missing", str(error.exception.__cause__))
         self.assert_only_collection_files_remain()
 
