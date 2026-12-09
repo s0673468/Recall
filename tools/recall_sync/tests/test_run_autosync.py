@@ -151,6 +151,43 @@ class AutosyncTests(unittest.TestCase):
             self.assertEqual(events[0]["cause_code"], "import_collection_failed")
             self.assertEqual(events[1]["outcome"], "succeeded")
 
+    def test_deferred_import_stays_pending_and_retries_without_an_error_receipt(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            repo, runtime, collection, concepts, log = self.fixture(Path(directory))
+            stamp = runtime / ".last_sync_mtime"
+            stamp.write_text("previous revision\n", encoding="utf-8")
+            runner = mock.Mock(side_effect=[
+                subprocess.CompletedProcess([], os.EX_TEMPFAIL),
+                subprocess.CompletedProcess([], 0),
+                subprocess.CompletedProcess([], 0),
+            ])
+            options = dict(
+                repo_root=repo,
+                runtime_dir=runtime,
+                collection=collection,
+                concepts=concepts,
+                log_path=log,
+                settle_seconds=0,
+                command_runner=runner,
+                env_loader=lambda _: {
+                    "SUPABASE_URL": "https://example.invalid",
+                    "SUPABASE_SERVICE_KEY": "secret",
+                },
+            )
+
+            self.assertEqual(run_autosync.run_once(**options), 0)
+            self.assertEqual(stamp.read_text(), "previous revision\n")
+            self.assertFalse(log.exists())
+            self.assertEqual(runner.call_count, 1)
+
+            self.assertEqual(run_autosync.run_once(**options), 0)
+            self.assertEqual(
+                stamp.read_text().strip(),
+                f"{collection.stat().st_mtime_ns}:{concepts.stat().st_mtime_ns}",
+            )
+            self.assertEqual(runner.call_args_list[0], runner.call_args_list[1])
+            self.assertEqual(runner.call_count, 3)
+
     def test_subprocess_start_failure_becomes_value_free_receipt(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             repo, runtime, collection, concepts, log = self.fixture(Path(directory))

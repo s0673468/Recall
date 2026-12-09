@@ -1,10 +1,15 @@
 """Overlapping imports of synthetic decks, notes and cards without a network."""
 
 import contextlib
+import fcntl
 import io
+import os
+import runpy
+import sys
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
 from test_import_to_supabase import Collection, FakeSupabase, importer
@@ -44,16 +49,12 @@ class OverlappingDeckImportsTest(unittest.TestCase):
         self.collection.con.execute("INSERT INTO decks VALUES (2, 'New empty deck')")
 
     def attempt_overlapping_import(self):
-        try:
+        with self.assertRaisesRegex(BlockingIOError, "Another Recall collection import is running"):
             self.run_import()
-        except BlockingIOError as error:
-            self.assertIn("Another Recall collection import is running", str(error))
 
     def run_stale_import(self):
-        try:
+        with self.assertRaisesRegex(RuntimeError, "Anki collection changed before cleanup"):
             self.run_import()
-        except RuntimeError as error:
-            self.assertIn("Anki collection changed before cleanup", str(error))
 
     def assert_newer_deck_is_visible(self):
         self.assertEqual(
@@ -143,6 +144,35 @@ class OverlappingDeckImportsTest(unittest.TestCase):
         self.run_import()
         self.assertEqual(self.cloud.writes, [])
 
+    def test_deferred_cleanup_removes_stale_rows_on_the_next_stable_import(self):
+        self.restore_deck()
+        self.collection.card(1, ctype=0, queue=0, due=1)
+        self.run_import()
+        self.cloud.writes.clear()
+        self.collection.con.execute("DELETE FROM cards")
+        self.collection.con.execute("DELETE FROM notes")
+        self.collection.con.execute("DELETE FROM decks WHERE id = 2")
+
+        def rename_after_snapshot(query, _page):
+            if query.table_name == "notes":
+                self.cloud.after_select = None
+                self.collection.con.execute("UPDATE decks SET name = 'Renamed' WHERE id = 1")
+                self.collection.con.commit()
+
+        self.cloud.after_select = rename_after_snapshot
+        self.run_stale_import()
+        self.assertEqual(self.cloud.writes, [])
+
+        self.run_import()
+        deck = next(row for row in self.cloud.tables["decks"] if row["deck_id"] == 2)
+        note, = self.cloud.tables["notes"]
+        card, = self.cloud.tables["cards"]
+        self.assertTrue(all(row["deleted"] for row in (deck, note, card)))
+
+        self.cloud.writes.clear()
+        self.run_import()
+        self.assertEqual(self.cloud.writes, [])
+
     def test_deck_updated_at_cleanup_write_survives(self):
         deck = self.add_cloud_deck(2)
 
@@ -167,11 +197,55 @@ class OverlappingDeckImportsTest(unittest.TestCase):
                     self.run_import()
 
         self.cloud.before_write = overlap
-        self.run_import()
+        with self.assertRaisesRegex(RuntimeError, "Anki collection changed during cleanup"):
+            self.run_import()
         self.assertIsNone(self.cloud.before_write)
         self.run_import()
 
         self.assert_newer_deck_is_visible()
+
+    def test_manual_cli_reports_busy_and_a_changed_collection_as_temporary_failures(self):
+        self.add_cloud_deck(2)
+        self.collection.con.commit()
+        lock_path = self.root / "Code/_runtime/recall-anki-sync/.import.lock"
+        lock_path.parent.mkdir(parents=True)
+        script = importer.__file__
+        env = {
+            "ANKI_COLLECTION": str(self.collection.path),
+            "SUPABASE_USER_ID": self.owner,
+            "SUPABASE_URL": "https://example.invalid",
+            "SUPABASE_SERVICE_KEY": "synthetic",
+        }
+        modules = {
+            "dotenv": SimpleNamespace(load_dotenv=mock.Mock()),
+            "supabase": SimpleNamespace(create_client=lambda *_: self.cloud),
+        }
+
+        def restore_after_snapshot(query, _page):
+            if query.table_name == "notes":
+                self.cloud.after_select = None
+                self.restore_deck()
+                self.collection.con.commit()
+
+        with (
+            mock.patch.object(Path, "home", return_value=self.root),
+            mock.patch.dict(os.environ, env),
+            mock.patch.dict(sys.modules, modules),
+            mock.patch.object(sys, "argv", [script]),
+            contextlib.redirect_stderr(io.StringIO()) as stderr,
+        ):
+            with lock_path.open("a") as lock:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                with self.assertRaises(SystemExit) as busy:
+                    runpy.run_path(script, run_name="__main__")
+            self.assertEqual(busy.exception.code, os.EX_TEMPFAIL)
+            self.assertIn("Another Recall collection import is running", stderr.getvalue())
+
+            self.cloud.after_select = restore_after_snapshot
+            with self.assertRaises(SystemExit) as changed:
+                runpy.run_path(script, run_name="__main__")
+            self.assertEqual(changed.exception.code, os.EX_TEMPFAIL)
+            self.assertIn("Anki collection changed before cleanup", stderr.getvalue())
 
 
 if __name__ == "__main__":

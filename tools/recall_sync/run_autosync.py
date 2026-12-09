@@ -277,6 +277,10 @@ def run_once(
                     return_code = 124
                 except OSError:
                     return_code = 127
+            if operation == "import_collection" and return_code == os.EX_TEMPFAIL:
+                # Normal contention or editing in Anki. Leave the stamp pending
+                # and let the next launch retry both children.
+                return 0
             results[operation] = return_code
             append_event(
                 log_path,

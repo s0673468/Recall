@@ -59,6 +59,14 @@ NOTE_COLUMNS = ("deck_id", "mid", "front", "back", "tags", "has_latex", "anki_mo
 SNAPSHOT_ATTEMPTS = 3
 
 
+class ImportBusy(BlockingIOError):
+    """Another importer holds the local lock."""
+
+
+class CollectionChanged(RuntimeError):
+    """Cleanup must be retried against a fresh snapshot."""
+
+
 def _iso(epoch):
     """Epoch seconds (or ms) -> ISO-8601 UTC, or None."""
     if not epoch:
@@ -345,6 +353,15 @@ def _read_payloads(source):
     ) from last_error
 
 
+def _check_cleanup_source(source, expected, stage):
+    current = (
+        _snapshot_file_state(source),
+        _snapshot_file_state(Path(f"{source}-wal")),
+    )
+    if current != expected:
+        raise CollectionChanged(f"Anki collection changed {stage} cleanup. Retry the import.")
+
+
 def run(sb):
     """Import changed desktop rows through an already-built Supabase client."""
     # All imports on the hub share this lock, even with different collection
@@ -357,7 +374,7 @@ def run(sb):
         try:
             fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
-            raise BlockingIOError("Another Recall collection import is running") from None
+            raise ImportBusy("Another Recall collection import is running") from None
         _run_locked(sb)
     finally:
         os.close(fd)
@@ -497,14 +514,9 @@ def _run_locked(sb):
     }
     live_deck_ids = {d["deck_id"] for d in decks}
     stale_decks = [d for d in previous_decks if d["deck_id"] not in live_deck_ids]
-    if stale_decks or any(pending_deletes.values()):
-        current_state = (
-            _snapshot_file_state(source),
-            _snapshot_file_state(Path(f"{source}-wal")),
-        )
-        if current_state != source_state:
-            # Report a retryable failure so autosync leaves the source pending.
-            raise RuntimeError("Anki collection changed before cleanup. Retry the import.")
+    has_cleanup = bool(stale_decks) or any(pending_deletes.values())
+    if has_cleanup:
+        _check_cleanup_source(source, source_state, "before")
 
     for table, pending in pending_deletes.items():
         if pending:
@@ -518,6 +530,11 @@ def _run_locked(sb):
         sb.table("decks").update({"deleted": True}).eq("user_id", USER_ID).eq(
             "deck_id", deck["deck_id"]
         ).eq("updated_at", deck["updated_at"]).execute()
+
+    if has_cleanup:
+        # Anki can write while the cloud updates are in flight. A fresh import
+        # restores any rows that returned to the collection during that window.
+        _check_cleanup_source(source, source_state, "during")
 
     seeded = len(new_rows) + len(reseed)
     print(
@@ -575,4 +592,8 @@ if __name__ == "__main__":
         client = create_client(
             os.environ["SUPABASE_URL"], os.environ["SUPABASE_SERVICE_KEY"]
         )
-        run(client)
+        try:
+            run(client)
+        except (ImportBusy, CollectionChanged) as error:
+            print(error, file=sys.stderr)
+            raise SystemExit(os.EX_TEMPFAIL) from None
