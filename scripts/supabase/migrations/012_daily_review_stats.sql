@@ -1,6 +1,16 @@
 -- Daily study activity for the signed-in owner.
 begin;
 
+-- Never replace a newer daily_review_stats on a re-run: 015's body is the
+-- only one with desktop_history. The function text below is unchanged, so a
+-- fresh install still gets this body until 015 replaces it.
+do $replace$
+begin
+  if not exists (
+    select 1 from pg_catalog.pg_proc
+     where oid = to_regprocedure('public.daily_review_stats(date,date)')
+       and prosrc like '%desktop_history%'
+  ) then
 create or replace function public.daily_review_stats(p_from date, p_to date)
 returns table (
   day date,
@@ -73,6 +83,9 @@ as $function$
   group by 1
   order by 1;
 $function$;
+  end if;
+end
+$replace$;
 
 revoke execute on function public.daily_review_stats(date, date) from public, anon, service_role;
 grant execute on function public.daily_review_stats(date, date) to authenticated;

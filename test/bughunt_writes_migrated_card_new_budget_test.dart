@@ -67,8 +67,18 @@ void main() {
               return _json(request, <Object>[]);
             }
             // Today's rows, or the card's full Recall history: one review.
+            // Like PostgREST, embed the card's counters only when the select
+            // asks for them.
+            final embedsReps = (url.queryParameters['select'] ?? '').contains(
+              'reps',
+            );
             return _json(request, [
-              {'id': 100, 'card_id': 7, 'rating': 3},
+              {
+                'id': 100,
+                'card_id': 7,
+                'rating': 3,
+                if (embedsReps) 'cards': {'reps': migratedCard['reps']},
+              },
             ]);
           }
           if (url.path.endsWith('/cards')) {
@@ -110,4 +120,59 @@ void main() {
       );
     },
   );
+
+  test('in a selected deck, a truly new card still uses a slot beside a '
+      'migrated card', () async {
+    // Card 8 is new in Recall: two reviews today, reps 2. Card 7 keeps its
+    // 30 desktop reps. Only card 8 is an introduction.
+    final requests = <http.BaseRequest>[];
+    final client = SupabaseClient(
+      'https://example.supabase.co',
+      'anon-key',
+      httpClient: MockClient((request) async {
+        requests.add(request);
+        final url = request.url;
+        if (url.path.endsWith('/review_log')) {
+          final query = url.queryParameters;
+          if (query.containsKey('id') || query.containsKey('card_id')) {
+            return _json(request, <Object>[]);
+          }
+          expect(query['select'], contains('reps'));
+          expect(query['cards.notes.deck_id'], 'eq.1');
+          return _json(request, [
+            {
+              'id': 100,
+              'card_id': 7,
+              'cards': {'reps': 31},
+            },
+            {
+              'id': 101,
+              'card_id': 8,
+              'cards': {'reps': 2},
+            },
+            {
+              'id': 102,
+              'card_id': 8,
+              'cards': {'reps': 2},
+            },
+          ]);
+        }
+        return _json(request, <Object>[]);
+      }),
+      authOptions: const AuthClientOptions(autoRefreshToken: false),
+    );
+    addTearDown(client.dispose);
+
+    await RecallApi(
+      client,
+      clock: () => DateTime.utc(2026, 12, 10, 18),
+    ).fetchQueue(deckId: 1, newLimit: 20);
+
+    final newRequest = requests.singleWhere(
+      (request) =>
+          request.url.path.endsWith('/cards') &&
+          request.url.queryParameters['state'] == 'eq.0',
+    );
+    expect(newRequest.url.queryParameters['limit'], '19');
+  });
 }

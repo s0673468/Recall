@@ -10,6 +10,8 @@ import test_apply_review_pg as pg
 SIGNATURE = "public.daily_review_stats(date,date)"
 MIGRATION = pg.SUPABASE / "migrations" / "012_daily_review_stats.sql"
 ROLLBACK = pg.SUPABASE / "rollback" / "012_drop_daily_review_stats.sql"
+# 015 replaces 012's body; the full contract is both, in order.
+DESKTOP_HISTORY = pg.SUPABASE / "migrations" / "015_daily_review_stats_desktop_history.sql"
 VERIFY = pg.SUPABASE / "verify" / "verify_schema.sql"
 
 
@@ -176,6 +178,7 @@ class DailyReviewStatsPostgresTests(unittest.TestCase):
                  'to anon, authenticated, service_role')
         for _ in range(2):
             self.runner.psql(self.db, file=MIGRATION)
+            self.runner.psql(self.db, file=DESKTOP_HISTORY)
             self.assertEqual(self.stats('2026-01-16', '2026-01-16'), before)
             self.assertIn('VERIFY OK', self.runner.psql(self.db, file=VERIFY))
         self.sql(f'grant execute on function {SIGNATURE} to public')

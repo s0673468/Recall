@@ -571,6 +571,15 @@ class RecallApi implements ReviewReplayGateway {
 
   /// Only a card first reviewed this study day consumes an introduction slot.
   /// Once the budget is exhausted, later history cannot admit any new cards.
+  ///
+  /// A card imported from desktop Anki keeps its lifetime `reps` but has no
+  /// Recall review_log rows, so its first Recall review is not an
+  /// introduction. Every Recall review adds one log row and one rep, so
+  /// `reps - Recall log rows` stays the desktop-era rep count; above zero, the
+  /// card is not new (the same rule as Health's Recall collector). A card
+  /// without earlier log rows has all of its Recall rows today, and today's
+  /// read embeds its `reps` in the same statement, so the rule costs no extra
+  /// round trip.
   Future<int> _remainingNewSlots(
     int newLimit, {
     required DateTime now,
@@ -593,9 +602,12 @@ class RecallApi implements ReviewReplayGateway {
     final logSelect = deckId == null && included == null
         ? 'id,card_id'
         : 'id,card_id,cards!inner(notes!inner(deck_id))';
+    final todaySelect = deckId == null && included == null
+        ? 'id,card_id,cards(reps)'
+        : 'id,card_id,cards!inner(reps,notes!inner(deck_id))';
     var todayQ = client
         .from('review_log')
-        .select(logSelect)
+        .select(todaySelect)
         .gte('rating_at', startIso)
         .lt('rating_at', endIso);
     if (deckId != null) {
@@ -604,8 +616,22 @@ class RecallApi implements ReviewReplayGateway {
       final ids = included.toList()..sort();
       todayQ = todayQ.inFilter('cards.notes.deck_id', ids);
     }
-    final todayCardIds = await _fetchIntroductionCardIds(todayQ);
+    final todayRows = <int, int>{};
+    final repsByCard = <int, int>{};
+    final todayCardIds = await _fetchIntroductionCardIds(
+      todayQ,
+      onRow: (cardId, row) {
+        todayRows.update(cardId, (count) => count + 1, ifAbsent: () => 1);
+        // A card hidden from this account embeds null: no known desktop
+        // history, so it counts as an introduction as before.
+        final card = row['cards'];
+        final reps = card is Map ? card['reps'] : null;
+        if (reps is num) repsByCard[cardId] = reps.toInt();
+      },
+    );
     if (todayCardIds.isEmpty) return newLimit;
+    bool hasDesktopHistory(int cardId) =>
+        (repsByCard[cardId] ?? 0) - (todayRows[cardId] ?? 0) > 0;
 
     // Keep the prior-history URL bounded even after a large review day.
     // A batch of 100 numeric IDs also leaves room for the existing deck filter.
@@ -636,7 +662,9 @@ class RecallApi implements ReviewReplayGateway {
         priorQ,
         expectedCardIds: batch.toSet(),
       );
-      remaining -= batch.where((id) => !seenBefore.contains(id)).length;
+      remaining -= batch
+          .where((id) => !seenBefore.contains(id) && !hasDesktopHistory(id))
+          .length;
       if (remaining <= 0) return 0;
     }
     return remaining;
@@ -645,6 +673,7 @@ class RecallApi implements ReviewReplayGateway {
   Future<Set<int>> _fetchIntroductionCardIds(
     PostgrestFilterBuilder<List<Map<String, dynamic>>> query, {
     Set<int>? expectedCardIds,
+    void Function(int cardId, Map<String, dynamic> row)? onRow,
   }) async {
     final cardIds = <int>{};
     int? afterId;
@@ -663,7 +692,9 @@ class RecallApi implements ReviewReplayGateway {
       }
       for (final row in page) {
         if (row['card_id'] != null) {
-          cardIds.add((row['card_id'] as num).toInt());
+          final cardId = (row['card_id'] as num).toInt();
+          cardIds.add(cardId);
+          onRow?.call(cardId, row);
         }
       }
       // Prior history only needs existence for the known batch. Once every

@@ -48,6 +48,25 @@ class MigratedCardNewCardsPostgresTests(unittest.TestCase):
         # Only card 2 is new, as Health's collector counts it.
         self.assertEqual(row, '2|1')
 
+    def test_015_rollback_restores_012_counting_and_reapply_fixes_it(self):
+        self.sql("update public.cards set reps = 30, state = 2 where id = 1")
+        self.sql(pg.review(1, 'ev-migrated', rating_at='2026-12-10T15:00:00Z'),
+                 as_user=pg.OWNER)
+        query = "select reviews, new_cards from public.daily_review_stats('2026-12-10', '2026-12-10')"
+        verifier = pg.SUPABASE / 'verify' / 'verify_schema.sql'
+        self.assertEqual(self.sql(query, as_user=pg.OWNER), '1|0')
+
+        self.runner.psql(self.db, file=pg.SUPABASE / 'rollback' / '015_restore_daily_review_stats_012.sql')
+        self.assertEqual(self.sql(query, as_user=pg.OWNER), '1|1')
+        self.assertEqual(self.sql('select count(*) from public.review_log'), '1')
+        with self.assertRaisesRegex(pg.SqlError, r'apply 015'):
+            self.runner.psql(self.db, file=verifier)
+
+        for _ in range(2):
+            self.runner.psql(self.db, file=pg.SUPABASE / 'migrations' / '015_daily_review_stats_desktop_history.sql')
+            self.assertEqual(self.sql(query, as_user=pg.OWNER), '1|0')
+            self.assertIn('VERIFY OK', self.runner.psql(self.db, file=verifier))
+
 
 if __name__ == '__main__':
     unittest.main()

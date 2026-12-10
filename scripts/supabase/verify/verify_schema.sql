@@ -417,6 +417,14 @@ begin
   ) then
     raise exception 'VERIFY FAILED: daily_review_stats signature or SQL STABLE SECURITY INVOKER attributes drifted';
   end if;
+  if not exists (
+    select 1
+      from pg_catalog.pg_proc
+     where oid = v_daily_stats
+       and prosrc like '%desktop_history%'
+  ) then
+    raise exception 'VERIFY FAILED: daily_review_stats counts cards with desktop-era reps as new (apply 015)';
+  end if;
   if not has_function_privilege('authenticated', v_daily_stats, 'EXECUTE')
      or has_function_privilege('anon', v_daily_stats, 'EXECUTE')
      or has_function_privilege('service_role', v_daily_stats, 'EXECUTE')

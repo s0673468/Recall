@@ -34,7 +34,11 @@ them. The service-role key remains outside Git.
 `daily_review_stats` accepts inclusive dates up to 400 days apart. It uses the
 same fixed UTC−03:00 midnight as Recall’s study-day code and returns only days
 with a logged review. Each logged rating counts as a review. A card is new only
-on the day of its first recorded review. Study seconds are the sum of known
+on the day of its first recorded review, and only when it has no desktop-era
+reps (`015`): a card imported from desktop Anki keeps its lifetime `reps` but
+has no Recall `review_log` rows, so `cards.reps` minus the card's Recall rows
+above zero means it is not new. Health's Recall collector and the app's daily
+new-card budget use the same rule. Study seconds are the sum of known
 `elapsed_ms` values divided by 1,000 and truncated to whole seconds. The value
 is NULL when every duration that day is unknown. True retention is the share
 of eligible ratings at Hard or above, using Recall Stats’ review-state rules.
@@ -60,6 +64,7 @@ Apply each file as one transaction, in this order:
 13. [`migrations/012_daily_review_stats.sql`](migrations/012_daily_review_stats.sql)
 14. [`migrations/013_owner_defaults.sql`](migrations/013_owner_defaults.sql)
 15. [`migrations/014_card_note_owner.sql`](migrations/014_card_note_owner.sql)
+16. [`migrations/015_daily_review_stats_desktop_history.sql`](migrations/015_daily_review_stats_desktop_history.sql)
 
 All migrations are idempotent. Re-running them preserves rows, and re-running
 the whole list in this order on an up-to-date project changes nothing: every
@@ -70,7 +75,9 @@ schema after each file). Two rules keep it that way:
   (`deck_counts`), `006` and `008` (`apply_review`) replace the function only
   when the live body is not a newer one, recognised by a name only the newer
   body uses: `note_flags` for `007`'s `deck_counts`, `v_card_found` for
-  `008`'s and `v_owner_id` for `013`'s `apply_review`. On a fresh install each
+  `008`'s and `v_owner_id` for `013`'s `apply_review`. `012`
+  (`daily_review_stats`) skips its body when the live one has
+  `desktop_history`, which only `015`'s uses. On a fresh install each
   file still creates exactly the body it always did.
 - `007` only widens `note_flags_reason_check`. It keeps an existing check that
   already allows `dislike` and `delete`, so it never removes `010`'s `like`.
@@ -181,7 +188,8 @@ checks `012` per-day calculations, account isolation, range validation, and
 rollback. It checks `013` signed-in and no-JWT ownership, cross-account
 isolation, and rollback. It checks that `014` refuses a card on another
 account's note, refuses to apply over such existing data without changing it,
-re-applies and rolls back. It re-runs every migration on a fully migrated
+re-applies and rolls back. It checks that `015` does not count a migrated
+desktop card as new, rolls back and re-applies. It re-runs every migration on a fully migrated
 database with a `like` flag and checks the schema dump is unchanged after
 each file. The suite deletes the cluster. Without PostgreSQL
 binaries it skips unless `RECALL_REQUIRE_PG=1`. It never contacts Supabase.
@@ -189,6 +197,12 @@ binaries it skips unless `RECALL_REQUIRE_PG=1`. It never contacts Supabase.
 ## Rollback policy
 
 The safe rollback is intentionally asymmetric:
+
+- Roll back `015` with
+  [`rollback/015_restore_daily_review_stats_012.sql`](rollback/015_restore_daily_review_stats_012.sql).
+  It puts back `012`'s `daily_review_stats` body; no row changes. New-card
+  counts then include migrated desktop cards again, and the schema verifier
+  reports it until `015` is re-applied.
 
 - Roll back `014` with
   [`rollback/014_restore_card_note_link.sql`](rollback/014_restore_card_note_link.sql).
