@@ -18,6 +18,13 @@ Env:
 
 Dry run (no network, verifies parsing only):
   python import_to_supabase.py --dry-run
+
+Mass-cleanup guard: an import refuses to hide more than half of the live cloud
+notes or cards once that is more than MASS_CLEANUP_MIN_ROWS rows (an empty or
+half-downloaded Anki profile would otherwise hide the whole library). It exits
+with MASS_CLEANUP_EXIT and hides nothing. For a deliberate big deletion, rerun
+by hand with:
+  python import_to_supabase.py --allow-mass-cleanup
 """
 
 import datetime as dt
@@ -57,6 +64,13 @@ SCHEDULE_COLUMNS = (
 )
 NOTE_COLUMNS = ("deck_id", "mid", "front", "back", "tags", "has_latex", "anki_mod", "deleted")
 SNAPSHOT_ATTEMPTS = 3
+# Cleanup may hide at most this share of the live cloud rows in one import,
+# unless the number hidden is this small. One-off deletions in Anki stay
+# automatic; an empty or partial collection cannot wipe the library.
+MASS_CLEANUP_MAX_SHARE = 0.5
+MASS_CLEANUP_MIN_ROWS = 20
+# A refusal is a real failure for autosync, distinct from EX_TEMPFAIL retries.
+MASS_CLEANUP_EXIT = os.EX_DATAERR
 
 
 class ImportBusy(BlockingIOError):
@@ -65,6 +79,22 @@ class ImportBusy(BlockingIOError):
 
 class CollectionChanged(RuntimeError):
     """Cleanup must be retried against a fresh snapshot."""
+
+
+class MassCleanupRefused(RuntimeError):
+    """Cleanup would hide most of the live library; needs a deliberate override."""
+
+
+def _check_mass_cleanup(pending_deletes, live_counts):
+    """Refuse before any soft delete when one table would lose too much."""
+    for table, pending in pending_deletes.items():
+        hidden, live = len(pending), live_counts[table]
+        if hidden > MASS_CLEANUP_MIN_ROWS and hidden > MASS_CLEANUP_MAX_SHARE * live:
+            raise MassCleanupRefused(
+                f"Refusing to hide {hidden} of {live} live Recall {table}: the Anki "
+                "collection looks empty or incomplete. Nothing was hidden. If this "
+                "deletion is deliberate, rerun the importer with --allow-mass-cleanup."
+            )
 
 
 def _iso(epoch):
@@ -362,7 +392,7 @@ def _check_cleanup_source(source, expected, stage):
         raise CollectionChanged(f"Anki collection changed {stage} cleanup. Retry the import.")
 
 
-def run(sb):
+def run(sb, allow_mass_cleanup=False):
     """Import changed desktop rows through an already-built Supabase client."""
     # All imports on the hub share this lock, even with different collection
     # paths or runtime directories. Autosync already holds .autosync.lock
@@ -375,12 +405,12 @@ def run(sb):
             fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             raise ImportBusy("Another Recall collection import is running") from None
-        _run_locked(sb)
+        _run_locked(sb, allow_mass_cleanup)
     finally:
         os.close(fd)
 
 
-def _run_locked(sb):
+def _run_locked(sb, allow_mass_cleanup=False):
     # Capture possible removals before the local snapshot. Decks published by
     # another import after this point must not become our cleanup candidates.
     previous_decks = _fetch_all(
@@ -512,6 +542,15 @@ def _run_locked(sb):
         ]
         for table, rows in (("notes", cloud_notes), ("cards", cloud_cards))
     }
+    if not allow_mass_cleanup:
+        # One decision for the whole cleanup: decks are not hidden either.
+        _check_mass_cleanup(
+            pending_deletes,
+            {
+                table: sum(1 for row in rows.values() if row["deleted"] is False)
+                for table, rows in (("notes", cloud_notes), ("cards", cloud_cards))
+            },
+        )
     live_deck_ids = {d["deck_id"] for d in decks}
     stale_decks = [d for d in previous_decks if d["deck_id"] not in live_deck_ids]
     has_cleanup = bool(stale_decks) or any(pending_deletes.values())
@@ -593,7 +632,10 @@ if __name__ == "__main__":
             os.environ["SUPABASE_URL"], os.environ["SUPABASE_SERVICE_KEY"]
         )
         try:
-            run(client)
+            run(client, allow_mass_cleanup="--allow-mass-cleanup" in sys.argv)
         except (ImportBusy, CollectionChanged) as error:
             print(error, file=sys.stderr)
             raise SystemExit(os.EX_TEMPFAIL) from None
+        except MassCleanupRefused as error:
+            print(error, file=sys.stderr)
+            raise SystemExit(MASS_CLEANUP_EXIT) from None

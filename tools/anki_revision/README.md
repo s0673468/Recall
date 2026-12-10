@@ -127,6 +127,20 @@ should become a thin launcher pinned to this path; its `.env`, launchd plist,
 and machine-specific state remain outside Git. Run its dry run and exact cloud
 readback before changing that runtime ownership.
 
+Cards and notes removed in Anki are soft-deleted in Recall (a later import that
+sees them again restores them with their scheduling). The importer refuses that
+cleanup when it would hide more than half of the live cloud notes or cards and
+more than 20 of them in one run, which is what an empty, new or half-downloaded
+Anki profile looks like. A refusal hides nothing (decks included), prints the
+reason and exits with code 65 (`EX_DATAERR`); autosync logs it as
+`import_mass_cleanup_refused` and keeps retrying on the normal schedule until
+the real collection is back. For a deliberate large deletion, run the importer
+once by hand with `--allow-mass-cleanup`:
+
+```bash
+python3 tools/anki_revision/import_to_supabase.py --allow-mass-cleanup
+```
+
 For a semantic job already applied before `revision_kind` existed,
 `bootstrap_revalidation.py` builds a read-only
 `recall.revalidation-bootstrap/v1` proposal. It selects exact live `edit` or
