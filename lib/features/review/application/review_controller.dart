@@ -1077,7 +1077,7 @@ class ReviewController extends ChangeNotifier {
           pendingLastReviewedAt != null;
       final sessionUnchanged = _interactionGeneration == generationAtFetch;
       final globalDueCount = sessionUnchanged && fetchedDue != null
-          ? fetchedDue.count
+          ? _globalDueWithoutUnappliedReviews(fetchedDue, pending, fetchedQueue)
           : _state.globalDueCount;
       final globalDueUpdatedAt = sessionUnchanged && fetchedDue != null
           ? fetchedDue.updatedAt
@@ -1527,6 +1527,70 @@ class ReviewController extends ChangeNotifier {
     } catch (_) {
       debugPrint('Recall: snapshot save failed (non-fatal)');
     }
+  }
+
+  /// The server aggregate still counts a card whose review waits in the
+  /// outbox, while Study already hides it. Subtract each such card once, like
+  /// `DeckCountSnapshot.subtract`, but only when this load proves the server
+  /// has none of its queued reviews: each one is a unique never-sent review,
+  /// or the server copy in this same fetch predates it (newest review wins).
+  /// A review that may already have landed stays counted: server truth.
+  int _globalDueWithoutUnappliedReviews(
+    ({int count, DateTime updatedAt}) fetched,
+    List<Map<String, dynamic>> pending,
+    List<ReviewCard> serverQueue,
+  ) {
+    if (pending.isEmpty) return fetched.count;
+    final uniqueIds = LocalReviewStore.uniqueDeliveryIds(
+      pending,
+      legacyReviews: true,
+    );
+    final serverCopies = {for (final card in serverQueue) card.id: card};
+    final first = <int, Map<String, dynamic>>{};
+    final uncertain = <int>{};
+    for (final entry in pending) {
+      final cardId = entry['card_id'];
+      if (cardId is! int) continue;
+      first.putIfAbsent(cardId, () => entry);
+      if (entry['delivery_attempted'] == false &&
+          uniqueIds.contains(LocalReviewStore.reviewDeliveryId(entry))) {
+        continue;
+      }
+      final rawReviewedAt = entry['last_review'];
+      final reviewedAt = rawReviewedAt is String
+          ? DateTime.tryParse(rawReviewedAt)
+          : null;
+      final server = serverCopies[cardId];
+      final serverLastReview = server?.lastReview;
+      final provenUnapplied =
+          server != null &&
+          reviewedAt != null &&
+          (serverLastReview == null || serverLastReview.isBefore(reviewedAt));
+      if (!provenUnapplied) uncertain.add(cardId);
+    }
+    var count = fetched.count;
+    for (final MapEntry(key: cardId, value: entry) in first.entries) {
+      if (uncertain.contains(cardId)) continue;
+      // The server copy is exactly what the aggregate counted; otherwise use
+      // the bucket the review recorded locally (legacy entries have none).
+      final server = serverCopies[cardId];
+      final rawDue = entry['previous_due'];
+      final deckId = server?.deckId ?? entry['deck_id'];
+      final state = server?.state ?? entry['previous_state'];
+      final due = server != null
+          ? server.due
+          : rawDue is String
+          ? DateTime.tryParse(rawDue)
+          : null;
+      if (_automaticDeckIds.contains(deckId) &&
+          state is int &&
+          state != 0 &&
+          due != null &&
+          !due.isAfter(fetched.updatedAt)) {
+        count--;
+      }
+    }
+    return count < 0 ? 0 : count;
   }
 
   /// Widget metadata is useful but optional: an unavailable aggregate RPC

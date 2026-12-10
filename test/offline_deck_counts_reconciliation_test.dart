@@ -266,7 +266,11 @@ void main() {
     () async {
       await counts.load(offline: false);
       final controlled = _ControlledApi();
-      final loader = OfflineDeckCounts(api: controlled, store: store);
+      final loader = OfflineDeckCounts(
+        api: controlled,
+        store: store,
+        clock: () => _now,
+      );
       final refreshing = loader.load(offline: false);
       final other = LocalReviewStore();
       final review = _review(1);

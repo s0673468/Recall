@@ -80,6 +80,7 @@ void main() {
       await OfflineDeckCounts(
         api: api,
         store: LocalReviewStore(),
+        clock: () => _now,
       ).load(offline: true),
       api.deckCounts,
     );
@@ -130,6 +131,7 @@ void main() {
         await OfflineDeckCounts(
           api: api,
           store: LocalReviewStore(),
+          clock: () => _now,
         ).load(offline: true),
         {41: (due: 1, neu: 1)},
       );
