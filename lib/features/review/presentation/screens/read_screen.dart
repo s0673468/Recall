@@ -146,6 +146,25 @@ class ReadScreenState extends State<ReadScreen> {
     if (mounted) setState(_fetch);
   }
 
+  /// The Read tab searches by default; this opens the complete library list.
+  /// A reading companion closes the list and shows the choice in its pane.
+  Future<void> _browseAll(_ReadData data) => Navigator.of(context).push(
+    buildRecallPageRoute<void>(
+      nativeIos: recallRunsAsNativeIos(),
+      builder: (routeContext) => PrimerLibraryScreen(
+        pages: data.conceptPages,
+        conceptNodes: data.conceptNodes,
+        feedbackByNode: _feedbackByNode,
+        onOpenPrimer: widget.onOpenPrimer == null
+            ? null
+            : (page) {
+                Navigator.of(routeContext).pop();
+                unawaited(_openPrimer(page, data.conceptNodes));
+              },
+      ),
+    ),
+  );
+
   Widget? _header(BuildContext context) => widget.showHeader
       ? RecallTabHeader(title: 'Read', onOpenSettings: widget.onOpenSettings)
       : null;
@@ -262,6 +281,7 @@ class ReadScreenState extends State<ReadScreen> {
                 },
                 onOpenPrimer: (page) =>
                     unawaited(_openPrimer(page, data.conceptNodes)),
+                onBrowseAll: () => unawaited(_browseAll(data)),
                 onQueryChanged: (query) {
                   final searching = query.trim().isNotEmpty;
                   final wasSearching = _searching;

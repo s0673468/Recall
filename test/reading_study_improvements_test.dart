@@ -204,6 +204,7 @@ void main() {
     bool maths = false,
     Size size = const Size(360, 800),
     bool revealed = true,
+    double scale = 1,
   }) async {
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
@@ -224,6 +225,12 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         theme: buildHouseTheme(),
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(
+            context,
+          ).copyWith(textScaler: TextScaler.linear(scale)),
+          child: child!,
+        ),
         home: Scaffold(
           body: StudyScreen(controller: controller, api: api, nativeIos: false),
         ),
@@ -301,6 +308,39 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     },
   );
+
+  for (final (width, scale) in [(360.0, 1.0), (320.0, 2.0)]) {
+    testWidgets(
+      'Read explanation lines up with the answer text at ${width}dp ${scale}x',
+      (tester) async {
+        await study(
+          tester,
+          back: 'Plain synthetic answer',
+          size: Size(width, 800),
+          scale: scale,
+        );
+        final action = find.byKey(const Key('recall_read_explanation'));
+        await tester.ensureVisible(action);
+        await tester.pumpAndSettle();
+        final answer = find.byWidgetPredicate(
+          (widget) =>
+              widget is CardFace && widget.html == 'Plain synthetic answer',
+        );
+        final label = find.descendant(
+          of: action,
+          matching: find.text('Read explanation'),
+        );
+        expect(
+          tester.getTopLeft(label).dx,
+          moreOrLessEquals(tester.getTopLeft(answer).dx, epsilon: 0.5),
+        );
+        expect(tester.getSize(action).height, greaterThanOrEqualTo(48));
+        expect(tester.getSize(action).width, greaterThanOrEqualTo(48));
+        expect(tester.takeException(), isNull);
+        await tester.pumpWidget(const SizedBox());
+      },
+    );
+  }
 
   testWidgets('card with node tag but no page row has no action', (
     tester,
