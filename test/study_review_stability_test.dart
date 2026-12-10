@@ -298,4 +298,45 @@ void main() {
       },
     );
   }
+
+  for (final (width, scale) in [(360.0, 1.0), (320.0, 2.0)]) {
+    testWidgets(
+      'thumbs appearing on reveal leave Undo and More options in place at '
+      '${width}dp ${scale}x',
+      (tester) async {
+        tester.view.physicalSize = Size(width, 780);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        final controller = _Controller();
+        addTearDown(controller.dispose);
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: buildHouseTheme(),
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(
+                context,
+              ).copyWith(textScaler: TextScaler.linear(scale)),
+              child: child!,
+            ),
+            home: Scaffold(
+              body: StudyScreen(controller: controller, nativeIos: false),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        final undo = find.byKey(const Key('recall_study_undo'));
+        final menu = find.byTooltip('More options');
+        final before = [tester.getRect(undo), tester.getRect(menu)];
+        expect(find.byKey(const Key('recall_flag_like')), findsNothing);
+
+        controller.flip();
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('recall_flag_like')), findsOneWidget);
+        expect([tester.getRect(undo), tester.getRect(menu)], before);
+        expect(tester.takeException(), isNull);
+        await tester.pumpWidget(const SizedBox());
+      },
+    );
+  }
 }

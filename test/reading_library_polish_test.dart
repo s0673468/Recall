@@ -268,4 +268,105 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  for (final (size, scale) in [
+    (const Size(390, 844), 1.0),
+    (const Size(320, 780), 2.0),
+  ]) {
+    testWidgets('Read offers the full library while the search is empty at '
+        '${size.width.toInt()}dp ${scale}x', (tester) async {
+      final semantics = tester.ensureSemantics();
+      await _show(
+        tester,
+        Scaffold(
+          body: ReadScreen(api: _Api(), store: _Store(), clock: () => _now),
+        ),
+        size: size,
+        scale: scale,
+      );
+      final browse = find.byKey(const Key('recall_read_browse_all'));
+      await tester.ensureVisible(browse);
+      await tester.pumpAndSettle();
+      expect(browse.hitTestable(), findsOneWidget);
+      expect(find.bySemanticsLabel('Browse all 40 concepts'), findsOneWidget);
+      expect(tester.getSize(browse).height, greaterThanOrEqualTo(48));
+      expect(tester.getSize(browse).width, greaterThanOrEqualTo(48));
+      expect(
+        tester.getTopLeft(browse).dy,
+        greaterThan(tester.getBottomLeft(_search).dy),
+      );
+      expect(find.byType(PrimerRow), findsNothing);
+
+      await tester.tap(browse);
+      await tester.pumpAndSettle();
+      expect(find.byType(PrimerLibraryScreen), findsOneWidget);
+      expect(find.text(_pages[0].title), findsOneWidget);
+      await tester.tap(find.text(_pages[0].title));
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<PrimerScreen>(find.byType(PrimerScreen)).page,
+        same(_pages[0]),
+      );
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(find.byType(PrimerLibraryScreen), findsNothing);
+
+      await tester.enterText(_search, 'Synthetic concept 07');
+      await tester.pumpAndSettle();
+      expect(browse, findsNothing);
+      await tester.tap(find.byTooltip('Clear search'));
+      await tester.pumpAndSettle();
+      expect(browse, findsOneWidget);
+      expect(tester.takeException(), isNull);
+      semantics.dispose();
+    });
+  }
+
+  testWidgets('Read hides the full-library link when there are no pages', (
+    tester,
+  ) async {
+    await _show(
+      tester,
+      Scaffold(
+        body: ReadScreen(
+          api: _Api()..pages = const [],
+          store: _Store(),
+          clock: () => _now,
+        ),
+      ),
+    );
+    expect(_search, findsOneWidget);
+    expect(find.byKey(const Key('recall_read_browse_all')), findsNothing);
+  });
+
+  testWidgets('companion full library opens the chosen primer in the pane', (
+    tester,
+  ) async {
+    final controller = _Controller();
+    addTearDown(controller.dispose);
+    await _show(
+      tester,
+      Scaffold(
+        body: DesktopReadingPane(
+          controller: controller,
+          api: _Api(),
+          store: _Store(),
+          clock: () => _now,
+        ),
+      ),
+    );
+    await tester.tap(find.byKey(const Key('recall_read_browse_all')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(_pages[2].title));
+    await tester.pumpAndSettle();
+    expect(find.byType(PrimerLibraryScreen), findsNothing);
+    expect(find.byType(PrimerScreen), findsNothing);
+    expect(
+      tester.widget<PrimerContent>(find.byType(PrimerContent)).page,
+      same(_pages[2]),
+    );
+    expect(tester.takeException(), isNull);
+  });
 }

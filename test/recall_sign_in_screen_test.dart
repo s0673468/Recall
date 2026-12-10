@@ -178,4 +178,58 @@ void main() {
       },
     );
   }
+
+  testWidgets(
+    'no error leaves no empty band; errors still show and stay capped',
+    (tester) async {
+      final controller = await _pumpSignIn(tester);
+      final panel = find.byType(HousePanel);
+      double gapBelowButton() =>
+          tester.getRect(panel).bottom - tester.getRect(_signInButton).bottom;
+
+      // Only the panel's own padding sits under the button when all is well.
+      expect(gapBelowButton(), lessThanOrEqualTo(HsSpace.panelPadding + 1));
+
+      await tester.tap(_signInButton);
+      await tester.pumpAndSettle();
+      final banner = find.byType(HouseStatusBanner);
+      final errorArea = find
+          .ancestor(of: banner, matching: find.byType(SingleChildScrollView))
+          .first;
+      expect(banner, findsOneWidget);
+      // The error area sits inside the card, below the button, and shows the
+      // start of the message (test glyphs are wide, so it may need to scroll).
+      expect(
+        tester.getRect(errorArea).top,
+        greaterThanOrEqualTo(tester.getRect(_signInButton).bottom),
+      );
+      expect(
+        tester.getRect(errorArea).bottom,
+        lessThanOrEqualTo(tester.getRect(panel).bottom - HsSpace.panelPadding),
+      );
+      expect(
+        tester.getRect(banner).top,
+        lessThan(tester.getRect(errorArea).bottom - HsSpace.relatedLines),
+      );
+      expect(gapBelowButton(), greaterThan(HsSpace.panelPadding));
+
+      await tester.enterText(_emailField, 'learner@example.invalid');
+      await tester.pumpAndSettle();
+      expect(banner, findsNothing);
+      expect(gapBelowButton(), lessThanOrEqualTo(HsSpace.panelPadding + 1));
+
+      // A long server error scrolls inside its capped area at 2x text.
+      await tester.enterText(_passwordField, 'local only');
+      await tester.tap(_signInButton);
+      await tester.pumpAndSettle();
+      controller.failSignIn('Synthetic sign-in failure. ' * 12);
+      await tester.pumpAndSettle();
+      expect(
+        tester.getSize(errorArea).height,
+        lessThan(tester.getSize(banner).height),
+      );
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
 }
