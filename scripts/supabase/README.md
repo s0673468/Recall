@@ -115,7 +115,10 @@ exact Recall project. Never paste SQL merely because it merged.
 
 Before an approved apply:
 
-1. Export a recoverable schema and data backup outside this repository.
+1. Take a fresh backup and stop if it fails:
+   `~/Code/backup_/tools/pre-change-snapshot recall --reason "apply 0NN"`.
+   It runs a fresh read-only export and an encrypted snapshot on the M3 and
+   exits non-zero if either step fails (backup_ `docs/pre-change-snapshot.md`).
 2. Run [`verify/verify_schema.sql`](verify/verify_schema.sql) read-only. Record
    every reported gap; do not treat a failure as permission to apply everything.
 3. Review only the migration files needed to close those gaps, in order.

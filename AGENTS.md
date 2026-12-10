@@ -58,7 +58,9 @@ Testing follows the shared `tests-work` block ("How we work with tests") in
   contract). Unknown counts stay unknown and never show as zero.
 - **Schema changes** follow `scripts/supabase/README.md`. Repository changes
   never apply SQL to production; a production apply and production smoke writes
-  each need their own approval and a current backup.
+  each need their own approval and a current backup. Take that backup with
+  `~/Code/backup_/tools/pre-change-snapshot recall --reason "<why>"` (runs from
+  gema, M1 or M3) and stop if it fails.
 - **Build input** is only `SUPABASE_URL` plus `SUPABASE_ANON_KEY`
   (`config/supabase.local.example.json` is for local bootstrapping). No
   service-role key or production data in the repository.
