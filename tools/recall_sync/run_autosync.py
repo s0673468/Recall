@@ -27,6 +27,9 @@ MAX_EVENTS = 100
 MAX_LOG_BYTES = 64 * 1024
 COMMAND_TIMEOUT_SECONDS = 20 * 60
 REQUIRED_ENV = ("SUPABASE_URL", "SUPABASE_SERVICE_KEY")
+# import_to_supabase.MASS_CLEANUP_EXIT: the importer refused to hide most of
+# the library. Kept as a literal so autosync never imports importer code.
+IMPORT_MASS_CLEANUP_EXIT = os.EX_DATAERR
 
 
 def _timestamp() -> str:
@@ -219,19 +222,16 @@ def run_once(
             runtime_values.get("METIS_CONCEPTS_YAML", str(concepts))
         ).expanduser().resolve()
         try:
-            source_revision = (
-                f"{collection.stat().st_mtime_ns}:"
-                f"{effective_concepts.stat().st_mtime_ns}"
-            )
+            source_revision = f"{collection.stat().st_mtime_ns}:"
             # Anki can commit entirely to WAL without touching the main file.
             # Keep that source pending until both children have succeeded.
             wal_path = Path(f"{collection}-wal")
             try:
                 wal_stat = wal_path.stat()
             except FileNotFoundError:
-                pass
+                wal_revision = ""
             else:
-                source_revision += f":wal:{wal_stat.st_mtime_ns}:{wal_stat.st_size}"
+                wal_revision = f":wal:{wal_stat.st_mtime_ns}:{wal_stat.st_size}"
         except OSError:
             append_event(
                 log_path,
@@ -244,6 +244,13 @@ def run_once(
                 ),
             )
             return 1
+        # A missing concept graph must not hold back the card import. Its sync
+        # is recorded as failed below, so the stamp stays pending and retries.
+        try:
+            concepts_revision = str(effective_concepts.stat().st_mtime_ns)
+        except OSError:
+            concepts_revision = None
+        source_revision += f"{concepts_revision or 'missing'}{wal_revision}"
 
         stamp_path = runtime_dir / ".last_sync_mtime"
         if _read_stamp(stamp_path) == source_revision:
@@ -259,6 +266,14 @@ def run_once(
         )
         results: dict[str, int] = {}
         for operation, script in commands:
+            if operation == "sync_concepts" and concepts_revision is None:
+                results[operation] = 1
+                append_event(log_path, _event(
+                    operation=operation, outcome="failed",
+                    cause_code="concepts_source_unavailable", retryable=True,
+                    run_id=run_id,
+                ))
+                continue
             if not script.is_file():
                 return_code = 127
             else:
@@ -282,13 +297,24 @@ def run_once(
                 # and let the next launch retry both children.
                 return 0
             results[operation] = return_code
+            mass_cleanup_refused = (
+                operation == "import_collection"
+                and return_code == IMPORT_MASS_CLEANUP_EXIT
+            )
+            if return_code == 0:
+                cause_code = "none"
+            elif mass_cleanup_refused:
+                # The collection looks empty or incomplete; a person must look.
+                cause_code = "import_mass_cleanup_refused"
+            else:
+                cause_code = f"{operation}_failed"
             append_event(
                 log_path,
                 _event(
                     operation=operation,
                     outcome="succeeded" if return_code == 0 else "failed",
-                    cause_code="none" if return_code == 0 else f"{operation}_failed",
-                    retryable=return_code != 0,
+                    cause_code=cause_code,
+                    retryable=return_code != 0 and not mass_cleanup_refused,
                     run_id=run_id,
                 ),
             )

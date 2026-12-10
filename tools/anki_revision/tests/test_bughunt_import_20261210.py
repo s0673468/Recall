@@ -23,7 +23,7 @@ class EmptyCollectionMassHideTest(unittest.TestCase):
         self.cloud = FakeSupabase()
         self.owner = "synthetic-owner"
 
-    def run_import(self):
+    def run_import(self, **options):
         self.collection.con.commit()
         with (
             mock.patch.object(importer, "LIVE_DB", str(self.collection.path)),
@@ -32,7 +32,24 @@ class EmptyCollectionMassHideTest(unittest.TestCase):
             mock.patch.object(tempfile, "tempdir", str(self.root)),
             contextlib.redirect_stdout(io.StringIO()),
         ):
-            importer.run(self.cloud)
+            importer.run(self.cloud, **options)
+
+    def seed_library(self, size=200):
+        for cid in range(1, size + 1):
+            self.collection.card(cid, ctype=2, queue=2, due=100, did=1 + cid % 2)
+        self.run_import()
+
+    def empty_collection(self):
+        self.collection.con.execute("DELETE FROM cards")
+        self.collection.con.execute("DELETE FROM notes")
+        self.collection.con.execute("DELETE FROM decks WHERE id != 1")
+        self.collection.con.execute("UPDATE decks SET name = 'Default' WHERE id = 1")
+
+    def hidden(self):
+        return {
+            table: sum(1 for row in self.cloud.tables[table] if row["deleted"])
+            for table in ("notes", "cards", "decks")
+        }
 
     def test_fresh_empty_anki_profile_never_hides_the_whole_recall_library(self):
         """IMPORT-1: an empty collection soft-hides every note, card and deck.
@@ -67,6 +84,36 @@ class EmptyCollectionMassHideTest(unittest.TestCase):
             {"notes": 0, "cards": 0, "decks": 0},
             "an empty Anki collection must not tombstone the whole Recall library",
         )
+
+
+    def test_mass_cleanup_refusal_is_loud_and_hides_nothing(self):
+        self.seed_library()
+        self.empty_collection()
+        self.cloud.writes.clear()
+        with self.assertRaisesRegex(importer.MassCleanupRefused, "--allow-mass-cleanup"):
+            self.run_import()
+        self.assertEqual(self.hidden(), {"notes": 0, "cards": 0, "decks": 0})
+        self.assertFalse(
+            any(query.action == "update" for query in self.cloud.writes),
+            "a refused import must not send any soft-delete update",
+        )
+
+    def test_deliberate_override_hides_the_removed_library(self):
+        self.seed_library()
+        self.empty_collection()
+        self.run_import(allow_mass_cleanup=True)
+        live_decks = [d for d in self.cloud.tables["decks"] if not d["deleted"]]
+        self.assertEqual(self.hidden()["notes"], 200)
+        self.assertEqual(self.hidden()["cards"], 200)
+        self.assertEqual([d["name"] for d in live_decks], ["Default"])
+
+    def test_ordinary_deletions_stay_automatic(self):
+        self.seed_library()
+        self.collection.con.execute("DELETE FROM cards WHERE id <= 30")
+        self.collection.con.execute("DELETE FROM notes WHERE id <= 30")
+        self.run_import()
+        self.assertEqual(self.hidden()["notes"], 30)
+        self.assertEqual(self.hidden()["cards"], 30)
 
 
 if __name__ == "__main__":
