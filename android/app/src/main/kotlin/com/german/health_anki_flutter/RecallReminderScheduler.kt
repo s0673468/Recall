@@ -46,6 +46,9 @@ internal open class RecallReminderSchedule {
         private const val triggerAtKey = "trigger_at_ms"
         private const val suppressedDayKey = "suppressed_study_day_ms"
         private const val requestCode = 5103
+        // A zero says nothing about cards that fell due later (Dart:
+        // reminderZeroCountMaxAge). An older zero leaves the reminder generic.
+        private const val zeroCountMaxAgeMs = 60L * 60 * 1000
     }
 
     fun setOwner(context: Context, signedInOwner: String?) {
@@ -188,7 +191,8 @@ internal open class RecallReminderSchedule {
         val updatedAt = prefs.getLong(dueCountUpdatedAtKey, 0L)
         if (dueCount < 0 || updatedAt !in 1..nowMillis ||
             RecallWidgetFreshness.isStale(true, updatedAt, nowMillis) ||
-            RecallReminderTime.studyDay(updatedAt) != RecallReminderTime.studyDay(nowMillis)
+            RecallReminderTime.studyDay(updatedAt) != RecallReminderTime.studyDay(nowMillis) ||
+            (dueCount == 0 && nowMillis - updatedAt > zeroCountMaxAgeMs)
         ) return null
         return RecallReminderCount(signedInOwner, dueCount, updatedAt)
     }
