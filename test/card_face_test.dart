@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter_math_fork/flutter_math.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -80,6 +81,41 @@ void main() {
       tester.getBottomLeft(_mathGlyph('1')).dy,
       greaterThan(tester.getBottomLeft(_mathGlyph('β')).dy),
     );
+    expect(tester.takeException(), isNull);
+  });
+
+  test('the inline Greek sans is bundled and loads', () async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    final data = await rootBundle.load(
+      'assets/fonts/NotoSans-Greek-Regular.ttf',
+    );
+    expect(data.lengthInBytes, greaterThan(10000));
+    await loadRecallGreekMathFont();
+  });
+
+  testWidgets('inline \\phi and \\varphi keep distinct faces', (tester) async {
+    await tester.pumpWidget(
+      _host(
+        const CardFace(
+          html: r'Compare \(\phi\) with \(\varphi_1\) and \(\varphi\).',
+          hasLatex: true,
+          style: TextStyle(fontSize: 18, color: Colors.white),
+          selectable: false,
+        ),
+      ),
+    );
+
+    expect(
+      _glyphFont(tester, '\u03d5'),
+      'packages/flutter_math_fork/KaTeX_RecallGreekSans',
+    );
+    for (final element in _mathGlyph('\u03c6').evaluate()) {
+      expect(
+        (element.widget as RichText).text.style?.fontFamily,
+        'packages/flutter_math_fork/KaTeX_Math',
+      );
+    }
+    expect(_mathGlyph('\u03c6'), findsNWidgets(2));
     expect(tester.takeException(), isNull);
   });
 

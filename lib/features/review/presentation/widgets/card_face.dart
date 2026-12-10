@@ -461,12 +461,14 @@ class _CardFaceState extends State<CardFace> {
 /// Registers the Greek sans used by inline math. Loaded at start-up from the
 /// existing `assets/fonts/` folder instead of a pubspec `fonts:` entry, so the
 /// pinned benchmark manifest stays unchanged. If loading fails, Greek letters
-/// fall back to a system face; layout keeps the TeX metrics either way.
+/// fall back to a system face; layout keeps the TeX metrics either way. A
+/// slow load (web) is capped so it cannot hold back the first screen.
 Future<void> loadRecallGreekMathFont() async {
   try {
     await (FontLoader('packages/flutter_math_fork/KaTeX_RecallGreekSans')
           ..addFont(rootBundle.load('assets/fonts/NotoSans-Greek-Regular.ttf')))
-        .load();
+        .load()
+        .timeout(const Duration(seconds: 2));
   } catch (_) {}
 }
 
@@ -499,6 +501,7 @@ class _MathFragment extends StatelessWidget {
   });
 
   static final _operatorNameRe = RegExp(r'\\operatorname\{([^{}]+)\}');
+  static final _varphiRe = RegExp(r'\\varphi(?![a-zA-Z])');
   static final _leadingDisplayStyleRe = RegExp(r'^\s*\\displaystyle\s*');
   static final _sizedDelimiterRe = RegExp(
     r'\\(?:left|right)(?:\s*\.|(?=[\(\)\[\]\{\}\|\\]))',
@@ -555,6 +558,15 @@ class _MathFragment extends StatelessWidget {
         inline &&
         (style.fontWeight == null || style.fontWeight == FontWeight.normal) &&
         !MediaQuery.boldTextOf(context);
+    if (useReadingWeight) {
+      // The bundled sans draws \phi and \varphi with the same outline. Keep
+      // \varphi on KaTeX's math italic (as before) so the two stay distinct:
+      // \mathit drops the sans fallback and falls back to KaTeX_Math.
+      normalizedExpression = normalizedExpression.replaceAll(
+        _varphiRe,
+        r'{\mathit{\varphi}}',
+      );
+    }
     final inlineOptions = useReadingWeight
         ? MathOptions(
             style: mathStyle,
