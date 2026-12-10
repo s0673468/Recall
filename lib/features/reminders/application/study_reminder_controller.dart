@@ -8,6 +8,26 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../../core/platform/recall_platform.dart';
 import '../../review/domain/study_day.dart';
 
+/// A zero read earlier says nothing about cards that fell due since, so it may
+/// suppress a reminder only while this recent. Android's
+/// `RecallReminderSchedule.countCandidate` keeps the same limit.
+const reminderZeroCountMaxAge = Duration(hours: 1);
+
+/// Whether a due count read at [updatedAt] may still decide the reminder at
+/// [now]: same São Paulo study day, under 12 hours old, and a zero only while
+/// [reminderZeroCountMaxAge] old. Otherwise the reminder stays generic.
+bool isReminderDueCountFresh({
+  required int count,
+  required DateTime updatedAt,
+  required DateTime now,
+}) {
+  final age = now.difference(updatedAt);
+  return !updatedAt.isAfter(now) &&
+      age < const Duration(hours: 12) &&
+      StudyDay.contains(updatedAt, now) &&
+      (count != 0 || age <= reminderZeroCountMaxAge);
+}
+
 class StudyReminderSettings {
   final bool enabled;
   final int hour;
@@ -286,7 +306,7 @@ class StudyReminderController extends ChangeNotifier {
     final now = clock();
     final updatedAt = _dueCountUpdatedAt;
     return !_studiedToday(now) &&
-        _isFresh(updatedAt, now) &&
+        _isFresh(_dueCount, updatedAt, now) &&
         candidate['ownerKey'] == _ownerKey &&
         candidate['dueCount'] == _dueCount &&
         candidate['dueCountUpdatedAt'] == updatedAt!.millisecondsSinceEpoch;
@@ -501,7 +521,7 @@ class StudyReminderController extends ChangeNotifier {
     if (_countPublishingSuspended) {
       dueCount = null;
     } else if (recallRunsAsNativeAndroid()) {
-      dueCount = _isFresh(updatedAt, now) && _dueChanges == 0
+      dueCount = _isFresh(_dueCount, updatedAt, now) && _dueChanges == 0
           ? _dueCount
           : null;
     } else {
@@ -548,11 +568,10 @@ class StudyReminderController extends ChangeNotifier {
       _lastReviewedAt != null &&
       StudyDay.contains(_lastReviewedAt!, now);
 
-  bool _isFresh(DateTime? updatedAt, DateTime now) =>
+  bool _isFresh(int? count, DateTime? updatedAt, DateTime now) =>
+      count != null &&
       updatedAt != null &&
-      !updatedAt.isAfter(now) &&
-      now.difference(updatedAt) < const Duration(hours: 12) &&
-      StudyDay.contains(updatedAt, now);
+      isReminderDueCountFresh(count: count, updatedAt: updatedAt, now: now);
 
   void _armDayBoundaryTimer() {
     _dayBoundaryTimer?.cancel();

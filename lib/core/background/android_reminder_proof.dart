@@ -5,8 +5,8 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../features/auth/data/secure_session_storage.dart';
 import '../../features/reminders/application/recall_reminder_auth.dart';
+import '../../features/reminders/application/study_reminder_controller.dart';
 import '../../features/review/data/local_review_store.dart';
-import '../../features/review/domain/study_day.dart';
 import '../config/recall_config.dart';
 
 const androidReminderProofChannel = MethodChannel(
@@ -47,9 +47,11 @@ Future<bool> verifyAndroidReminderInBackground({
     if (count == null ||
         count < 0 ||
         updatedAt == null ||
-        updatedAt.isAfter(now) ||
-        now.difference(updatedAt) >= const Duration(hours: 12) ||
-        !StudyDay.contains(updatedAt, now) ||
+        !isReminderDueCountFresh(
+          count: count,
+          updatedAt: updatedAt,
+          now: now,
+        ) ||
         candidate['dueCount'] != count ||
         candidate['dueCountUpdatedAt'] != updatedAt.millisecondsSinceEpoch) {
       return false;

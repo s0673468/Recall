@@ -142,11 +142,17 @@ void main() {
             uri.queryParameters['cards.notes.deck_id'],
             explicitDeck ? 'eq.7' : 'in.(7,9)',
           );
+          // Today's pages also read each card's lifetime reps so a migrated
+          // desktop card never takes an introduction slot (WRITES-1).
           expect(
             uri.queryParameters['select'],
-            'id,card_id,cards!inner(notes!inner(deck_id))',
+            fixture.todayRequests.contains(uri)
+                ? 'id,card_id,state_after,cards!inner(reps,notes!inner(deck_id))'
+                : 'id,card_id,cards!inner(notes!inner(deck_id))',
           );
         }
+        expect(fixture.todayRequests, isNotEmpty);
+        expect(fixture.priorRequests, isNotEmpty);
       },
     );
   }
