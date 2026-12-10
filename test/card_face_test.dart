@@ -34,7 +34,83 @@ Widget _host(Widget child) => MaterialApp(
   ),
 );
 
+Finder _mathGlyph(String glyph) => find.byWidgetPredicate(
+  (widget) => widget is RichText && (widget.text as TextSpan).text == glyph,
+  description: 'math glyph $glyph',
+);
+
+String? _glyphFont(WidgetTester tester, String glyph) =>
+    tester.widget<RichText>(_mathGlyph(glyph)).text.style?.fontFamily;
+
 void main() {
+  testWidgets('reading-weight inline Greek uses the bundled sans face', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      _host(
+        const CardFace(
+          html:
+              r'For \(\alpha\), compare \(\beta_1 + \theta\).'
+              r' Then read $$\lambda x$$.',
+          hasLatex: true,
+          style: TextStyle(fontSize: 18, color: Colors.white),
+          selectable: false,
+        ),
+      ),
+    );
+
+    for (final glyph in ['α', 'β', 'θ']) {
+      expect(
+        _glyphFont(tester, glyph),
+        'packages/flutter_math_fork/KaTeX_RecallGreekSans',
+      );
+    }
+    for (final glyph in ['λ', 'x']) {
+      expect(
+        _glyphFont(tester, glyph),
+        'packages/flutter_math_fork/KaTeX_Math',
+      );
+    }
+    expect(
+      _glyphFont(tester, '1'),
+      'packages/flutter_math_fork/KaTeX_SansSerif',
+    );
+    expect(_glyphFont(tester, '+'), 'packages/flutter_math_fork/KaTeX_Main');
+    expect(
+      tester.getBottomLeft(_mathGlyph('1')).dy,
+      greaterThan(tester.getBottomLeft(_mathGlyph('β')).dy),
+    );
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('bold inline Greek retains the existing math face', (
+    tester,
+  ) async {
+    Future<void> pumpGreek(String html, {required bool boldText}) =>
+        tester.pumpWidget(
+          _host(
+            Builder(
+              builder: (context) => MediaQuery(
+                data: MediaQuery.of(context).copyWith(boldText: boldText),
+                child: CardFace(
+                  html: html,
+                  hasLatex: true,
+                  style: const TextStyle(fontSize: 18, color: Colors.white),
+                  selectable: false,
+                ),
+              ),
+            ),
+          ),
+        );
+
+    await pumpGreek(r'<b>\(\alpha\)</b>', boldText: false);
+    expect(_glyphFont(tester, 'α'), 'packages/flutter_math_fork/KaTeX_Math');
+
+    await pumpGreek(r'\(\alpha\)', boldText: true);
+    expect(_glyphFont(tester, 'α'), 'packages/flutter_math_fork/KaTeX_Math');
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets(
     'inline math has TeX spacing, reading color and a baseline at 2x',
     (tester) async {

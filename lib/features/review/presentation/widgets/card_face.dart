@@ -457,6 +457,16 @@ class _CardFaceState extends State<CardFace> {
   }
 }
 
+/// Flutter Math looks up metrics before choosing a glyph family. In 0.7.4,
+/// the Math-Italic table only adds lowercase Greek after SansSerif-Regular.
+/// Keep those TeX metrics for layout and draw the glyphs with Recall's sans.
+class _GreekSansFallback extends FontOptions {
+  const _GreekSansFallback() : super(fontFamily: 'RecallGreekSans');
+
+  @override
+  String get fontName => 'Math-Italic';
+}
+
 class _MathFragment extends StatelessWidget {
   final String expression;
   final String fallback;
@@ -525,8 +535,7 @@ class _MathFragment extends StatelessWidget {
     final mathStyle = (display || requestedDisplayStyle)
         ? MathStyle.display
         : MathStyle.text;
-    // The renderer's sans-serif math font has a closer stroke weight to the
-    // reading face. Symbols outside that font keep their native TeX glyphs.
+    // Use sans faces for reading-weight math, including lowercase Greek.
     final inline = mathStyle == MathStyle.text;
     final inlineSize = (style.fontSize ?? HsType.reading.fontSize!) * 1.12;
     final useReadingWeight =
@@ -538,7 +547,10 @@ class _MathFragment extends StatelessWidget {
             style: mathStyle,
             fontSize: inlineSize,
             color: style.color ?? DefaultTextStyle.of(context).style.color!,
-            mathFontOptions: const FontOptions(fontFamily: 'SansSerif'),
+            mathFontOptions: const FontOptions(
+              fontFamily: 'SansSerif',
+              fallback: [_GreekSansFallback()],
+            ),
           )
         : null;
     Math buildMath(String source) => Math.tex(
