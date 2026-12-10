@@ -141,9 +141,11 @@ If the METIS concepts file is missing, the card import still runs; the concept
 step is logged as `concepts_source_unavailable` and the stamp stays pending.
 If the importer refuses a cleanup that would hide most of the library (exit 65,
 see `tools/anki_revision/README.md`), autosync logs a non-retryable
-`import_mass_cleanup_refused` error and the stamp stays pending, so the alarm
-repeats on every launch until the collection is fixed or the deletion is run by
-hand with `--allow-mass-cleanup`.
+`import_mass_cleanup_refused` error and the stamp stays pending, so the error
+is logged again on every launch until the collection is fixed or the deletion is
+run by hand with `--allow-mass-cleanup`. Until `recall-autosync.jsonl` is
+enrolled as a fleet log source, nothing forwards this error: the log is the only
+record.
 Each child process has a 20-minute timeout, and both the Anki collection and
 METIS concept graph use nanosecond change tokens. A private
 `METIS_CONCEPTS_YAML` override controls the runner, its change token, and the

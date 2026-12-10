@@ -147,7 +147,7 @@ void main() {
           expect(
             uri.queryParameters['select'],
             fixture.todayRequests.contains(uri)
-                ? 'id,card_id,cards!inner(reps,notes!inner(deck_id))'
+                ? 'id,card_id,state_after,cards!inner(reps,notes!inner(deck_id))'
                 : 'id,card_id,cards!inner(notes!inner(deck_id))',
           );
         }

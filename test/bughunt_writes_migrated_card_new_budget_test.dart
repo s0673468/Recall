@@ -175,4 +175,54 @@ void main() {
     );
     expect(newRequest.url.queryParameters['limit'], '19');
   });
+
+  test('a desktop card reset with Forget still uses a new-card slot', () async {
+    // Card 9 was reset with Anki's Forget: state 0 with 5 desktop reps kept.
+    // Recall served it as new; today's first review landed in Learning.
+    final requests = <http.BaseRequest>[];
+    final client = SupabaseClient(
+      'https://example.supabase.co',
+      'anon-key',
+      httpClient: MockClient((request) async {
+        requests.add(request);
+        final url = request.url;
+        if (url.path.endsWith('/review_log')) {
+          final query = url.queryParameters;
+          if (query.containsKey('id') || query.containsKey('card_id')) {
+            return _json(request, <Object>[]);
+          }
+          expect(query['select'], contains('state_after'));
+          return _json(request, [
+            {
+              'id': 200,
+              'card_id': 9,
+              'state_after': 1,
+              'cards': {'reps': 7},
+            },
+            {
+              'id': 201,
+              'card_id': 9,
+              'state_after': 2,
+              'cards': {'reps': 7},
+            },
+          ]);
+        }
+        return _json(request, <Object>[]);
+      }),
+      authOptions: const AuthClientOptions(autoRefreshToken: false),
+    );
+    addTearDown(client.dispose);
+
+    await RecallApi(
+      client,
+      clock: () => DateTime.utc(2026, 12, 10, 18),
+    ).fetchQueue(newLimit: 20);
+
+    final newRequest = requests.singleWhere(
+      (request) =>
+          request.url.path.endsWith('/cards') &&
+          request.url.queryParameters['state'] == 'eq.0',
+    );
+    expect(newRequest.url.queryParameters['limit'], '19');
+  });
 }

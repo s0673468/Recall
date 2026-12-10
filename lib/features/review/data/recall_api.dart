@@ -603,8 +603,8 @@ class RecallApi implements ReviewReplayGateway {
         ? 'id,card_id'
         : 'id,card_id,cards!inner(notes!inner(deck_id))';
     final todaySelect = deckId == null && included == null
-        ? 'id,card_id,cards(reps)'
-        : 'id,card_id,cards!inner(reps,notes!inner(deck_id))';
+        ? 'id,card_id,state_after,cards(reps)'
+        : 'id,card_id,state_after,cards!inner(reps,notes!inner(deck_id))';
     var todayQ = client
         .from('review_log')
         .select(todaySelect)
@@ -618,10 +618,20 @@ class RecallApi implements ReviewReplayGateway {
     }
     final todayRows = <int, int>{};
     final repsByCard = <int, int>{};
+    // A card whose first Recall review today landed in Learning (state 1)
+    // came from the new queue: only new or learning cards land there. This
+    // keeps a desktop card reset with Anki's Forget (state 0, reps kept)
+    // inside the daily new-card limit.
+    final learnedFromNewToday = <int>{};
     final todayCardIds = await _fetchIntroductionCardIds(
       todayQ,
       onRow: (cardId, row) {
+        final first = !todayRows.containsKey(cardId);
         todayRows.update(cardId, (count) => count + 1, ifAbsent: () => 1);
+        final stateAfter = row['state_after'];
+        if (first && stateAfter is num && stateAfter.toInt() == 1) {
+          learnedFromNewToday.add(cardId);
+        }
         // A card hidden from this account embeds null: no known desktop
         // history, so it counts as an introduction as before.
         final card = row['cards'];
@@ -631,6 +641,7 @@ class RecallApi implements ReviewReplayGateway {
     );
     if (todayCardIds.isEmpty) return newLimit;
     bool hasDesktopHistory(int cardId) =>
+        !learnedFromNewToday.contains(cardId) &&
         (repsByCard[cardId] ?? 0) - (todayRows[cardId] ?? 0) > 0;
 
     // Keep the prior-history URL bounded even after a large review day.
