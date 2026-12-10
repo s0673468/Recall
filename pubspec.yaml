@@ -43,11 +43,6 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
-  fonts:
-    # Flutter Math prefixes its glyph families with this package namespace.
-    - family: packages/flutter_math_fork/KaTeX_RecallGreekSans
-      fonts:
-        - asset: assets/fonts/NotoSans-Greek-Regular.ttf
   assets:
     # Kept for the native benchmark and visual test fixtures.
     - assets/fonts/

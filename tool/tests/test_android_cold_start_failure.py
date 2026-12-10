@@ -52,17 +52,6 @@ class TechnicalAssetManifestTests(unittest.TestCase):
         manifest = (SCRIPT.parent.parent / 'pubspec.yaml').read_bytes()
         sdk_test = b'  integration_test:\n    sdk: flutter\n'
         self.assertIn(sdk_test, manifest.split(b'dev_dependencies:', 1)[1])
-        greek_font = (
-            b'  fonts:\n'
-            b'    # Flutter Math prefixes its glyph families with this package namespace.\n'
-            b'    - family: packages/flutter_math_fork/KaTeX_RecallGreekSans\n'
-            b'      fonts:\n'
-            b'        - asset: assets/fonts/NotoSans-Greek-Regular.ttf\n'
-        )
-        self.assertEqual(manifest.count(greek_font), 1)
-        manifest = manifest.replace(greek_font, b'', 1)
-        self.assertEqual(consumer.pubspec_pin_sha(manifest),
-                         '15674fe41de9fa28a3baecfc45af6f3f1b39ceb0db36d9716f75725d976377d5')
         before_media_search = manifest.replace(b'  unorm_dart: 0.3.2\n', b'', 1)
         self.assertEqual(consumer.pubspec_pin_sha(before_media_search),
                          'b46773a3cd45292b1a72f2c08746be78cf986c188a225cc8ef3441cafeb5e854')

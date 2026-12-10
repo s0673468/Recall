@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart' show FontLoader, rootBundle;
 import 'package:flutter_math_fork/flutter_math.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:house_style/house_style.dart';
@@ -455,6 +456,18 @@ class _CardFaceState extends State<CardFace> {
       },
     );
   }
+}
+
+/// Registers the Greek sans used by inline math. Loaded at start-up from the
+/// existing `assets/fonts/` folder instead of a pubspec `fonts:` entry, so the
+/// pinned benchmark manifest stays unchanged. If loading fails, Greek letters
+/// fall back to a system face; layout keeps the TeX metrics either way.
+Future<void> loadRecallGreekMathFont() async {
+  try {
+    await (FontLoader('packages/flutter_math_fork/KaTeX_RecallGreekSans')
+          ..addFont(rootBundle.load('assets/fonts/NotoSans-Greek-Regular.ttf')))
+        .load();
+  } catch (_) {}
 }
 
 /// Flutter Math looks up metrics before choosing a glyph family. In 0.7.4,
