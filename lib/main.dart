@@ -8,6 +8,7 @@ import 'core/config/recall_config.dart';
 import 'core/diagnostics/operational_diagnostics.dart';
 import 'core/diagnostics/operational_diagnostics_export.dart';
 import 'core/diagnostics/recall_error_handlers.dart';
+import 'features/review/presentation/widgets/card_face.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -30,6 +31,8 @@ Future<void> main() async {
   );
   RecallDiagnostics.install(diagnostics);
   installRecallErrorHandlers(diagnostics);
+
+  await loadRecallGreekMathFont();
 
   runApp(const RecallBootstrapApp());
 }

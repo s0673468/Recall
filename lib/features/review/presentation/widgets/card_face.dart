@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart' show FontLoader, rootBundle;
 import 'package:flutter_math_fork/flutter_math.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:house_style/house_style.dart';
@@ -457,6 +458,30 @@ class _CardFaceState extends State<CardFace> {
   }
 }
 
+/// Registers the Greek sans used by inline math. Loaded at start-up from the
+/// existing `assets/fonts/` folder instead of a pubspec `fonts:` entry, so the
+/// pinned benchmark manifest stays unchanged. If loading fails, Greek letters
+/// fall back to a system face; layout keeps the TeX metrics either way. A
+/// slow load (web) is capped so it cannot hold back the first screen.
+Future<void> loadRecallGreekMathFont() async {
+  try {
+    await (FontLoader('packages/flutter_math_fork/KaTeX_RecallGreekSans')
+          ..addFont(rootBundle.load('assets/fonts/NotoSans-Greek-Regular.ttf')))
+        .load()
+        .timeout(const Duration(seconds: 2));
+  } catch (_) {}
+}
+
+/// Flutter Math looks up metrics before choosing a glyph family. In 0.7.4,
+/// the Math-Italic table only adds lowercase Greek after SansSerif-Regular.
+/// Keep those TeX metrics for layout and draw the glyphs with Recall's sans.
+class _GreekSansFallback extends FontOptions {
+  const _GreekSansFallback() : super(fontFamily: 'RecallGreekSans');
+
+  @override
+  String get fontName => 'Math-Italic';
+}
+
 class _MathFragment extends StatelessWidget {
   final String expression;
   final String fallback;
@@ -476,6 +501,7 @@ class _MathFragment extends StatelessWidget {
   });
 
   static final _operatorNameRe = RegExp(r'\\operatorname\{([^{}]+)\}');
+  static final _varphiRe = RegExp(r'\\varphi(?![a-zA-Z])');
   static final _leadingDisplayStyleRe = RegExp(r'^\s*\\displaystyle\s*');
   static final _sizedDelimiterRe = RegExp(
     r'\\(?:left|right)(?:\s*\.|(?=[\(\)\[\]\{\}\|\\]))',
@@ -525,20 +551,31 @@ class _MathFragment extends StatelessWidget {
     final mathStyle = (display || requestedDisplayStyle)
         ? MathStyle.display
         : MathStyle.text;
-    // The renderer's sans-serif math font has a closer stroke weight to the
-    // reading face. Symbols outside that font keep their native TeX glyphs.
+    // Use sans faces for reading-weight math, including lowercase Greek.
     final inline = mathStyle == MathStyle.text;
     final inlineSize = (style.fontSize ?? HsType.reading.fontSize!) * 1.12;
     final useReadingWeight =
         inline &&
         (style.fontWeight == null || style.fontWeight == FontWeight.normal) &&
         !MediaQuery.boldTextOf(context);
+    if (useReadingWeight) {
+      // The bundled sans draws \phi and \varphi with the same outline. Keep
+      // \varphi on KaTeX's math italic (as before) so the two stay distinct:
+      // \mathit drops the sans fallback and falls back to KaTeX_Math.
+      normalizedExpression = normalizedExpression.replaceAll(
+        _varphiRe,
+        r'{\mathit{\varphi}}',
+      );
+    }
     final inlineOptions = useReadingWeight
         ? MathOptions(
             style: mathStyle,
             fontSize: inlineSize,
             color: style.color ?? DefaultTextStyle.of(context).style.color!,
-            mathFontOptions: const FontOptions(fontFamily: 'SansSerif'),
+            mathFontOptions: const FontOptions(
+              fontFamily: 'SansSerif',
+              fallback: [_GreekSansFallback()],
+            ),
           )
         : null;
     Math buildMath(String source) => Math.tex(
