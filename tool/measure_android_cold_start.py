@@ -26,7 +26,7 @@ MANIFEST = Path('android/app/src/main/AndroidManifest.xml')
 BASE_GRADLE_SHA = 'af73b717602c1baa9a2655293dcd00a0ed0e0fb670cb3dd4e18ea80dbe3ebff4'
 # The manifest pins house_style and Unicode normalization.
 # Continue pinning every non-version byte, including dependencies and assets.
-BASE_PUBSPEC_SHA = '15674fe41de9fa28a3baecfc45af6f3f1b39ceb0db36d9716f75725d976377d5'
+BASE_PUBSPEC_SHA = '9a344c3703c741ca23d94fcd57f4dc1661ed52c7bfcd8d6d35ae77d026f1a633'
 SENTINEL = 'RECALL_ANDROID_BENCH_JSON '
 SCHEMA = 'recall-synthetic-android/v1'
 FIXTURE_FAILURE_CODES = {'fixture_build_required', 'synthetic_phase_failed'}
