@@ -94,6 +94,10 @@ class PrimerLibraryContent extends StatefulWidget {
   final ValueChanged<String>? onQueryChanged;
   final ValueChanged<ConceptPage>? onOpenPrimer;
   final bool collapsedBrowse;
+
+  /// Offered under an empty search when [collapsedBrowse] hides the list, so
+  /// the whole library is reachable without knowing a concept's name.
+  final VoidCallback? onBrowseAll;
   final String initialQuery;
   final Map<String, ListFeedback> feedbackByNode;
   final bool _ownsViewport;
@@ -106,6 +110,7 @@ class PrimerLibraryContent extends StatefulWidget {
     this.onQueryChanged,
     this.onOpenPrimer,
     this.collapsedBrowse = false,
+    this.onBrowseAll,
     this.initialQuery = '',
     this.feedbackByNode = const {},
   }) : _ownsViewport = false;
@@ -118,6 +123,7 @@ class PrimerLibraryContent extends StatefulWidget {
   }) : browseExcludedNodeIds = const {},
        onQueryChanged = null,
        collapsedBrowse = false,
+       onBrowseAll = null,
        initialQuery = '',
        _ownsViewport = true;
 
@@ -156,6 +162,9 @@ class _PrimerLibraryContentState extends State<PrimerLibraryContent> {
     };
     final query = _query.trim().toLowerCase();
     final showResults = !widget.collapsedBrowse || query.isNotEmpty;
+    final onBrowseAll = widget.onBrowseAll;
+    final showBrowseAll =
+        !showResults && onBrowseAll != null && widget.pages.isNotEmpty;
     final pages =
         widget.pages.where((page) {
           if (query.isEmpty) {
@@ -210,6 +219,27 @@ class _PrimerLibraryContentState extends State<PrimerLibraryContent> {
           ),
         ),
         if (showResults) const SizedBox(height: (3 * HsSpace.grid)),
+        if (showBrowseAll) ...[
+          const SizedBox(height: HsSpace.relatedLines),
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: TextButton(
+              key: const Key('recall_read_browse_all'),
+              // The label starts on the search field's edge; the theme's
+              // minimum size keeps the 48 dp touch target.
+              style: TextButton.styleFrom(
+                padding: EdgeInsets.zero,
+                alignment: AlignmentDirectional.centerStart,
+              ),
+              onPressed: onBrowseAll,
+              child: Text(
+                widget.pages.length == 1
+                    ? 'Browse 1 concept'
+                    : 'Browse all ${widget.pages.length} concepts',
+              ),
+            ),
+          ),
+        ],
       ],
     );
     final empty = Padding(

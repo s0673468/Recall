@@ -130,26 +130,39 @@ class _RecallSignInScreenState extends State<RecallSignInScreen> {
                               state.authSubmitting ? 'Signing in…' : 'Sign in',
                             ),
                           ),
-                          SizedBox(
-                            height:
-                                MediaQuery.textScalerOf(
-                                  context,
-                                ).scale(HsType.caption.fontSize!) *
-                                HsType.caption.height! *
-                                4,
-                            child: SingleChildScrollView(
-                              child: error == null
-                                  ? const SizedBox.shrink()
-                                  : Padding(
-                                      padding: const EdgeInsets.only(
-                                        top: HsSpace.relatedLines,
-                                      ),
-                                      child: HouseStatusBanner(
-                                        message: error,
-                                        status: HouseStatus.danger,
+                          // Errors take room only while shown, so the card
+                          // ends at the button. Long errors scroll inside a
+                          // four-caption-line cap at any text scale.
+                          AnimatedSize(
+                            duration: HouseMotion.duration(
+                              context,
+                              HouseMotion.fast,
+                            ),
+                            curve: HouseMotion.standard,
+                            alignment: Alignment.topCenter,
+                            child: error == null
+                                ? const SizedBox.shrink()
+                                : ConstrainedBox(
+                                    constraints: BoxConstraints(
+                                      maxHeight:
+                                          MediaQuery.textScalerOf(
+                                            context,
+                                          ).scale(HsType.caption.fontSize!) *
+                                          HsType.caption.height! *
+                                          4,
+                                    ),
+                                    child: SingleChildScrollView(
+                                      child: Padding(
+                                        padding: const EdgeInsets.only(
+                                          top: HsSpace.relatedLines,
+                                        ),
+                                        child: HouseStatusBanner(
+                                          message: error,
+                                          status: HouseStatus.danger,
+                                        ),
                                       ),
                                     ),
-                            ),
+                                  ),
                           ),
                         ],
                       ),

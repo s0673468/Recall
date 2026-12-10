@@ -101,6 +101,12 @@ class _StudyReadingActionState extends State<StudyReadingAction> {
             alignment: Alignment.centerLeft,
             child: TextButton(
               key: const Key('recall_read_explanation'),
+              // Start the label on the answer text's edge; the theme's
+              // minimum size keeps the 48 dp touch target.
+              style: TextButton.styleFrom(
+                padding: EdgeInsets.zero,
+                alignment: AlignmentDirectional.centerStart,
+              ),
               onPressed: () => _open(pages, data.nodes),
               child: const Text('Read explanation'),
             ),
