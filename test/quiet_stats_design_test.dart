@@ -130,6 +130,11 @@ void main() {
     await pumpStats(tester, api);
     expect(find.text('75%'), findsOneWidget);
     expect(find.text('3 of 4 scheduled reviews remembered.'), findsOneWidget);
+    expect(
+      find.text('Rated Again on 1 of 4 reviews in 14 days'),
+      findsOneWidget,
+    );
+    expect(find.text('Next topic'), findsNothing);
     expect(find.byKey(const Key('recall_stats_history_strip')), findsOneWidget);
     expect(find.byKey(const Key('recall_stats_session_strip')), findsNothing);
     expect(find.byType(ReviewHeatmap), findsOneWidget);
@@ -142,6 +147,10 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('60%'), findsOneWidget);
     expect(find.text('3 of 5 scheduled reviews remembered.'), findsOneWidget);
+    expect(
+      find.text('Rated Again on 1 of 4 reviews in 14 days'),
+      findsOneWidget,
+    );
     expect(api.reviewLoads, 1);
     expect(api.includedDeckIds, {1});
     await expand(tester, 'Current session');
@@ -170,6 +179,7 @@ void main() {
       expect(find.text('Could not load forecast.'), findsOneWidget);
       await expand(tester, 'Concepts to reinforce');
       expect(find.text('Could not load concepts.'), findsOneWidget);
+      expect(find.text('2-minute practice'), findsNothing);
       expect(find.byType(ReviewHeatmap), findsOneWidget);
       expect(tester.takeException(), isNull);
     },

@@ -110,7 +110,7 @@ Future<void> _openApp(BuildContext context, HealthWebApp app) async {
   }
 }
 
-/// A labelled app switcher that highlights [current].
+/// A shortcut to the companion app, with the reason to open it.
 /// Configured browser builds navigate in-place. Native mobile prefers installed
 /// app links and opens an explicitly configured web fallback when unavailable.
 /// Other native platforms render nothing.
@@ -125,24 +125,14 @@ class AppSwitcher extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (!isSupported) return const SizedBox.shrink();
-    return Semantics(
-      container: true,
-      explicitChildNodes: true,
-      label: 'Switch apps',
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const ExcludeSemantics(child: HouseSectionLabel('Switch apps')),
-          const SizedBox(height: HsSpace.relatedLines),
-          HouseSegmented<HealthWebApp>(
-            options: {for (final app in HealthWebApp.all) app: app.name},
-            selected: current,
-            onChanged: (app) {
-              if (app != current) _openApp(context, app);
-            },
-          ),
-        ],
-      ),
+    final other = HealthWebApp.all.firstWhere((app) => app != current);
+    return HouseRuledRow(
+      title: other.name,
+      supporting: other == HealthWebApp.track
+          ? 'See your check-ins and study time'
+          : 'Review your cards',
+      chevron: true,
+      onTap: () => _openApp(context, other),
     );
   }
 }

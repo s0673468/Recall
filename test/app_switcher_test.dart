@@ -25,6 +25,8 @@ void main() {
           home: Scaffold(body: AppSwitcher(current: HealthWebApp.recall)),
         ),
       );
+      expect(find.text('Recall'), findsNothing);
+      expect(find.text('See your check-ins and study time'), findsOneWidget);
       await tester.tap(find.text('Track'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 250));

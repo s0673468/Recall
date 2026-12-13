@@ -8,6 +8,7 @@ import '../../application/stats_service.dart';
 import '../../data/recall_api.dart';
 import '../../domain/stats_models.dart';
 import '../widgets/concept_retention_panel.dart';
+import '../widgets/concept_practice.dart';
 import '../widgets/due_forecast_chart.dart';
 import '../widgets/retention_panel.dart';
 import '../widgets/review_heatmap.dart';
@@ -136,6 +137,17 @@ class StatsScreenState extends State<StatsScreen> {
     final today = widget.clock();
     // Every transform below depends on the calendar day only.
     final day = StatsService.dayOnly(today);
+    ({List<NodeRetention> ranked, int notEnoughData, int coveredNodeCount})
+    concepts(_ConceptInputs data) => _derive(
+      'concepts',
+      () => StatsService.computeNodeRetention(
+        reviewLog: data.log,
+        noteTags: data.tags,
+        conceptNodes: data.nodes,
+        now: today,
+      ),
+      inputs: [data.log, data.tags, data.nodes, day],
+    );
     ({String recall, int reviews, int streak}) tiles(
       List<ReviewLogEntry> log,
     ) => _derive(
@@ -164,10 +176,6 @@ class StatsScreenState extends State<StatsScreen> {
               onOpenSettings: widget.onOpenSettings,
             ),
             const SizedBox(height: (6 * HsSpace.grid)),
-            if (AppSwitcher.isSupported) ...[
-              const AppSwitcher(current: HealthWebApp.recall),
-              const SizedBox(height: HsSpace.betweenSections),
-            ],
             _asyncSection<List<ReviewLogEntry>>(
               future: _reviewLog,
               label: 'retention',
@@ -211,7 +219,27 @@ class StatsScreenState extends State<StatsScreen> {
                 );
               },
             ),
+            // The full disclosure below owns the loading and error states.
+            FutureBuilder<_ConceptInputs>(
+              future: _conceptData,
+              builder: (context, snapshot) {
+                final data = snapshot.data;
+                if (snapshot.connectionState != ConnectionState.done ||
+                    data == null) {
+                  return const SizedBox.shrink();
+                }
+                return ConceptPractice(
+                  ranked: concepts(data).ranked,
+                  pages: data.pages,
+                  nodes: data.nodes,
+                );
+              },
+            ),
             const SizedBox(height: HsSpace.titleToContent),
+            if (AppSwitcher.isSupported) ...[
+              const Divider(height: HsStroke.rule),
+              const AppSwitcher(current: HealthWebApp.recall),
+            ],
             _disclosure(
               id: 'activity',
               title: 'Activity',
@@ -264,16 +292,7 @@ class StatsScreenState extends State<StatsScreen> {
                 future: _conceptData,
                 label: 'concepts',
                 builder: (data) {
-                  final result = _derive(
-                    'concepts',
-                    () => StatsService.computeNodeRetention(
-                      reviewLog: data.log,
-                      noteTags: data.tags,
-                      conceptNodes: data.nodes,
-                      now: today,
-                    ),
-                    inputs: [data.log, data.tags, data.nodes, day],
-                  );
+                  final result = concepts(data);
                   return ConceptRetentionPanel(
                     ranked: result.ranked,
                     notEnoughData: result.notEnoughData,
