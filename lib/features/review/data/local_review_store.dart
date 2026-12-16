@@ -48,6 +48,7 @@ class LocalReviewStore {
   static const _outboxKey = 'recall_outbox_v1';
   static const _flagOutboxKey = 'flag_outbox_v1';
   static const _hiddenCardsKey = 'recall_hidden_cards_v1';
+  static const _pageOwnerKey = 'recall_page_owner_v1';
   static const _pageFeedbackKey = 'recall_page_feedback_v1';
   static const _likedFlagsKey = 'recall_liked_flags_v1';
   static const catchUpKey = 'recall_catch_up_v1';
@@ -240,12 +241,18 @@ class LocalReviewStore {
     return _withOutboxLock(
       () => _withOwnerMigrationLock(() async {
         final prefs = await _prefsFor([
+          _pageOwnerKey,
           _legacyOwnerClaimKey,
           migrationKey,
           for (final base in migratedBases) ...[base, _scopedKey(base, scope)],
         ]);
         // The isolated view reads persisted values without reloading the
         // shared settings cache. It includes only acknowledged writes here.
+        // A cold start can resume under a different account too.
+        final previous = prefs.getString(_pageOwnerKey);
+        if (previous != null && previous != scope) {
+          await _discardPageFeedback(previous);
+        }
         final claimed = prefs.getString(_legacyOwnerClaimKey);
         if (claimed == null) {
           if (!await prefs.setString(_legacyOwnerClaimKey, scope)) {
@@ -277,10 +284,27 @@ class LocalReviewStore {
   Future<void> releaseOwner() async {
     final imageRelease = await _withOutboxLock(() async {
       _ownerAware = true;
+      final scope = _activeOwnerScope;
+      if (scope != null) await _discardPageFeedback(scope);
       _activeOwnerScope = null;
       return (finished: cardImages.release());
     });
     await imageRelease.finished;
+  }
+
+  // Called under the outbox lock. Card reports survive an account switch.
+  Future<void> _discardPageFeedback(String scope) async {
+    final key = _scopedKey(_flagOutboxKey, scope);
+    final prefs = await _prefsFor([key, _pageOwnerKey]);
+    if (prefs.getString(_pageOwnerKey) != scope) return;
+    final flags = _readList(prefs, key);
+    final before = flags.length;
+    flags.removeWhere((entry) => entry.containsKey('node_id'));
+    if (flags.length != before) await _writeList(prefs, key, flags);
+    _uncertainAppends[key]?.removeWhere(
+      (entry) => entry.containsKey('node_id'),
+    );
+    await prefs.remove(_pageOwnerKey);
   }
 
   String _storageKey(String base, {String? ownerScope}) {
@@ -734,13 +758,15 @@ class LocalReviewStore {
       final cached = [
         if (!legacyReviews || !_androidLocks)
           for (final entry in _decodeList(writer.getString(key), key))
-            if (!refusedWithdrawals.any(
-                  (refused) => _sameAcknowledgedPayload(entry, refused),
-                ) ||
-                native.any(
-                  (durable) => _sameAcknowledgedPayload(entry, durable),
-                ))
-              entry,
+            // A replaced page must not come back from a stale writer cache.
+            if (legacyReviews || !entry.containsKey('node_id'))
+              if (!refusedWithdrawals.any(
+                    (refused) => _sameAcknowledgedPayload(entry, refused),
+                  ) ||
+                  native.any(
+                    (durable) => _sameAcknowledgedPayload(entry, durable),
+                  ))
+                entry,
       ];
       // A conflicting payload in either view removes deletion authority for
       // that identity. Identical copies still denote one idempotent event.
@@ -1134,6 +1160,17 @@ class LocalReviewStore {
     return _withOutboxLock(() async {
       final prefs = await _prefsFor([key]);
       final list = _readList(prefs, key);
+      if (entry.containsKey('node_id')) {
+        final scope = _activeOwnerScope;
+        if (scope == null || key != _scopedKey(_flagOutboxKey, scope)) {
+          throw StateError('Session changed');
+        }
+        if (!await prefs.setString(_pageOwnerKey, scope)) {
+          throw LocalOutboxWriteException(_pageOwnerKey);
+        }
+        // Replace only this page, atomically with the new append.
+        list.removeWhere((e) => e['node_id'] == entry['node_id']);
+      }
       if (entry['op'] == 'dismiss') {
         list
           ..removeWhere((e) => e['client_id'] == entry['client_id'])
@@ -1215,19 +1252,14 @@ class LocalReviewStore {
     });
   }
 
-  /// Owner-scoped feedback, including the version of a cleared choice.
-  Future<PageFeedback?> cachedPageFeedback(String node, String scope) {
+  /// Last confirmed choice for offline reading.
+  Future<String?> cachedPageFeedback(String node, String scope) {
     final key = _storageKey(_pageFeedbackKey, ownerScope: scope);
     return _withOutboxLock(() async {
       final rows = _readList(await _prefsFor([key]), key);
       for (final row in rows) {
         if (row['node_id'] == node) {
-          return (
-            reason: row['page_reason'] as String?,
-            changedAt:
-                DateTime.tryParse(row['changed_at'] as String? ?? '') ??
-                DateTime.utc(1970),
-          );
+          return row['page_reason'] as String?;
         }
       }
       return null;
@@ -1236,7 +1268,7 @@ class LocalReviewStore {
 
   Future<void> cachePageFeedback(
     String node,
-    PageFeedback? feedback,
+    String? feedback,
     String scope,
     bool Function() current,
   ) {
@@ -1247,11 +1279,7 @@ class LocalReviewStore {
       final rows = _readList(prefs, key)
         ..removeWhere((row) => row['node_id'] == node);
       if (feedback != null) {
-        rows.add({
-          'node_id': node,
-          'page_reason': feedback.reason,
-          'changed_at': feedback.changedAt.toIso8601String(),
-        });
+        rows.add({'node_id': node, 'page_reason': feedback});
       }
       await _writeList(prefs, key, rows);
     });
@@ -1486,6 +1514,7 @@ class LocalReviewStore {
         final pendingFlags = _pendingCount(
           flagOutboxKey,
           _readList(prefs, flagOutboxKey),
+          discardPages: true,
         );
         if (pendingReviews + pendingFlags > 0) {
           throw LocalOutboxNotEmptyException(
@@ -1504,6 +1533,10 @@ class LocalReviewStore {
       }
       await _removeOutboxForClear(prefs, outboxKey);
       await _removeOutboxForClear(prefs, flagOutboxKey);
+      final scope = ownerScope ?? _activeOwnerScope;
+      if (scope != null && prefs.getString(_pageOwnerKey) == scope) {
+        await prefs.remove(_pageOwnerKey);
+      }
       await prefs.remove(catchUpStorageKey);
       await prefs.remove(remediationStorageKey);
       await prefs.remove(hiddenStorageKey);
@@ -1602,13 +1635,23 @@ class LocalReviewStore {
     if (id != null) _refusedIds.putIfAbsent(key, () => {}).add(id);
   }
 
-  int _pendingCount(String key, List<Map<String, dynamic>> durable) {
+  int _pendingCount(
+    String key,
+    List<Map<String, dynamic>> durable, {
+    bool discardPages = false,
+  }) {
+    // Only page choices are disposable at sign-out. Unconfirmed card
+    // reports and reviews still require successful delivery.
+    final protected = discardPages
+        ? durable.where((e) => !e.containsKey('node_id'))
+        : durable;
     final ids = <Object?>{
-      for (final item in durable)
+      for (final item in protected)
         if (item['client_id'] != null) item['client_id'],
     };
-    var count = durable.length;
+    var count = protected.length;
     for (final item in _uncertainAppends[key] ?? const []) {
+      if (discardPages && item.containsKey('node_id')) continue;
       final id = item['client_id'];
       if (id == null || ids.add(id)) count++;
     }

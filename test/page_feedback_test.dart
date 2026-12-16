@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -8,7 +9,6 @@ import 'package:supabase_flutter/supabase_flutter.dart' show User;
 import 'package:health_anki_flutter/features/review/application/fsrs_engine.dart';
 import 'package:health_anki_flutter/features/review/application/review_controller.dart';
 import 'package:health_anki_flutter/features/review/data/local_review_store.dart';
-import 'package:health_anki_flutter/features/review/data/models.dart';
 import 'package:health_anki_flutter/features/review/domain/stats_models.dart';
 import 'package:health_anki_flutter/features/review/presentation/screens/primer_screen.dart';
 import 'support/recall_test_harness.dart';
@@ -22,36 +22,35 @@ User account(String id) => User(
 );
 
 class _Api extends FakeRecallApi {
-  _Api() : super([]) {
+  _Api() : super([testCard(id: 7)]) {
     user = account('one');
   }
   bool online = false;
-  final stored = <(String, String), PageFeedback>{};
+  final rows = <(String, String), String?>{};
   final deliveries = <String>[];
-  Map<(String, String), String?> get rows =>
-      stored.map((key, row) => MapEntry(key, row.reason));
+  String? refusedNode;
+  String? receipt;
+  Future<void> Function()? beforeSave;
+
   @override
-  Future<PageFeedback?> pageFeedback(String owner, String node) async {
-    if (!online) throw StateError('offline');
-    return stored[(owner, node)];
+  Future<String?> pageFeedback(String owner, String node) async {
+    if (!online) throw StateError('page_feedback unavailable');
+    return rows[(owner, node)];
   }
 
   @override
-  Future<PageFeedback> savePageFeedback(
+  Future<String?> savePageFeedback(
     String owner,
     Map<String, dynamic> entry,
   ) async {
-    if (!online) throw StateError('offline');
+    final node = entry['node_id'] as String;
+    if (!online || node == refusedNode) {
+      throw StateError('page_feedback unavailable');
+    }
     expect(owner, user!.id);
     deliveries.add(entry['client_id'] as String);
-    final key = (owner, entry['node_id'] as String);
-    final previous = stored[key];
-    final stamp = DateTime.parse(entry['changed_at'] as String);
-    if (previous != null && !stamp.isAfter(previous.changedAt)) return previous;
-    return stored[key] = (
-      reason: entry['page_reason'] as String?,
-      changedAt: stamp,
-    );
+    await beforeSave?.call();
+    return rows[(owner, node)] = receipt ?? entry['page_reason'] as String?;
   }
 }
 
@@ -61,9 +60,7 @@ void main() {
   late LocalReviewStore store;
   late ReviewController controller;
   var now = DateTime.utc(2036);
-  Future<void> setup() async {
-    SharedPreferences.setMockInitialValues({});
-    api = _Api();
+  Future<void> reopen() async {
     store = LocalReviewStore();
     await store.activateOwner('one');
     controller = ReviewController(
@@ -75,102 +72,199 @@ void main() {
     addTearDown(controller.dispose);
   }
 
+  Future<void> setup() async {
+    SharedPreferences.setMockInitialValues({});
+    api = _Api();
+    now = DateTime.utc(2036);
+    await reopen();
+  }
+
   test(
-    'offline choices survive reopening, stay isolated, sync and clear before sign-out',
+    'two offline taps leave one durable choice and a clear replaces it',
     () async {
       await setup();
       await controller.savePageFeedback('a', 'wrong');
-      await controller.savePageFeedback('b', 'helpful');
-      await controller.savePageFeedback('b', null);
-      await expectLater(
-        controller.signOut(),
-        throwsA(isA<PendingSyncException>()),
+      await controller.savePageFeedback('a', 'helpful');
+      final queued = (await store.flagOutbox()).single;
+      expect(
+        queued.keys,
+        unorderedEquals(['node_id', 'page_reason', 'client_id']),
       );
-      expect((await store.flagOutbox()).length, 3);
-      final reopened = LocalReviewStore();
-      await reopened.activateOwner('one');
-      expect((await reopened.flagOutbox()).first['page_reason'], 'wrong');
-      expect(await controller.pageFeedback('b'), isNull);
+      expect(queued['page_reason'], 'helpful');
+      await reopen();
+      expect(await controller.pageFeedback('a'), 'helpful');
+      api.online = true;
+      await controller.syncPending();
+      expect(api.deliveries, [queued['client_id']]);
+      expect(api.rows, {('one', 'a'): 'helpful'});
+      expect(await store.flagOutbox(), isEmpty);
+      api.online = false;
+      await controller.savePageFeedback('a', 'confusing');
+      await controller.savePageFeedback('a', null);
+      await reopen();
+      expect(await controller.pageFeedback('a'), isNull);
+      api.online = true;
+      await controller.syncPending();
+      expect(api.rows, {('one', 'a'): null});
+      expect(await store.flagOutbox(), isEmpty);
+      api.online = false;
+      expect(await controller.pageFeedback('a'), isNull);
+    },
+  );
+
+  for (final year in [2026, 2046]) {
+    test(
+      'partial replay, offline restart and clock change to $year keep the new edit',
+      () async {
+        await setup();
+        await controller.savePageFeedback('a', 'wrong');
+        await controller.savePageFeedback('b', 'helpful');
+        expect(await store.flagOutbox(), hasLength(2));
+        api
+          ..online = true
+          ..refusedNode = 'b';
+        await controller.syncPending();
+        expect(api.rows, {('one', 'a'): 'wrong'});
+        expect((await store.flagOutbox()).single['node_id'], 'b');
+        api.online = false;
+        now = DateTime.utc(year);
+        await reopen();
+        expect(await controller.pageFeedback('b'), 'helpful');
+        // Edit the delivered page without first reading its cached value.
+        await controller.savePageFeedback('a', 'confusing');
+        await controller.savePageFeedback('b', 'too_long');
+        expect(await store.flagOutbox(), hasLength(2));
+        api
+          ..online = true
+          ..refusedNode = null;
+        await controller.syncPending();
+        expect(api.rows, {('one', 'a'): 'confusing', ('one', 'b'): 'too_long'});
+        expect(api.deliveries, hasLength(3));
+        expect(controller.currentPageFeedback('a'), 'confusing');
+        expect(controller.currentPageFeedback('b'), 'too_long');
+        expect(await store.flagOutbox(), isEmpty);
+        api.online = false;
+        await reopen();
+        expect(await controller.pageFeedback('a'), 'confusing');
+        expect(await controller.pageFeedback('b'), 'too_long');
+      },
+    );
+  }
+
+  test(
+    'an in-flight response cannot replace or drain a newer pending tap',
+    () async {
+      await setup();
+      await controller.savePageFeedback('a', 'wrong');
+      final started = Completer<void>();
+      final release = Completer<void>();
+      api
+        ..online = true
+        ..beforeSave = () async {
+          started.complete();
+          await release.future;
+        };
+      final sending = controller.syncPending();
+      await started.future;
+      api.online = false;
+      final replacement = controller.savePageFeedback('a', 'helpful');
+      while (controller.currentPageFeedback('a') != 'helpful') {
+        await Future<void>.delayed(Duration.zero);
+      }
+      release.complete();
+      await Future.wait([sending, replacement]);
+      expect(api.rows, {('one', 'a'): 'wrong'});
+      expect(controller.currentPageFeedback('a'), 'helpful');
+      expect((await store.flagOutbox()).single['page_reason'], 'helpful');
+      now = DateTime.utc(2026);
+      await reopen();
+      expect(await controller.pageFeedback('a'), 'helpful');
+      await controller.savePageFeedback('a', 'too_long');
+      api
+        ..online = true
+        ..beforeSave = null;
+      await controller.syncPending();
+      expect(api.rows, {('one', 'a'): 'too_long'});
+      expect(controller.currentPageFeedback('a'), 'too_long');
+      expect(await store.flagOutbox(), isEmpty);
+    },
+  );
+
+  test(
+    'switching accounts discards only pending pages even on a cold start',
+    () async {
+      await setup();
+      await controller.savePageFeedback('a', 'wrong');
+      await store.enqueueFlag({
+        'client_id': 'card',
+        'card_id': 7,
+        'reason': 'wrong',
+      });
       api.user = account('two');
+      final other = LocalReviewStore();
+      await other.activateOwner('two');
+      expect(await other.flagOutbox(), isEmpty);
+      expect((await store.flagOutbox()).single['card_id'], 7);
       await store.activateOwner('two');
       api.online = true;
       await controller.syncPending();
       expect(api.rows, isEmpty);
       expect(await controller.pageFeedback('a'), isNull);
       await controller.savePageFeedback('a', 'confusing');
-      await controller.syncPending();
+      api.online = false;
+      await controller.savePageFeedback('b', 'helpful');
       api.user = account('one');
       await store.activateOwner('one');
+      api.online = true;
       await controller.syncPending();
-      expect(api.rows, {
-        ('one', 'a'): 'wrong',
-        ('one', 'b'): null,
-        ('two', 'a'): 'confusing',
-      });
+      expect(api.rows, {('two', 'a'): 'confusing'});
+      expect(api.flagged.single['card_id'], 7);
+      expect(await controller.pageFeedback('a'), isNull);
+      await store.activateOwner('two');
       expect(await store.flagOutbox(), isEmpty);
-      expect(api.flagged, isEmpty);
-      api.online = false;
-      expect(await controller.pageFeedback('a'), 'wrong');
+    },
+  );
+
+  test(
+    'an unavailable table leaves feedback pending until offline sign-out',
+    () async {
+      await setup();
+      expect(await controller.pageFeedback('a'), isNull);
+      await controller.savePageFeedback('a', 'helpful');
+      await controller.syncPending();
+      expect((await store.flagOutbox()).single['page_reason'], 'helpful');
       await controller.signOut();
       expect(api.signedOut, isTrue);
+      expect(await store.flagOutbox(), isEmpty);
       expect(await controller.pageFeedback('a'), isNull);
-    },
-  );
-
-  test(
-    'a corrected clock advances past saved, cleared and pending feedback',
-    () async {
-      await setup();
-      now = DateTime.utc(2036);
-      api.online = true;
-      await controller.savePageFeedback('a', 'helpful');
-      final fast = api.stored[('one', 'a')]!.changedAt;
-      now = DateTime.utc(2026);
-      await controller.savePageFeedback('a', null);
-      final cleared = api.stored[('one', 'a')]!;
-      expect(cleared.reason, isNull);
-      expect(cleared.changedAt.isAfter(fast), isTrue);
-      api.online = false;
-      final reopened = ReviewController(
-        api: api,
-        store: store,
-        engine: FsrsEngine(),
-        clock: () => now,
-      );
-      addTearDown(reopened.dispose);
-      await reopened.savePageFeedback('a', 'wrong');
-      await reopened.savePageFeedback('a', null);
-      final stamps = (await store.flagOutbox())
-          .map((e) => DateTime.parse(e['changed_at'] as String))
-          .toList();
-      expect(stamps.first.isAfter(cleared.changedAt), isTrue);
-      expect(stamps.last.isAfter(stamps.first), isTrue);
-      api.online = true;
-      await reopened.syncPending();
-      expect(api.stored[('one', 'a')], (reason: null, changedAt: stamps.last));
-      expect(api.deliveries.toSet(), hasLength(4));
-      expect(api.deliveries, hasLength(4));
-    },
-  );
-
-  test(
-    'delayed replay respects a newer server choice and repairs the offline cache',
-    () async {
-      await setup();
-      now = DateTime.utc(2026);
-      await controller.savePageFeedback('a', 'helpful');
-      api.stored[('one', 'a')] = (
-        reason: 'wrong',
-        changedAt: DateTime.utc(2036),
-      );
+      await reopen();
       api.online = true;
       await controller.syncPending();
-      expect(controller.currentPageFeedback('a'), 'wrong');
-      expect(await store.flagOutbox(), isEmpty);
-      api.online = false;
-      expect(await controller.pageFeedback('a'), 'wrong');
+      expect(api.rows, isEmpty);
     },
   );
+
+  test('unsent card reports still protect the queue at sign-out', () async {
+    await setup();
+    await controller.savePageFeedback('a', 'helpful');
+    await store.enqueueFlag({
+      'client_id': 'card',
+      'card_id': 7,
+      'reason': 'wrong',
+    });
+    api.failApplyFlag = true;
+    await expectLater(
+      controller.signOut(),
+      throwsA(isA<PendingSyncException>()),
+    );
+    expect(api.signedOut, isFalse);
+    expect(await store.flagOutbox(), hasLength(2));
+    api.failApplyFlag = false;
+    await controller.signOut();
+    expect(api.flagged.single['card_id'], 7);
+    expect(api.signedOut, isTrue);
+    expect(await store.flagOutbox(), isEmpty);
+  });
 
   test('a refused page never blocks a later card report', () async {
     await setup();
@@ -183,7 +277,10 @@ void main() {
       'flagged_at': DateTime.utc(2026).toIso8601String(),
       'device': 'fixture',
     });
+    await enqueuePendingReview(store: store, api: api, card: testCard(id: 7));
     await controller.syncPending();
+    expect(api.applied.single['card_id'], 7);
+    expect(await store.outbox(), isEmpty);
     expect(api.flagged.single['card_id'], 7);
     expect((await store.flagOutbox()).single['node_id'], 'a');
   });
@@ -266,14 +363,12 @@ void main() {
         await tap(label);
         expect(await controller.pageFeedback('a'), isNull);
       }
-      api.stored[('one', 'a')] = (
-        reason: 'wrong',
-        changedAt: DateTime.utc(2099),
-      );
+      api.receipt = 'wrong';
       api.online = true;
       await tap('Helpful');
       expect(find.text('Wrong'), findsOneWidget);
       expect(controller.currentPageFeedback('a'), 'wrong');
+      api.receipt = null;
       await tap('Wrong');
       expect(api.rows[('one', 'a')], isNull);
       expect(find.text('Flag'), findsOneWidget);

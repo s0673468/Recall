@@ -1081,7 +1081,7 @@ class RecallApi implements ReviewReplayGateway {
     throw const UndoConflictException();
   }
 
-  PageFeedback _feedbackRow(Map<String, dynamic> row) {
+  String? _feedbackRow(Map<String, dynamic> row) {
     if (!row.containsKey('reason') ||
         !const {
           null,
@@ -1092,23 +1092,20 @@ class RecallApi implements ReviewReplayGateway {
         }.contains(row['reason'])) {
       throw const FormatException('Invalid page feedback receipt');
     }
-    return (
-      reason: row['reason'] as String?,
-      changedAt: DateTime.parse(row['changed_at'] as String).toUtc(),
-    );
+    return row['reason'] as String?;
   }
 
-  Future<PageFeedback?> pageFeedback(String owner, String node) async {
+  Future<String?> pageFeedback(String owner, String node) async {
     final row = await client
         .from('page_feedback')
-        .select('reason,changed_at')
+        .select('reason')
         .eq('user_id', owner)
         .eq('node_id', node)
         .maybeSingle();
     return row == null ? null : _feedbackRow(row);
   }
 
-  Future<PageFeedback> savePageFeedback(
+  Future<String?> savePageFeedback(
     String owner,
     Map<String, dynamic> entry,
   ) async {
@@ -1118,9 +1115,8 @@ class RecallApi implements ReviewReplayGateway {
           'user_id': owner,
           'node_id': entry['node_id'],
           'reason': entry['page_reason'],
-          'changed_at': entry['changed_at'],
         }, onConflict: 'user_id,node_id')
-        .select('reason,changed_at')
+        .select('reason')
         .single();
     return _feedbackRow(row);
   }

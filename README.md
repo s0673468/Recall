@@ -285,6 +285,8 @@ delivery instructions.
 ### Explainer feedback
 
 Tap Helpful or Flag (Confusing, Wrong, Too long) on an explainer. Tap the
-highlighted choice to clear it. The phone queues changes offline with the
-owner’s flags. Migration 016 stores the current choice separately from cards.
+highlighted choice to clear it. The phone keeps the latest offline choice
+per page in the owner’s flag queue. Signing out or switching accounts drops
+unsent page choices. Reviews and card reports keep their normal safeguards.
+Migration 016 stores the last write received for each owner and page.
 Weekly revision lists corrective choices with `anki_flags.py pages`.

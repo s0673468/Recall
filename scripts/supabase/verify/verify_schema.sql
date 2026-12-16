@@ -72,7 +72,7 @@ begin
       ('page_feedback', 'user_id', 'uuid'),
       ('page_feedback', 'node_id', 'text'),
       ('page_feedback', 'reason', 'text'),
-      ('page_feedback', 'changed_at', 'timestamp with time zone'),
+      ('page_feedback', 'updated_at', 'timestamp with time zone'),
       ('note_flags', 'id', 'bigint'),
       ('note_flags', 'user_id', 'uuid'),
       ('note_flags', 'card_id', 'bigint'),
@@ -461,13 +461,15 @@ begin
   if not exists (
       select 1 from pg_catalog.pg_trigger
        where tgrelid = 'public.page_feedback'::regclass
-         and tgname = 'keep_newer' and tgenabled in ('O','A')
+         and tgname = 'stamp_page_feedback' and tgenabled in ('O','A')
+         and tgfoid = 'public.stamp_page_feedback()'::regprocedure
+         and tgtype = 23 -- row-level, before insert or update
   ) or has_table_privilege('anon', 'public.page_feedback', 'SELECT,INSERT,UPDATE,DELETE')
     or not has_table_privilege('service_role', 'public.page_feedback', 'SELECT')
     or not has_table_privilege('authenticated', 'public.page_feedback', 'SELECT')
     or not has_table_privilege('authenticated', 'public.page_feedback', 'INSERT')
     or not has_table_privilege('authenticated', 'public.page_feedback', 'UPDATE') then
-    raise exception 'VERIFY FAILED: page_feedback replay or access drifted (apply 016)';
+    raise exception 'VERIFY FAILED: page_feedback timestamp or access drifted (apply 016)';
   end if;
 
   if not has_table_privilege('authenticated', 'public.decks', 'SELECT')

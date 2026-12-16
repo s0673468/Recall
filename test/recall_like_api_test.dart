@@ -32,23 +32,15 @@ void main() {
       final requests = <http.Request>[];
       final remote = api((request) async {
         requests.add(request);
-        final winner = {
-          'reason': 'wrong',
-          'changed_at': '2036-01-01T00:00:00Z',
-        };
-        return jsonResponse(
-          request,
-          request.method == 'GET' ? [winner] : winner,
-        );
+        final saved = {'reason': 'wrong'};
+        return jsonResponse(request, request.method == 'GET' ? [saved] : saved);
       });
       final read = await remote.pageFeedback('one', 'topic');
-      expect(read?.reason, 'wrong');
-      expect(read?.changedAt, DateTime.utc(2036));
+      expect(read, 'wrong');
       final receipt = await remote.savePageFeedback('one', {
         'client_id': 'local',
         'node_id': 'topic',
         'page_reason': null,
-        'changed_at': '2026-01-01T12:00:00Z',
       });
       expect(receipt, read);
       expect(
@@ -58,7 +50,7 @@ void main() {
       expect(requests, hasLength(2));
       for (final request in requests) {
         expect(request.url.path, '/rest/v1/page_feedback');
-        expect(request.url.queryParameters['select'], 'reason,changed_at');
+        expect(request.url.queryParameters['select'], 'reason');
       }
       expect(requests.first.url.queryParameters['user_id'], 'eq.one');
       expect(requests.first.url.queryParameters['node_id'], 'eq.topic');
@@ -70,23 +62,50 @@ void main() {
         'user_id': 'one',
         'node_id': 'topic',
         'reason': null,
-        'changed_at': '2026-01-01T12:00:00Z',
       });
+    },
+  );
+
+  test(
+    'a missing page table fails reads and never acknowledges the write',
+    () async {
+      final remote = api(
+        (request) async => http.Response(
+          jsonEncode({'code': 'PGRST205', 'message': 'Table unavailable'}),
+          404,
+          request: request,
+          headers: {'content-type': 'application/json'},
+        ),
+      );
+      // maybeSingle wraps a missing table in an HTTP error. The upsert
+      // preserves PostgREST's structured error code.
+      await expectLater(
+        remote.pageFeedback('one', 'topic'),
+        throwsA(isA<PostgrestException>().having((e) => e.code, 'code', '404')),
+      );
+      await expectLater(
+        remote.savePageFeedback('one', {
+          'node_id': 'topic',
+          'page_reason': 'helpful',
+        }),
+        throwsA(
+          isA<PostgrestException>().having((e) => e.code, 'code', 'PGRST205'),
+        ),
+      );
     },
   );
 
   test('missing feedback receipts never confirm a clear', () async {
     for (final row in [
       <String, dynamic>{},
-      {'changed_at': '2036-01-01T00:00:00Z'},
-      {'reason': null},
+      {'reason': 'unknown'},
+      {'reason': 1},
     ]) {
       final remote = api((request) async => jsonResponse(request, row));
       await expectLater(
         remote.savePageFeedback('one', {
           'node_id': 'topic',
           'page_reason': null,
-          'changed_at': '2026-01-01T00:00:00Z',
         }),
         throwsA(anything),
       );

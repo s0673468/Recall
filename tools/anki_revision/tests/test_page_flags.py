@@ -18,5 +18,7 @@ class PageFlagsTest(unittest.TestCase):
             self.assertEqual(call.kwargs['path'], 'page_feedback')
             params = call.kwargs['params']
             self.assertEqual(params['offset'], offset)
+            self.assertEqual(params['select'], 'node_id,reason,updated_at')
+            self.assertEqual(params['order'], 'updated_at.asc,node_id.asc')
             self.assertEqual(params['user_id'], 'eq.owner-a')
             self.assertEqual(params['reason'], 'in.(confusing,wrong,too_long)')

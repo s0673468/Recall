@@ -89,8 +89,8 @@ def flagged_pages():
         page = req(url, key, path="page_feedback", params={
             "user_id": f"eq.{owner}",
             "reason": "in.(confusing,wrong,too_long)",
-            "select": "node_id,reason,changed_at",
-            "order": "changed_at.asc,node_id.asc",
+            "select": "node_id,reason,updated_at",
+            "order": "updated_at.asc,node_id.asc",
             "offset": len(rows), "limit": 500,
         })
         if not page:

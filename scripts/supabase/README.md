@@ -290,12 +290,12 @@ and preserves the established fallback for sync and SQL-editor sessions.
 Before releasing either client, obtain production approval and verify a
 current Recall pre-change snapshot as described above. Apply
 [migrations/016_page_feedback.sql](migrations/016_page_feedback.sql) after
-015. Run `verify/verify_schema.sql`. Verify the own policy, composite primary key, keep_newer trigger and
+015. Run `verify/verify_schema.sql`. Verify the own policy, composite primary key, stamp_page_feedback trigger and
 the new table in the next whole-database backup manifest. The new table
 uses only auth.uid() as its owner default. A null reason records a clear.
-Each edit advances past the last observed timestamp, including a clear.
-Offline retries keep their original timestamp. The returned row decides which
-choice won when devices edited independently.
+The last write to reach PostgreSQL wins, including an offline replay.
+The database sets updated_at on every insert and update. Neither client
+sends a timestamp.
 
 For rollback, stop new clients and the weekly pages reader first, drain
 pending phone writes, verify a fresh backup and run

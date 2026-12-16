@@ -52,10 +52,9 @@ class LikePreferencesPostgresTests(unittest.TestCase):
                      "values (1,'synthetic','like',now())")
 
     def test_page_owner_isolation_clear_replay_and_rollback(self):
-        insert = ("insert into public.page_feedback(node_id,reason,changed_at) "
-                  "values ('m00-invented','wrong','2026-01-01') "
-                  "on conflict(user_id,node_id) do update set reason=excluded.reason, "
-                  "changed_at=excluded.changed_at")
+        insert = ("insert into public.page_feedback(node_id,reason) "
+                  "values ('m00-invented','wrong') "
+                  "on conflict(user_id,node_id) do update set reason=excluded.reason")
         self.sql(insert)
         read = "select reason from public.page_feedback"
         self.assertEqual(self.runner.psql(self.db, read, as_user=pg.OTHER), '')
@@ -67,8 +66,7 @@ class LikePreferencesPostgresTests(unittest.TestCase):
             self.runner.psql(self.db, insert.replace('(node_id', '(user_id,node_id')
                              .replace("values (", f"values ('{pg.OWNER}',"), as_user=pg.OTHER)
         self.runner.psql(self.db, insert.replace('wrong', 'helpful'), as_user=pg.OTHER)
-        self.sql("update public.page_feedback set reason=null, changed_at='2026-02-01'")
-        self.sql(insert)
+        self.sql(insert.replace("'wrong'", "null"))
         self.assertEqual(self.sql("select count(reason) from public.page_feedback"), '0')
         self.assertEqual(self.runner.psql(self.db, read, as_user=pg.OTHER), 'helpful')
         self.runner.psql(self.db, file=pg.SUPABASE / 'rollback/016_disable_page_feedback.sql')
@@ -90,6 +88,8 @@ class LikePreferencesPostgresTests(unittest.TestCase):
             'add primary key (node_id)',
             'alter table public.page_feedback drop constraint page_feedback_reason_check, '
             "add check (reason in ('helpful','confusing','wrong','too_long','extra'))",
+            'alter table public.page_feedback disable trigger stamp_page_feedback',
+            'grant insert on public.page_feedback to anon',
             'revoke select on public.page_feedback from service_role',
         ):
             with self.subTest(change=change):
@@ -97,23 +97,17 @@ class LikePreferencesPostgresTests(unittest.TestCase):
                 with self.assertRaisesRegex(pg.SqlError, 'VERIFY FAILED: page_feedback'):
                     self.runner.psql(self.db, f'begin; {change}; {verify.read_text()}')
 
-    def test_page_clear_after_clock_correction_and_delayed_replay(self):
-        def save(reason, timestamp):
-            return self.sql(
-                "insert into public.page_feedback(node_id,reason,changed_at) "
-                f"values ('m00-invented',{reason},{timestamp}) "
-                "on conflict(user_id,node_id) do update set reason=excluded.reason, "
-                "changed_at=excluded.changed_at returning coalesce(reason,'clear'),changed_at")
-
-        fast = "'2036-01-01'::timestamptz"
-        first = save("'helpful'", fast)
-        self.assertTrue(first.startswith('helpful|'))
-        self.assertEqual(save("null", fast), first)
-        # A server representation must expose a lost race, even with HTTP success.
-        self.assertEqual(save('null', "'2026-01-01'"), first)
-        observed = self.sql("select changed_at from public.page_feedback")
-        corrected = f"greatest('2026-01-01', '{observed}'::timestamptz + interval '1 ms')"
-        cleared = save('null', corrected)
-        self.assertTrue(cleared.startswith('clear|'))
-        self.assertEqual(save("'helpful'", fast), cleared)
-        self.assertEqual(self.sql("select count(*), count(reason) from public.page_feedback"), '1|0')
+    def test_page_last_write_wins_and_database_owns_time(self):
+        for reason in ("'helpful'", "null", "'wrong'"):
+            result = self.sql(
+                "insert into public.page_feedback(node_id,reason) "
+                f"values ('m00-invented',{reason}) "
+                "on conflict(user_id,node_id) do update set reason=excluded.reason "
+                "returning coalesce(reason,'clear'), updated_at = now()")
+            self.assertEqual(result, (reason.strip("'") if reason != 'null' else 'clear') + '|t')
+        self.assertEqual(self.sql("select count(*), min(reason) from public.page_feedback"), '1|wrong')
+        # Even explicit attempts to override the database clock are ignored.
+        self.assertEqual(self.sql(
+            "update public.page_feedback set updated_at='infinity' returning updated_at=now()"), 't')
+        with self.assertRaisesRegex(pg.SqlError, 'permission denied'):
+            self.sql("delete from public.page_feedback")

@@ -15,7 +15,6 @@ import 'package:health_anki_flutter/features/review/application/fsrs_engine.dart
 import 'package:health_anki_flutter/features/review/application/review_controller.dart';
 import 'package:health_anki_flutter/features/review/data/local_review_preferences.dart';
 import 'package:health_anki_flutter/features/review/data/local_review_store.dart';
-import 'package:health_anki_flutter/features/review/data/models.dart';
 import 'package:health_anki_flutter/features/review/presentation/screens/study_screen.dart';
 
 import 'support/recall_test_harness.dart';
@@ -116,15 +115,12 @@ class _PageApi extends FakeRecallApi {
   final reports = <Map<String, dynamic>>[];
 
   @override
-  Future<PageFeedback> savePageFeedback(
+  Future<String?> savePageFeedback(
     String owner,
     Map<String, dynamic> entry,
   ) async {
     reports.add(entry);
-    return (
-      reason: entry['page_reason'] as String?,
-      changedAt: DateTime.parse(entry['changed_at'] as String),
-    );
+    return entry['page_reason'] as String?;
   }
 }
 

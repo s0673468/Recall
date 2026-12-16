@@ -469,10 +469,10 @@ class FakeRecallApi with FakeRecallPrefsMerge {
   Future<void> Function()? beforeApplyFlag;
 
   @override
-  Future<PageFeedback?> pageFeedback(String owner, String node) async => null;
+  Future<String?> pageFeedback(String owner, String node) async => null;
 
   @override
-  Future<PageFeedback> savePageFeedback(
+  Future<String?> savePageFeedback(
     String owner,
     Map<String, dynamic> entry,
   ) async => throw UnimplementedError();
