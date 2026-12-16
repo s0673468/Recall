@@ -122,6 +122,8 @@ void main() {
     final api = _StatsApi()..dueCompleter.complete([]);
     await pumpStats(tester, api);
     expect(find.text('75%'), findsOneWidget);
+    expect(find.text('Remembered'), findsOneWidget);
+    expect(find.text('Young and mature cards'), findsOneWidget);
     expect(find.text('3 of 4 scheduled reviews remembered.'), findsOneWidget);
     expect(find.text('2-minute practice'), findsNothing);
     expect(find.text('Next topic'), findsNothing);

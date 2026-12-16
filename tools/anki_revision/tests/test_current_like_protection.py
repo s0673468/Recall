@@ -39,9 +39,16 @@ class CurrentLikeProtectionTest(unittest.TestCase):
         for method in ("select", "eq", "range"):
             getattr(review_query, method).return_value = review_query
         review_query.execute.return_value.data = []
+        cards = mock.MagicMock()
+        for method in ("select", "eq", "gte", "gt", "order", "limit"):
+            getattr(cards, method).return_value = cards
+        cards.execute.side_effect = [
+            SimpleNamespace(data=[dict(id=73, guid="synthetic-3")]),
+            SimpleNamespace(data=[]),
+        ]
         client = mock.Mock()
         client.table.side_effect = {
-            "note_flags": flag_query, "review_log": review_query
+            "note_flags": flag_query, "review_log": review_query, "cards": cards
         }.__getitem__
         return client, flag_query
 
@@ -57,10 +64,15 @@ class CurrentLikeProtectionTest(unittest.TestCase):
         client, query = self.cloud_client()
         module = mock.Mock(create_client=mock.Mock(return_value=client))
         with mock.patch.dict(sys.modules, {"supabase": module}):
-            reviews, flags, summary = garden.fetch_cloud_signals(
+            reviews, flags, missed, summary = garden.fetch_cloud_signals(
                 self.cloud_env(), include_likes=True
             )
         self.assertEqual(reviews, [])
+        self.assertEqual(missed, {"synthetic-3"})
+        cards = client.table("cards")
+        cards.eq.assert_any_call("user_id", mock.sentinel.user_id)
+        cards.gte.assert_any_call("lapses", 2)
+        cards.gt.assert_called_once_with("id", 73)
         self.assertEqual([row["reason"] for row in flags], ["like", "wrong"])
         self.assertEqual(summary, "reviews=0 open_flags=2")
         query.select.assert_called_once_with("guid,reason,status")
@@ -115,12 +127,14 @@ class CurrentLikeProtectionTest(unittest.TestCase):
                         queue = payload["queue"]
                         self.assertEqual(queue[0]["nid"], 2)
                         self.assertEqual(queue[0]["lane"], "flagged")
-                        self.assertIn(3, [row["nid"] for row in queue])
+                        self.assertEqual(queue[1]["nid"], 3)
+                        self.assertIn("missed twice", queue[1]["reasons"])
+                        self.assertNotIn("open_flag", queue[1]["reasons"])
                         if use_scores:
                             self.assertNotIn(1, [row["nid"] for row in queue])
                             query.neq.assert_not_called()
                         else:
-                            self.assertEqual([row["nid"] for row in queue], [2, 1, 3])
+                            self.assertEqual([row["nid"] for row in queue], [2, 3, 1])
                             query.neq.assert_called_once_with("reason", "like")
                         self.assertNotIn("Synthetic question", out.read_text() + output.getvalue())
                         self.assertNotIn("Synthetic answer", out.read_text() + output.getvalue())

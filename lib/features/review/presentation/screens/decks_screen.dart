@@ -3,6 +3,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:house_style/house_style.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../../core/widgets/recall_content_swap.dart';
 import '../../../../core/widgets/recall_surfaces.dart';
@@ -65,11 +66,36 @@ class DecksScreenState extends State<DecksScreen> {
       widget.api.fetchDeckCounts();
   final _searchController = TextEditingController();
   String _query = '';
-  bool _optionalExpanded = false;
+  static const _optionalKey = 'recall_optional_decks_expanded';
+  bool? _optionalExpanded;
+
+  Future<void> _restoreOptional() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (mounted &&
+          _optionalExpanded == null &&
+          prefs.getBool(_optionalKey) == true) {
+        setState(() => _optionalExpanded = true);
+      }
+    } catch (_) {
+      // This visual preference must never block the deck list.
+    }
+  }
+
+  Future<void> _rememberOptional(bool expanded) async {
+    _optionalExpanded = expanded;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(_optionalKey, expanded);
+    } catch (_) {
+      // Keep the current choice for this visit.
+    }
+  }
 
   @override
   void initState() {
     super.initState();
+    unawaited(_restoreOptional());
     _bindCounts();
     _counts = _loadCounts();
     _countDecks = widget.controller.state.decks;
@@ -294,12 +320,18 @@ class DecksScreenState extends State<DecksScreen> {
                   ],
                   if (optionalDecks.isNotEmpty)
                     _OptionalDecks(
-                      key: ValueKey(query.isNotEmpty),
+                      key: ValueKey((
+                        query.isNotEmpty,
+                        _optionalExpanded == true,
+                      )),
                       searching: query.isNotEmpty,
-                      initiallyExpanded: query.isNotEmpty || _optionalExpanded,
+                      initiallyExpanded:
+                          query.isNotEmpty || _optionalExpanded == true,
                       count: optionalDecks.length,
                       onExpansionChanged: (expanded) {
-                        if (query.isEmpty) _optionalExpanded = expanded;
+                        if (query.isEmpty) {
+                          unawaited(_rememberOptional(expanded));
+                        }
                       },
                       sliver: _deckGroup(optionalDecks, counts),
                     ),

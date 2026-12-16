@@ -50,9 +50,9 @@ class GardenCloudFailureTest(unittest.TestCase):
     def cloud(self, failure_at=None):
         client = mock.Mock()
         queries = {}
-        for table in ("review_log", "note_flags"):
+        for table in ("review_log", "note_flags", "cards"):
             query = mock.MagicMock()
-            for method in ("select", "eq", "neq", "range"):
+            for method in ("select", "eq", "neq", "range", "gte", "order", "limit"):
                 getattr(query, method).return_value = query
             if table == failure_at:
                 query.execute.side_effect = TimeoutError("synthetic cloud timeout")
@@ -90,6 +90,16 @@ class GardenCloudFailureTest(unittest.TestCase):
             self.assertEqual(garden.main(), 0)
         return json.loads(self.out.read_text(encoding="utf-8"))["queue"]
 
+    def test_offline_lapses_are_per_card_not_summed_across_siblings(self):
+        with contextlib.closing(sqlite3.connect(self.db)) as connection, connection:
+            connection.execute("UPDATE cards SET lapses=1")
+            connection.executemany("INSERT INTO cards VALUES (?,10,?,30)", [(1, 1), (2, 2)])
+        with contextlib.redirect_stdout(io.StringIO()):
+            queue = self.run_queue(["--no-cloud"])
+        self.assertEqual(queue[0]["nid"], 2)
+        self.assertIn("missed twice", queue[0]["reasons"])
+        self.assertNotIn("missed twice", queue[1]["reasons"])
+
     def test_timeout_rejects_model_queue_without_writing_or_overwriting_output(self):
         for table in ("review_log", "note_flags"):
             for existing_output in (False, True):
@@ -103,6 +113,17 @@ class GardenCloudFailureTest(unittest.TestCase):
                         self.assertEqual(self.out.read_text(), "previous synthetic queue")
                     else:
                         self.assertFalse(self.out.exists())
+
+    def test_lapse_timeout_keeps_current_likes_and_corrective_flags(self):
+        with self.cloud(failure_at="cards") as queries:
+            queries["note_flags"].execute.return_value.data = [
+                dict(guid="synthetic-1", reason="like", status="open"),
+                dict(guid="synthetic-2", reason="wrong", status="open"),
+            ]
+            queue = self.run_queue(self.model_args)
+        self.assertEqual([row["nid"] for row in queue], [2])
+        self.assertEqual(queue[0]["lane"], "flagged")
+        self.assertIn("lapses=local", json.loads(self.out.read_text())["cloud_note"])
 
     def test_unavailable_credentials_also_reject_model_queue(self):
         with (

@@ -93,6 +93,29 @@ class _SettingsScreenState extends State<SettingsScreen> {
   /// Live value while the retention slider is being dragged (committed on
   /// change-end so we don't spam the cloud on every tick).
   double? _dragRetention;
+  Future<List<double>>? _stabilities;
+
+  @override
+  void didUpdateWidget(SettingsScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.ownerId != oldWidget.ownerId ||
+        widget.controller != oldWidget.controller) {
+      _stabilities = null;
+      _dragRetention = null;
+    }
+  }
+
+  Future<List<double>> _loadStabilities() async {
+    final controller = widget.controller;
+    final owner = widget.ownerId;
+    final decks = await controller.api.fetchDecks();
+    if (controller.currentUser?.id != owner) return const [];
+    return controller.api.fetchReviewStabilities(
+      ownerId: owner,
+      includedDeckIds: automaticReviewDeckIds(decks),
+      excludeCardIds: controller.hiddenCardIds,
+    );
+  }
 
   RecallPrefs get _prefs => widget.prefs.value;
 
@@ -176,9 +199,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   Widget _schedulingCard(BuildContext context) {
     final retention = _dragRetention ?? _prefs.desiredRetention;
-    final multiplier = retentionWorkloadMultiplier(
-      retention,
-    ).toStringAsFixed(1);
     return _section(
       title: 'Scheduling',
       subtitle: 'Choose how often you want to remember a card during review.',
@@ -219,12 +239,32 @@ class _SettingsScreenState extends State<SettingsScreen> {
               setState(() => _dragRetention = null);
             },
           ),
-          Text(
-            multiplier == '1.0'
-                ? 'About the same daily reviews as the default (1.0×).'
-                : 'About $multiplier× as many daily reviews as the default (90%).',
-            style: Theme.of(context).textTheme.bodySmall,
-          ),
+          if (_currentSession)
+            FutureBuilder<List<double>>(
+              key: ValueKey((widget.ownerId, widget.controller)),
+              future: _stabilities ??= _loadStabilities(),
+              builder: (context, snapshot) {
+                final cards = snapshot.data;
+                if (cards == null || cards.isEmpty) {
+                  return const SizedBox.shrink();
+                }
+                String estimate(double target) {
+                  final daily = widget.controller.engine.reviewsPerDay(
+                    cards,
+                    target,
+                  );
+                  final count = daily < .5 ? '<1' : daily.round().toString();
+                  return '${(target * 100).round()}%: about $count';
+                }
+
+                return Text(
+                  (retention * 100).round() == 90
+                      ? '${estimate(.9)} a day'
+                      : '${estimate(retention)} a day · ${estimate(.9)}',
+                  style: Theme.of(context).textTheme.bodySmall,
+                );
+              },
+            ),
           const Divider(color: HsColors.rule, height: HsSpace.betweenSections),
           _stepperRow(
             label: 'New cards / day',

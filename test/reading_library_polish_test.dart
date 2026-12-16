@@ -131,6 +131,7 @@ void main() {
         tester,
         PrimerLibraryScreen(pages: _pages, conceptNodes: _nodes),
       );
+      expect(find.text('Fixture module'), findsOneWidget);
       await tester.enterText(_search, '   ');
       await tester.pumpAndSettle();
       expect(find.byTooltip('Clear search'), findsOneWidget);

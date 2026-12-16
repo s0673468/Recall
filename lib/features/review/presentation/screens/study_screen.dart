@@ -16,6 +16,7 @@ import '../../data/local_review_store.dart';
 import '../../data/models.dart';
 import '../../data/recall_api.dart';
 import '../../domain/card_back.dart';
+import '../../domain/study_day.dart';
 import '../../domain/concept_attribution.dart';
 import '../widgets/study_reading_action.dart';
 import '../widgets/card_face.dart';
@@ -162,6 +163,17 @@ class StudyScreen extends StatelessWidget {
       listenable: controller,
       builder: (context, _) {
         final s = controller.state;
+        final plan = s.catchUp;
+        String planLine() {
+          final today = StudyDay.start(controller.clock());
+          final finish = today.add(
+            Duration(
+              days: plan.estimatedDays - (plan.remainingToday > 0 ? 1 : 0),
+            ),
+          );
+          return '${plan.dueCount} waiting · ${plan.dailyCap} a day clears it by ${HouseFormat.date(finish, now: today)}';
+        }
+
         // Disable Undo while unavailable or completing a restore; the control
         // keeps its place so the study header never moves.
         final undoable = controller.canUndo && !controller.undoInFlight;
@@ -238,12 +250,14 @@ class StudyScreen extends StatelessWidget {
                     _Message(
                       icon: Icons.pause_circle_outline,
                       title: 'Session complete',
-                      subtitle: n > 0 ? reviewedLine : 'You’re done for now.',
+                      subtitle: planLine(),
                       announceSubtitle: true,
-                      action: 'Reload',
-                      onAction: controller.refresh,
-                      secondaryAction: undoable ? undoLabel : null,
-                      onSecondaryAction: undoable ? controller.undo : null,
+                      action: 'Keep going',
+                      onAction: controller.showAll,
+                      secondaryAction: undoable ? undoLabel : 'Reload',
+                      onSecondaryAction: undoable
+                          ? controller.undo
+                          : controller.refresh,
                     )
                   else
                     _Message(
@@ -413,6 +427,11 @@ class StudyScreen extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         header,
+                        if (plan.isActive && plan.dueCount > 0)
+                          Text(
+                            planLine(),
+                            style: Theme.of(context).textTheme.bodySmall,
+                          ),
                         const SizedBox(height: (3 * HsSpace.grid)),
                         // Preserve the original reading viewport as the footer
                         // grows with accessible type.
@@ -437,6 +456,11 @@ class StudyScreen extends StatelessWidget {
                     key: ValueKey('study_card_${card.id}'),
                     children: [
                       header,
+                      if (plan.isActive && plan.dueCount > 0)
+                        Text(
+                          planLine(),
+                          style: Theme.of(context).textTheme.bodySmall,
+                        ),
                       const SizedBox(height: (3 * HsSpace.grid)),
                       Expanded(child: cardPanel),
                       const SizedBox(height: HsSpace.titleToContent),
@@ -1269,13 +1293,20 @@ class _Message extends StatelessWidget {
                   ],
                   if (secondaryAction != null) ...[
                     const SizedBox(height: (3 * HsSpace.grid)),
-                    TextButton(
-                      onPressed: onSecondaryAction,
-                      child: Text(
-                        secondaryAction!,
-                        style: const TextStyle(color: HsColors.textMuted),
+                    if (secondaryAction == 'Reload')
+                      OutlinedButton.icon(
+                        onPressed: onSecondaryAction,
+                        icon: const Icon(Icons.refresh),
+                        label: Text(secondaryAction!),
+                      )
+                    else
+                      TextButton(
+                        onPressed: onSecondaryAction,
+                        child: Text(
+                          secondaryAction!,
+                          style: const TextStyle(color: HsColors.textMuted),
+                        ),
                       ),
-                    ),
                   ],
                 ],
               ),

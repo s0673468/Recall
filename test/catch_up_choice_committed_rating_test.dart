@@ -109,8 +109,8 @@ void main() {
     addTearDown(controller.dispose);
     addTearDown(store.gate.open);
     await controller.load();
-    expect(controller.state.catchUp.shouldOffer, isTrue);
-    if (active) await controller.startCatchUp();
+    expect(controller.state.catchUp.isActive, isTrue);
+    if (!active) await controller.showAll();
     if (offline) {
       api.beforeQueue = () async => throw StateError('Synthetic offline read');
       await controller.refresh();

@@ -118,6 +118,7 @@ def rank_notes(
     *,
     review_metrics: dict[str, dict[str, object]] | None = None,
     flags: object = None,
+    missed_guids: set[str] | None = None,
     validation_failures: object = None,
     recheck_due: object = None,
     quality_scores: dict[int, dict[str, object]] | None = None,
@@ -193,6 +194,9 @@ def rank_notes(
         reasons = []
         if is_flagged:
             reasons.append("open_flag")
+        missed = guid in missed_guids if missed_guids is not None else int(note.get("lapses", 0)) >= 2
+        if missed:
+            reasons.append("missed twice")
         if failed_validation:
             reasons.append("material_change_validation_failed")
         if due:
@@ -236,7 +240,7 @@ def rank_notes(
 
     scored.sort(
         key=lambda row: (
-            0 if row["lane"] == "flagged" else 1,
+            0 if row["lane"] == "flagged" else 1 if "missed twice" in row["reasons"] else 2,
             -float(row["priority"]),
             -int(row["signals"]["lapses"]),
             int(row["nid"]),
@@ -316,12 +320,12 @@ def fetch_cloud_signals(
     env: dict[str, str],
     *,
     include_likes: bool = False,
-) -> tuple[list[dict[str, object]], object, str]:
+) -> tuple[list[dict[str, object]], object, set[str] | None, str]:
     url = env.get("SUPABASE_URL") or os.environ.get("SUPABASE_URL")
     key = env.get("SUPABASE_SERVICE_KEY") or os.environ.get("SUPABASE_SERVICE_KEY")
     user_id = env.get("SUPABASE_USER_ID") or os.environ.get("SUPABASE_USER_ID")
     if not url or not key or not user_id:
-        return [], None, "credentials unavailable"
+        return [], None, None, "credentials unavailable"
     try:
         from supabase import create_client
 
@@ -351,9 +355,33 @@ def fetch_cloud_signals(
         if not include_likes:
             flag_query = flag_query.neq("reason", "like")
         flags = flag_query.execute().data
-        return reviews, flags, f"reviews={len(reviews)} open_flags={len(flags)}"
     except Exception as error:
-        return [], None, f"{type(error).__name__}: {str(error)[:80]}"
+        return [], None, None, type(error).__name__
+
+    summary = f"reviews={len(reviews)} open_flags={len(flags)}"
+    try:
+        # Recall owns scheduling for both clients. Join by note GUID, never
+        # by an assumed match between local and cloud card IDs.
+        missed = set()
+        cursor = None
+        while True:
+            query = (client.table("cards").select("id,guid")
+                     .eq("user_id", user_id).eq("deleted", False)
+                     .gte("lapses", 2))
+            if cursor is not None:
+                query = query.gt("id", cursor)
+            page = query.order("id").limit(1000).execute().data
+            if not page:
+                break
+            missed.update(row["guid"] for row in page)
+            last = page[-1]["id"]
+            if cursor is not None and last <= cursor:
+                raise GardenError("card page did not advance")
+            cursor = last
+        return reviews, flags, missed, summary
+    except Exception:
+        # A failed lapse read must not discard current likes or corrective flags.
+        return reviews, flags, None, f"{summary} lapses=local"
 
 
 def main() -> int:
@@ -384,11 +412,12 @@ def main() -> int:
         flags = _read_optional(args.flags_file)
         cloud_note = "skipped"
         cloud_reviews: list[dict[str, object]] = []
+        missed_guids = None
         if not args.no_cloud:
             env_path = ac.resolve_cloud_env(
                 str(args.cloud_env) if args.cloud_env else None
             )
-            cloud_reviews, cloud_flags, cloud_note = fetch_cloud_signals(
+            cloud_reviews, cloud_flags, missed_guids, cloud_note = fetch_cloud_signals(
                 load_cloud_env(env_path), include_likes=bool(quality_scores)
             )
             if flags is None:
@@ -402,7 +431,7 @@ def main() -> int:
         try:
             notes = []
             for nid, guid, tags, flds, reps, lapses, ivl in connection.execute(
-                "SELECT n.id,n.guid,n.tags,n.flds,c.reps,c.lapses,c.ivl "
+                "SELECT n.id,n.guid,n.tags,n.flds,c.reps,MAX(c.lapses),c.ivl "
                 "FROM notes n JOIN cards c ON c.nid=n.id GROUP BY n.id"
             ):
                 fields = str(flds or "").split(ac.FSEP)
@@ -430,6 +459,7 @@ def main() -> int:
             notes,
             review_metrics=aggregate_reviews(cloud_reviews),
             flags=flags,
+            missed_guids=missed_guids,
             validation_failures=_read_optional(args.validation_failures),
             recheck_due=_read_optional(args.recheck_due),
             quality_scores=quality_scores,

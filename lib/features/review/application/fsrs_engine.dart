@@ -36,6 +36,24 @@ class FsrsEngine {
   FsrsConfigurationStatus get configurationStatus => _configurationStatus;
   DateTime? get fittedAt => _fittedAt;
 
+  /// Steady-state reviews/day at current stability. Mirrors fsrs 2.0.1's
+  /// private Scheduler._nextInterval, without rating or mutating any card.
+  double reviewsPerDay(Iterable<double> stabilities, double target) {
+    final decay = -_parameters[20];
+    final factor = math.pow(0.9, 1 / decay) - 1;
+    final intervalFactor = math.pow(target, 1 / decay) - 1;
+    var total = 0.0;
+    for (final stability in stabilities) {
+      if (!stability.isFinite || stability <= 0) continue;
+      final days = (stability / factor * intervalFactor).round().clamp(
+        1,
+        _scheduler.maximumInterval,
+      );
+      total += 1 / days;
+    }
+    return total;
+  }
+
   void configure(FsrsSettings settings) {
     if (settings.optimizerStatus == FsrsConfigurationStatus.suggested) {
       resetToDefaults(

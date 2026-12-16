@@ -99,7 +99,8 @@ void main() {
     );
     addTearDown(controller.dispose);
     await controller.load();
-    expect(controller.state.catchUp.shouldOffer, isTrue);
+    expect(controller.state.catchUp.isActive, isTrue);
+    await controller.showAll();
     return (controller, api, store);
   }
 

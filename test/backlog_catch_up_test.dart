@@ -34,8 +34,8 @@ ReviewCard _card(
 void main() {
   group('BacklogCatchUp', () {
     test('uses the floor and twice the recent daily average', () {
-      expect(BacklogCatchUp.thresholdForAverage(0), 80);
-      expect(BacklogCatchUp.thresholdForAverage(10), 80);
+      expect(BacklogCatchUp.thresholdForAverage(0), 60);
+      expect(BacklogCatchUp.thresholdForAverage(10), 60);
       expect(BacklogCatchUp.thresholdForAverage(40), 80);
       expect(BacklogCatchUp.thresholdForAverage(41), 82);
       expect(

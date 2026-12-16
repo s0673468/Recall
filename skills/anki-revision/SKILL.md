@@ -63,7 +63,10 @@ rewrite a liked card only because it is flagged, and never resolve or dismiss
 likes during the weekly pass. The learner removes likes in Recall.
 
 For routine gardening, build a bounded 20–40 card queue. Open corrective learner flags
-come first; mature Again rate, lapses, slow answers, failed post-edit validation,
+come first. Next are cards with at least two Recall lapses, marked `missed twice`
+by `anki_garden_score.py` using the shared cloud card GUID. Offline scoring
+uses the highest individual Anki lapse count on each note. This signal never
+creates a flag. Mature Again rate, lapses, slow answers, failed post-edit validation,
 and due `volatile` claims supply the remaining evidence. Resolve flags only
 after exact local and cloud readback. Keep the existing dislike/delete flow.
 

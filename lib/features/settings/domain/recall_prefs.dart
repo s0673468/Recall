@@ -194,11 +194,3 @@ List<T> seededShuffle<T>(List<T> items, int seed) {
   }
   return out;
 }
-
-/// FSRS rule-of-thumb: review workload scales roughly with the inverse of the
-/// forgetting allowance, normalised to ×1.0 at the 0.9 baseline. Used only for
-/// the settings slider's live "≈ workload ×N" hint.
-double retentionWorkloadMultiplier(double retention) {
-  final r = retention.clamp(RecallPrefs.minRetention, RecallPrefs.maxRetention);
-  return (1 - RecallPrefs.defaultRetention) / (1 - r);
-}

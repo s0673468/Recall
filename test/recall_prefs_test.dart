@@ -1,3 +1,4 @@
+import 'package:health_anki_flutter/features/review/application/fsrs_engine.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:health_anki_flutter/features/settings/domain/recall_prefs.dart';
 
@@ -28,7 +29,9 @@ void main() {
         'desired_retention': 0.5, // below floor → clamped to 0.70
         'new_order': 'newest_first',
         'surprise': 'ignored',
-        'per_deck': {'12': {'new_limit': 3}},
+        'per_deck': {
+          '12': {'new_limit': 3},
+        },
       });
       expect(p.newLimitDefault, 40);
       expect(p.desiredRetention, 0.70);
@@ -100,17 +103,16 @@ void main() {
     });
   });
 
-  group('retentionWorkloadMultiplier', () {
-    test('is ×1.0 at the 0.9 baseline and monotonic', () {
-      expect(retentionWorkloadMultiplier(0.9), closeTo(1.0, 1e-9));
-      expect(
-        retentionWorkloadMultiplier(0.97),
-        greaterThan(retentionWorkloadMultiplier(0.9)),
-      );
-      expect(
-        retentionWorkloadMultiplier(0.8),
-        lessThan(retentionWorkloadMultiplier(0.9)),
-      );
-    });
-  });
+  test(
+    'workload uses FSRS intervals, clamps days and leaves the target alone',
+    () {
+      final engine = FsrsEngine(desiredRetention: .93);
+      final cards = List.filled(100, 10.0);
+      expect(engine.reviewsPerDay(cards, .9), closeTo(10, 1e-9));
+      expect(engine.reviewsPerDay(cards, .95), greaterThan(10));
+      expect(engine.reviewsPerDay(cards, .8), lessThan(10));
+      expect(engine.reviewsPerDay([.1, 1e6, 0], .9), 1 + 1 / 36500);
+      expect(engine.desiredRetention, .93);
+    },
+  );
 }

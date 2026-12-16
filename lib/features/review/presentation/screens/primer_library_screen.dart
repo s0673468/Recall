@@ -280,6 +280,26 @@ class _PrimerLibraryContentState extends State<PrimerLibraryContent> {
             ),
     );
 
+    Widget groupedRow(int index) {
+      final page = pages[index];
+      final module = moduleByNode[page.nodeId];
+      if (module == null ||
+          module.trim().isEmpty ||
+          (index > 0 && moduleByNode[pages[index - 1].nodeId] == module)) {
+        return buildRow(page);
+      }
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(top: HsSpace.titleToContent),
+            child: Semantics(header: true, child: HouseSectionLabel(module)),
+          ),
+          buildRow(page),
+        ],
+      );
+    }
+
     if (widget._ownsViewport) {
       final rowIndices = {
         for (var index = 0; index < pages.length; index++)
@@ -313,7 +333,7 @@ class _PrimerLibraryContentState extends State<PrimerLibraryContent> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 if (index == 1) const Divider(height: 1, color: HsColors.rule),
-                buildRow(page),
+                groupedRow(index - 1),
                 Divider(
                   height: 1,
                   color: index == pages.length ? HsColors.rule : HsColors.rule,
@@ -334,7 +354,7 @@ class _PrimerLibraryContentState extends State<PrimerLibraryContent> {
             empty
           else
             RecallListGroup(
-              children: [for (final page in pages) buildRow(page)],
+              children: [for (var i = 0; i < pages.length; i++) groupedRow(i)],
             ),
       ],
     );

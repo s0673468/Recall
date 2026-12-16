@@ -1368,6 +1368,41 @@ class RecallApi implements ReviewReplayGateway {
     return cards;
   }
 
+  /// Only the scheduling inputs needed to estimate normal daily reviews.
+  Future<List<double>> fetchReviewStabilities({
+    required String ownerId,
+    required Set<int> includedDeckIds,
+    required Set<int> excludeCardIds,
+  }) async {
+    if (includedDeckIds.isEmpty) return const [];
+    final result = <double>[];
+    int? cursor;
+    while (true) {
+      var query = client
+          .from('cards')
+          .select('id,stability,notes!inner(deck_id)')
+          .eq('user_id', ownerId)
+          .eq('deleted', false)
+          .eq('suspended', false)
+          .eq('state', 2)
+          .gt('stability', 0)
+          .inFilter('notes.deck_id', includedDeckIds.toList()..sort());
+      if (cursor != null) query = query.gt('id', cursor);
+      final rows = await query.order('id').limit(_statsPageSize);
+      if (rows.isEmpty) return result;
+      for (final row in rows) {
+        final id = (row['id'] as num).toInt();
+        if (cursor != null && id <= cursor) {
+          throw StateError('Invalid workload page');
+        }
+        cursor = id;
+        if (!excludeCardIds.contains(id)) {
+          result.add((row['stability'] as num).toDouble());
+        }
+      }
+    }
+  }
+
   /// Upcoming due dates (local) for scheduled (non-new) cards — powers the due
   /// forecast. Suspended cards are dormant and generate no upcoming workload,
   /// so they're excluded here too. [includedDeckIds] scopes the automatic
