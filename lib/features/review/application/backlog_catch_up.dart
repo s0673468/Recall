@@ -9,7 +9,7 @@ import 'fsrs_engine.dart';
 /// the source list; these helpers only rank and slice the cards already read.
 class BacklogCatchUp {
   static const int recentDays = 14;
-  static const int thresholdFloor = 80;
+  static const int thresholdFloor = 60;
   static const int dailyCap = 20;
 
   /// [localDate] builds local midnight from wall-clock fields; tests inject a
@@ -55,7 +55,7 @@ class BacklogCatchUp {
 
   /// Select the same prefix as orderDue + takeForToday without allocating and
   /// sorting the entire backlog. Only the remaining daily ranks are retained.
-  /// Equal retrievability keeps fetched order, including ties at the cutoff.
+  /// Equal due time and retrievability keep fetched order, including ties at the cutoff.
   static List<ReviewCard> takeDueForToday(
     Iterable<ReviewCard> cards,
     FsrsEngine engine, {
@@ -104,6 +104,14 @@ class BacklogCatchUp {
   }
 
   static int _compareRank(_DueRank a, _DueRank b) {
+    final left = a.card.due;
+    final right = b.card.due;
+    if (left != right) {
+      if (left == null) return 1;
+      if (right == null) return -1;
+      final byDue = left.compareTo(right);
+      if (byDue != 0) return byDue;
+    }
     final byRetrievability = a.retrievability.compareTo(b.retrievability);
     return byRetrievability == 0
         ? a.index.compareTo(b.index)

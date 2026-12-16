@@ -58,7 +58,7 @@ the normal website never imports that fixture or displays its banner.
 | Read | Bottom tab, iOS tab, or Android rail | Selecting Read from another tab refreshes primers/remediation. Reselecting active Read is a no-op that preserves search and scroll. | Empty library; load failure; long list; active-tab reselection. |
 | Settings | Study header gear | Pushes Settings; platform back returns to the same Study session. | Back during an update; long deck list; large text. |
 | Primer | Read row, remediation row, or Stats concept action | Pushes one primer; back returns to its source without changing review state. | Missing SVG; long title/body; unsupported markup. |
-| Concept primers | Stats Browse concept primers | Pushes the standalone searchable primer library; selecting a row pushes Primer; back returns through both pages without changing review state. | Empty library; 72-row eager list; long search; nested back. |
+| Concept primers | Stats Browse concept primers | Pushes the standalone searchable primer library grouped by module; selecting a row pushes Primer; back returns through both pages without changing review state. | Empty library; 72-row eager list; long search; nested back. |
 | System back | Android/back gesture | From Decks, Stats, or Read, first back selects Study. From a pushed page, back pops that page. | Back during tab animation; repeated back. |
 
 Platform equivalence is finite: Material bottom navigation covers narrow web
@@ -94,9 +94,9 @@ parity; see [the website contract](../WEB_SETUP.md).
 | Undo last rating | Restores the immediately previous local card state and session count. Hidden when nothing is undoable and disabled while undo is running. | Last card; offline pending review; completed screen; second tap. |
 | Flag card | Opens a platform modal without advancing the card. Wrong, Confusing, Too long, and Duplicate enqueue the exact reason and confirm success. | Cancel; offline queue; flag sync failure; repeated open. |
 | Settings gear | Opens Settings without replacing or rating the current card. | Open before reveal; open after reveal; return with changed preferences. |
-| Catch-up: Start catch-up | Activates the bounded daily catch-up plan without adding a persistent progress line above every card. | Large backlog; persisted plan; daily cap; next-day reset. |
+| Catch-up: Start catch-up | Study starts a 20-card daily plan above 60 due cards or twice the recent daily average, whichever is higher. It shows the waiting count and projected finish date. Oldest due first, then lowest recall probability for ties. | Large backlog; persisted plan; daily cap; next-day reset. |
 | Catch-up: Show all | Dismisses the offer and preserves the full due queue. | Repeated action; restart; direct deck. |
-| Catch-up paused: Reload | Rechecks the queue after the daily cap. | Offline; next day; server error. |
+| Catch-up paused: Reload | Reload rechecks the queue. Keep going opens the rest of the local queue for this backlog. | Offline; next day; server error. |
 | Done: Keep going | Loads only bonus work inside the next-day horizon and preserves pending writes. | Empty ahead queue; offline; repeated exhaustion. |
 | Done: Reload | Rechecks due work without losing the one-level undo affordance before reload. | No work; newly due work; refresh error. |
 | Load error: Retry | Retries without clearing the owner-scoped snapshot or outboxes. | First launch offline; corrupt cache; restored snapshot. |
@@ -109,7 +109,7 @@ parity; see [the website contract](../WEB_SETUP.md).
 | Pull to refresh | Reloads per-deck due/new counts and keeps the list usable while refreshing. | Offline; partial RPC error; repeated pull. |
 | Automatic review hero | Shows aggregate counts for automatic decks only. Tap selects the automatic stream and returns to Study. | No automatic decks; zero counts; stale counts. |
 | Core deck rows | Every automatic deck row shows its normalized hierarchy, membership, and available counts. Tap opens that exact deck. | 28-row production list; long name; zero due; null count. |
-| Optional curriculum rows | Manual decks are visibly separate and say Open manually. They never enter automatic queues or forecasts. Tap opens only that deck. | Plain Portuguese name; `Opt-in::`; experimental name; very long name. |
+| Optional curriculum rows | The optional group remembers its open state on this device. Search temporarily expands matches. Manual decks are visibly separate and say Open manually. They never enter automatic queues or forecasts. Tap opens only that deck. | Plain Portuguese name; `Opt-in::`; experimental name; very long name. |
 | Count error: Retry | Only the count strip reports failure; deck navigation remains available; Retry reloads counts. | Server cap; RPC absence; reconnect. |
 
 All generated core rows share one row component and callback contract. The
@@ -123,7 +123,7 @@ is not claimed.
 | Feature or control | Acceptance criteria | Finite risk cases |
 |---|---|---|
 | Pull to refresh | Reloads all independent sections and keeps successful sections visible while another fails. | Offline; one section fails; repeated pull. |
-| Retention 30d / 90d | The segmented control recomputes the headline from the chosen window without refetching unrelated data. | No reviews; all Again; boundary timestamp; 12,000 rows. |
+| Remembered 30d / 90d | The segmented control recomputes the headline from the chosen window without refetching unrelated data. | No reviews; all Again; boundary timestamp; 12,000 rows. |
 | Sections | Activity, Work ahead, Concepts to reinforce and the retention breakdown are always open. Session counts appear only in Study. | Narrow phone and large text. |
 | 2-minute practice | Stats and the finish screen offer up to three ranked topics with a primer, four reviews in 14 São Paulo dates and misses on at least two dates. Reveal each missed card once, then open its explanation. Practice is ungraded. | Hidden and suspended cards are excluded. Only the selected Opt-in:: deck may supply optional cards. |
 | Last 30 days | Recall and review count include today and 29 previous São Paulo dates. Retention uses the same rule for 30 or 90 dates. Streak spans the full available history. | Time-zone edge; missing days; today-only activity. |
@@ -144,7 +144,7 @@ timestamp/id or guid cursor.
 |---|---|---|
 | Pull to refresh | Reloads review attribution, tags, nodes, primers and Reread. Failed primer downloads retain the last successful library in memory for the current account and retry on refresh. A successful empty response clears it. | One input fails; offline; repeated pull. |
 | Today's reading rows | Shows primers attributed to concepts reviewed today and opens the selected primer. | Nothing studied; duplicate concept; missing page. |
-| Reread rows | Up to three queued pages take precedence over Recent even after sync. Opening the page clears the suggestion. | Same concept in both sets; missing metadata; next-day expiry. |
+| Reread rows | Up to three page titles under one Reread heading take precedence over Recent even after sync. Opening the page clears the suggestion. | Same concept in both sets; missing metadata; next-day expiry. |
 | Primer search input | Filters title and module case-insensitively. | Empty query; no match; punctuation; long query. |
 | Clear search | Appears only for non-empty input and restores the full library. | Rapid type/clear; no-match state. |
 | Primer row | Opens exactly the selected node. A 72-row eager list remains scrollable without layout failure. | Long title; missing module; long eager-list layout. |
@@ -156,7 +156,7 @@ timestamp/id or guid cursor.
 | Feature or control | Acceptance criteria | Finite risk cases |
 |---|---|---|
 | Scheduler status | Shows package defaults, suggested-but-not-applied defaults, or personal parameters with fitted date when available. | Missing row; stale prior account state; suggested result; absent fitted date. |
-| Desired retention slider | Shows the live percentage and workload estimate; commits once at drag end. | Minimum; maximum; interrupted drag; offline save. |
+| Desired retention slider | Compares the chosen target with 90% using the sum of reciprocal FSRS intervals at current stability for automatic review cards. Hidden, suspended, new and learning cards are excluded. No estimate appears without usable data. Saves only at drag end. | Minimum; maximum; interrupted drag; offline save. |
 | New cards minus/plus | Changes one step, clamps from 0 through 999, persists the latest value, and exposes distinct Decrease/Increase labels. | Rapid taps; both bounds; cloud failure; restart; screen-reader focus. |
 | New-card order | Oldest, Newest, and Random are mutually exclusive and affect the next queue load. | Change during a session; restart; offline pending value. |
 | Daily reminder switch | Appears only on native iOS/Android. Requests permission when enabling; schedules only when due work is known and nothing was studied today; disabling cancels it. | Denied permission; unknown activity; zero due; account switch; hidden on web. |

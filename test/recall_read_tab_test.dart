@@ -269,8 +269,8 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('Reread: Vector geometry primer'), findsOneWidget);
-      await tester.tap(find.text('Reread: Vector geometry primer'));
+      expect(find.text('Vector geometry primer'), findsOneWidget);
+      await tester.tap(find.text('Vector geometry primer'));
       await tester.pumpAndSettle();
       expect(find.byType(PrimerScreen), findsOneWidget);
 
@@ -305,8 +305,11 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('Reread: Vector geometry primer'), findsOneWidget);
-      expect(find.text('Vector geometry primer'), findsNothing);
+      expect(
+        find.byKey(const Key('recall_reread_row_m00-vector-geometry')),
+        findsOneWidget,
+      );
+      expect(find.text('Vector geometry primer'), findsOneWidget);
     });
   });
 

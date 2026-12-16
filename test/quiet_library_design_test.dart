@@ -114,6 +114,7 @@ void main() {
     'search finds collapsed optional decks and keeps selection identity',
     (tester) async {
       phone(tester);
+      SharedPreferences.setMockInitialValues({});
       final selected = <int?>[];
       await pumpDecks(tester, _LibraryApi(), selected.add);
 
@@ -145,6 +146,14 @@ void main() {
       await tester.tap(find.text('Optional curricula'));
       await tester.pumpAndSettle();
       expect(find.text('Opt-in  ›  Portuguese'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await pumpDecks(tester, _LibraryApi(), selected.add);
+      expect(find.text('Opt-in  ›  Portuguese'), findsOneWidget);
+      await tester.tap(find.text('Optional curricula'));
+      await tester.pumpAndSettle();
+      await tester.pumpWidget(const SizedBox.shrink());
+      await pumpDecks(tester, _LibraryApi(), selected.add);
+      expect(find.text('Opt-in  ›  Portuguese'), findsNothing);
       expect(tester.takeException(), isNull);
     },
   );
@@ -153,6 +162,7 @@ void main() {
     'deck search and complete names fit a small phone at double text size',
     (tester) async {
       phone(tester, width: 320);
+      SharedPreferences.setMockInitialValues({});
       final selected = <int?>[];
       await pumpDecks(tester, _LibraryApi(), selected.add, textScale: 2);
       await tester.enterText(
@@ -225,6 +235,8 @@ void main() {
       expect(find.text('Recent reading'), findsNothing);
       expect(find.text('Vector geometry'), findsOneWidget);
       expect(find.text('Models and generalization'), findsNothing);
+      expect(find.widgetWithText(HouseSectionLabel, 'M00'), findsOneWidget);
+      expect(find.text('M01'), findsNothing);
       await tester.tap(find.text('Vector geometry'));
       await tester.pumpAndSettle();
       expect(find.byType(PrimerScreen), findsOneWidget);

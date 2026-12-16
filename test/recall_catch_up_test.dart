@@ -24,33 +24,34 @@ void main() {
   group('ReviewController catch-up', () {
     setUp(() => SharedPreferences.setMockInitialValues({}));
 
-    test('offers opt-in and opt-out without scheduling writes', () async {
-      final api = FakeRecallApi(_catchUpQueue(82));
-      final controller = ReviewController(
-        api: api,
-        engine: FsrsEngine(),
-        store: LocalReviewStore(),
-        clock: () => DateTime.utc(2026, 8, 5, 12),
-      );
-      addTearDown(controller.dispose);
+    test(
+      'starts automatically and allows opt-out without scheduling writes',
+      () async {
+        final api = FakeRecallApi(_catchUpQueue(82));
+        final controller = ReviewController(
+          api: api,
+          engine: FsrsEngine(),
+          store: LocalReviewStore(),
+          clock: () => DateTime.utc(2026, 8, 5, 12),
+        );
+        addTearDown(controller.dispose);
 
-      await controller.load();
-      expect(controller.state.catchUp.shouldOffer, isTrue);
-      expect(api.applied, isEmpty);
-      final ordinaryIds = controller.state.queue
-          .map((card) => card.id)
-          .toList();
+        await controller.load();
+        expect(controller.state.catchUp.isActive, isTrue);
+        expect(api.applied, isEmpty);
+        final ordinaryIds = api.queue.map((card) => card.id).toList();
 
-      await controller.startCatchUp();
-      expect(controller.state.catchUp.isActive, isTrue);
-      expect(controller.state.queue, hasLength(BacklogCatchUp.dailyCap));
-      expect(api.applied, isEmpty);
+        await controller.startCatchUp();
+        expect(controller.state.catchUp.isActive, isTrue);
+        expect(controller.state.queue, hasLength(BacklogCatchUp.dailyCap));
+        expect(api.applied, isEmpty);
 
-      await controller.showAll();
-      expect(controller.state.catchUp.isDismissed, isTrue);
-      expect(controller.state.queue.map((card) => card.id), ordinaryIds);
-      expect(api.applied, isEmpty);
-    });
+        await controller.showAll();
+        expect(controller.state.catchUp.isDismissed, isTrue);
+        expect(controller.state.queue.map((card) => card.id), ordinaryIds);
+        expect(api.applied, isEmpty);
+      },
+    );
 
     test(
       'does not reintroduce a card reviewed before catch-up opt-in',
@@ -67,6 +68,7 @@ void main() {
         addTearDown(controller.dispose);
 
         await controller.load();
+        await controller.showAll();
         controller.flip();
         await controller.rate(Rating.good);
         await controller.syncPending();
@@ -103,10 +105,51 @@ void main() {
           controller.state.queue.any((card) => card.id == queue.first.id),
           isFalse,
         );
-        expect(controller.state.catchUp.shouldOffer, isTrue);
+        expect(controller.state.catchUp.isActive, isTrue);
         expect(controller.state.catchUp.dueCount, 81);
       },
     );
+
+    testWidgets('Keep going opens the rest locally after today’s cap', (
+      tester,
+    ) async {
+      final store = LocalReviewStore();
+      await store.saveCatchUpState(
+        const CatchUpLocalState(
+          mode: CatchUpMode.active,
+          dayKey: '2026-08-05',
+          completedToday: 20,
+        ),
+      );
+      final api = FakeRecallApi(_catchUpQueue(61));
+      final controller = ReviewController(
+        api: api,
+        engine: FsrsEngine(),
+        store: store,
+        clock: () => DateTime.utc(2026, 8, 5, 12),
+      );
+      addTearDown(controller.dispose);
+      await controller.load();
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildHouseTheme(),
+          home: Scaffold(body: StudyScreen(controller: controller)),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.text('61 waiting · 20 a day clears it by 9 Aug'),
+        findsOneWidget,
+      );
+      expect(find.widgetWithText(OutlinedButton, 'Reload'), findsOneWidget);
+      await tester.tap(find.text('Keep going'));
+      await tester.pumpAndSettle();
+      expect(controller.state.queue, hasLength(61));
+      expect(controller.state.catchUp.isDismissed, isTrue);
+      expect(controller.state.catchUp.completedToday, 20);
+      expect((await store.loadCatchUpState()).mode, CatchUpMode.dismissed);
+      expect(api.applied, isEmpty);
+    });
 
     test('normal mode preserves due/new order below the threshold', () async {
       final due = testCard(
@@ -354,6 +397,10 @@ void main() {
       expect(find.text('Start catch-up'), findsNothing);
       await tester.tap(find.byTooltip('Session options'));
       await tester.pumpAndSettle();
+      await tester.tap(find.text('Review all due cards'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Session options'));
+      await tester.pumpAndSettle();
       expect(find.text('Start catch-up'), findsOneWidget);
       expect(controller.state.catchUp.isActive, isFalse);
       await tester.tap(find.text('Start catch-up'));
@@ -363,7 +410,7 @@ void main() {
       expect(find.text('Show answer'), findsOneWidget);
     });
 
-    testWidgets('study omits backlog prompts before the user opts in', (
+    testWidgets('study shows the daily plan and earliest due card', (
       tester,
     ) async {
       final controller = ReviewController(
@@ -382,11 +429,15 @@ void main() {
         ),
       );
 
-      expect(controller.state.catchUp.shouldOffer, isTrue);
+      expect(controller.state.catchUp.isActive, isTrue);
       expect(find.text('Large due backlog'), findsNothing);
       expect(find.text('Start catch-up'), findsNothing);
       expect(find.text('Show all'), findsNothing);
-      expect(find.textContaining('20 cards/day'), findsNothing);
+      expect(
+        find.text('82 waiting · 20 a day clears it by 9 Aug'),
+        findsOneWidget,
+      );
+      expect(controller.state.current!.id, 1081);
       expect(find.byKey(const Key('recall_study_card')), findsOneWidget);
       expect(find.text('Show answer'), findsOneWidget);
     });

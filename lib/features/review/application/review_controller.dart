@@ -1415,6 +1415,17 @@ class ReviewController extends ChangeNotifier {
     }
 
     var mode = local.mode;
+    if (mode == CatchUpMode.none && dueCount > threshold) {
+      mode = CatchUpMode.active;
+      await _saveCatchUpStateQuietly(
+        local.copyWith(
+          mode: mode,
+          deckStream: CatchUpLocalState.streamFor(_state.deckFilter),
+        ),
+        canWrite: canWrite,
+      );
+      if (!canWrite()) return _state.catchUp;
+    }
     // A dismissed backlog is one episode. Once it falls below the offer
     // threshold, forget the dismissal so a later large backlog can ask again.
     if (mode == CatchUpMode.dismissed && dueCount <= threshold) {
@@ -1725,7 +1736,7 @@ class ReviewController extends ChangeNotifier {
 
   Future<void> _chooseCatchUpMode(CatchUpMode mode) async {
     final allowed = mode == CatchUpMode.active
-        ? _state.catchUp.shouldOffer
+        ? _state.catchUp.isEligible && !_state.catchUp.isActive
         : _state.catchUp.shouldOffer || _state.catchUp.isActive;
     if (!allowed) return;
 
@@ -1779,9 +1790,12 @@ class ReviewController extends ChangeNotifier {
     // Only Again leaves validation unacknowledged. Retain that offline retry
     // in snapshots, while session exclusions keep it out of presentation even
     // after delivery removes its pending entry.
+    final hidden = _hiddenCardIds;
     final source = [
       for (final card in _withoutPendingReviews(_catchUpSourceQueue, pending))
-        if (!_ratedCatchUpCardIds.contains(card.id)) card,
+        if (!_ratedCatchUpCardIds.contains(card.id) &&
+            !hidden.contains(card.id))
+          card,
     ];
     final view = _bindCatchUpViewDay(
       _state.catchUp.copyWith(

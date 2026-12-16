@@ -188,7 +188,9 @@ void main() {
             final loadRequests =
                 flow.httpFixture.totalRequests - loadStartRequests;
             expect(flow.controller.state.loading, isFalse);
-            expect(flow.controller.state.queue, hasLength(spec.cards));
+            expect(flow.controller.state.catchUp.dueCount, spec.cards);
+            expect(flow.controller.state.queue, hasLength(20));
+            expect(flow.controller.state.catchUp.isActive, spec.cards > 60);
             expect(flow.controller.state.current?.id, 1);
             expect(
               flow.httpFixture.counts['cards_due'],

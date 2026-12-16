@@ -35,7 +35,7 @@ void main() {
     addTearDown(controller.dispose);
 
     await controller.load();
-    expect(controller.state.catchUp.shouldOffer, isTrue);
+    expect(controller.state.catchUp.isActive, isTrue);
 
     // The connection drops; a refresh keeps the session on its queue and
     // the offer on screen.
@@ -47,7 +47,7 @@ void main() {
     };
     await controller.refresh();
     expect(controller.state.offline, isTrue);
-    expect(controller.state.catchUp.shouldOffer, isTrue);
+    expect(controller.state.catchUp.isActive, isTrue);
     return (controller, api, store, attempts);
   }
 
@@ -81,6 +81,7 @@ void main() {
       StateError('offline'),
     );
 
+    await controller.showAll();
     await controller.startCatchUp();
 
     expect(controller.state.catchUp.isActive, isTrue);
@@ -109,6 +110,7 @@ void main() {
     final (controller, api, store, _) = await offeredWhileUnreachable(
       StateError('offline'),
     );
+    await controller.showAll();
     await controller.startCatchUp();
     controller.flip();
     await controller.rate(Rating.good);
@@ -138,6 +140,7 @@ void main() {
     addTearDown(controller.dispose);
 
     await controller.load();
+    await controller.showAll();
     await controller.startCatchUp();
     expect(controller.state.offline, isFalse);
 

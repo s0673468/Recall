@@ -590,6 +590,14 @@ class FakeRecallApi with FakeRecallPrefsMerge {
 
   /// Fixtures + failure toggles for the stats screen.
   List<ReviewLogEntry> reviewLog = const [];
+  List<double> reviewStabilities = const [];
+  @override
+  Future<List<double>> fetchReviewStabilities({
+    required String ownerId,
+    required Set<int> includedDeckIds,
+    required Set<int> excludeCardIds,
+  }) async => reviewStabilities;
+
   List<DateTime> dueDates = const [];
   List<({int deckId, DateTime due})>? scheduledDueDates;
   Set<int>? lastDueDateDeckIds;

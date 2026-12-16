@@ -8,6 +8,42 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:health_anki_flutter/features/review/data/recall_api.dart';
 
 void main() {
+  test(
+    'workload pages past a short response and excludes hidden cards',
+    () async {
+      final client = SupabaseClient(
+        'https://example.supabase.co',
+        'anon-key',
+        httpClient: MockClient((request) async {
+          final rows = switch (request.url.queryParameters['id']) {
+            null => [
+              {'id': 1, 'stability': 4},
+            ],
+            'gt.1' => [
+              {'id': 2, 'stability': 8.5},
+            ],
+            'gt.2' => [],
+            _ => throw StateError('Unexpected cursor'),
+          };
+          return http.Response(
+            jsonEncode(rows),
+            200,
+            request: request,
+            headers: {'content-type': 'application/json'},
+          );
+        }),
+        authOptions: const AuthClientOptions(autoRefreshToken: false),
+      );
+      addTearDown(client.dispose);
+      final values = await RecallApi(client).fetchReviewStabilities(
+        ownerId: 'synthetic',
+        includedDeckIds: {1},
+        excludeCardIds: {1},
+      );
+      expect(values, [8.5]);
+    },
+  );
+
   test('production-scale Stats inputs page past the server row cap', () async {
     var reviewPage = 0;
     var notesPage = 0;

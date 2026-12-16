@@ -251,8 +251,8 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('All caught up'), findsOneWidget);
-      expect(find.text('Reread: Vector geometry primer'), findsOneWidget);
-      await tester.tap(find.text('Reread: Vector geometry primer'));
+      expect(find.text('Vector geometry primer'), findsOneWidget);
+      await tester.tap(find.text('Vector geometry primer'));
       await tester.pumpAndSettle();
       expect(find.text('Vector geometry primer'), findsOneWidget);
       expect(find.byType(PrimerScreen), findsOneWidget);

@@ -101,7 +101,7 @@ void main() {
       final controller = _controller(api);
 
       await controller.load();
-      expect(controller.state.catchUp.shouldOffer, isTrue);
+      expect(controller.state.catchUp.isActive, isTrue);
       await controller.showAll();
 
       await controller.selectDeck(_smallDeck);
@@ -288,8 +288,8 @@ void main() {
 
       api.queue.addAll(_cards().where((card) => card.id > 1000 && isDue(card)));
       await controller.refresh();
-      expect(controller.state.catchUp.isActive, isFalse);
-      expect(controller.state.catchUp.shouldOffer, isTrue);
+      expect(controller.state.catchUp.completedToday, 0);
+      expect(controller.state.catchUp.isActive, isTrue);
     });
 
     test(
@@ -348,7 +348,7 @@ void main() {
         _cards().where((card) => card.id >= 1010 && isDue(card)),
       );
       await controller.refresh();
-      expect(controller.state.catchUp.shouldOffer, isTrue);
+      expect(controller.state.catchUp.isActive, isTrue);
     });
 
     test(
@@ -386,7 +386,7 @@ void main() {
             ),
         ]);
         await controller.refresh();
-        expect(controller.state.catchUp.shouldOffer, isTrue);
+        expect(controller.state.catchUp.isActive, isTrue);
       },
     );
 
@@ -441,7 +441,7 @@ void main() {
 
       api.queue.addAll(_cards().where((card) => card.id >= 1010));
       await controller.refresh();
-      expect(controller.state.catchUp.shouldOffer, isTrue);
+      expect(controller.state.catchUp.isActive, isTrue);
     });
 
     test('a new day still restarts the cap but keeps the plan', () async {

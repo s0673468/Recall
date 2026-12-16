@@ -86,6 +86,25 @@ void main() {
       }
     });
 
+    test(
+      'workload reads review stability only for this owner and automatic decks',
+      () async {
+        await api.fetchReviewStabilities(
+          ownerId: 'synthetic',
+          includedDeckIds: {3, 1},
+          excludeCardIds: {},
+        );
+        final query = requests.single.queryParameters;
+        expect(query['user_id'], 'eq.synthetic');
+        expect(query['notes.deck_id'], 'in.(1,3)');
+        expect(query['suspended'], 'eq.false');
+        expect(query['deleted'], 'eq.false');
+        expect(query['state'], 'eq.2');
+        expect(query['stability'], 'gt.0');
+        expect(query['select'], 'id,stability,notes!inner(deck_id)');
+      },
+    );
+
     test('scopes the due forecast to automatic decks', () async {
       await api.fetchDueDates(includedDeckIds: {1, 3});
 

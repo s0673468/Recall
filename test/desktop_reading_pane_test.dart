@@ -166,7 +166,7 @@ void main() {
       await tester.enterText(search, 'Generalization');
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('recall_primer_row_models')), findsOneWidget);
-      expect(find.text('M01'), findsNothing);
+      expect(find.text('M01'), findsOneWidget);
       expect(find.text('From your chats'), findsNothing);
       await tester.tap(find.byTooltip('Clear search'));
       await tester.pumpAndSettle();
@@ -211,7 +211,7 @@ void main() {
 
   testWidgets('reread clears on opening the page', (tester) async {
     await pumpPane(tester, rereadNodeIds: ['models']);
-    await tester.tap(find.text('Reread: Generalization'));
+    await tester.tap(find.text('Generalization'));
     await tester.pumpAndSettle();
     expect(await store.remediationQueue(), isEmpty);
     await tester.tap(find.byKey(const Key('recall_reading_back')));
@@ -221,6 +221,6 @@ void main() {
     controller.notifyListeners();
     await tester.pumpAndSettle();
     expect(store.completions, 1);
-    expect(find.text('Reread: Generalization'), findsNothing);
+    expect(find.text('Generalization'), findsNothing);
   });
 }

@@ -569,6 +569,21 @@ class SanitizedRecallApi extends RecallApi with FakeRecallPrefsMerge {
   }
 
   @override
+  Future<List<double>> fetchReviewStabilities({
+    required String ownerId,
+    required Set<int> includedDeckIds,
+    required Set<int> excludeCardIds,
+  }) async {
+    _requireOnline();
+    if (_requireOwnerId() != ownerId) return const [];
+    return [
+      for (final card in _selected(includedDeckIds: includedDeckIds))
+        if (card.state == 2 && !excludeCardIds.contains(card.id))
+          card.stability!,
+    ];
+  }
+
+  @override
   Future<List<DateTime>> fetchDueDates({
     Set<int>? includedDeckIds,
     Set<int> excludeCardIds = const {},

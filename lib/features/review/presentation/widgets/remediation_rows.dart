@@ -82,7 +82,7 @@ class RereadRow extends StatelessWidget {
             const SizedBox(width: HsSpace.titleToContent),
             Expanded(
               child: Text(
-                'Reread: ${page.title}',
+                page.title,
                 style: Theme.of(context).textTheme.bodyLarge?.copyWith(
                   color: HsColors.textPrimary,
                   height: 1.45,

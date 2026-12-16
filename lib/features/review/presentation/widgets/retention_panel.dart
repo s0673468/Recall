@@ -35,10 +35,7 @@ class RetentionPanel extends StatelessWidget {
             spacing: HsSpace.titleToContent,
             runSpacing: HsSpace.relatedLines,
             children: [
-              Text(
-                'True retention',
-                style: Theme.of(context).textTheme.bodyMedium,
-              ),
+              Text('Remembered', style: Theme.of(context).textTheme.bodyMedium),
               HouseSegmented<int>(
                 key: const Key('recall_retention_window'),
                 options: const {30: '30 days', 90: '90 days'},
@@ -150,7 +147,7 @@ class RetentionPanel extends StatelessWidget {
             minHeight: HsProgress.height,
             backgroundColor: HsColors.rule,
             color: HsStatus.success,
-            semanticsLabel: 'True retention',
+            semanticsLabel: 'Remembered',
           ),
         ),
       ],

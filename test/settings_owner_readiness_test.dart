@@ -26,7 +26,9 @@ void main() {
     SharedPreferences.setMockInitialValues({
       RecallPrefsController.localKeyForOwner(owner): '{"new_limit_default":7}',
     });
-    final api = FakeRecallApi([])..user = testUser(owner);
+    final api = FakeRecallApi([])
+      ..reviewStabilities = List.filled(100, 10)
+      ..user = testUser(owner);
     final gate = Completer<SharedPreferences>();
     final prefs = RecallPrefsController(
       api: api,
@@ -60,6 +62,12 @@ void main() {
     await activate;
     await tester.pumpAndSettle();
     expect(find.byType(Slider), findsOneWidget);
+    expect(find.text('90%: about 10 a day'), findsOneWidget);
+    tester.widget<Slider>(find.byType(Slider)).onChanged!(.95);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('95%: about'), findsOneWidget);
+    expect(find.textContaining('· 90%: about 10'), findsOneWidget);
+    expect(api.savedRecallPrefs, isEmpty);
     final increase = find.byTooltip('Increase New cards / day');
     await tester.tap(increase);
     await tester.pumpAndSettle();
