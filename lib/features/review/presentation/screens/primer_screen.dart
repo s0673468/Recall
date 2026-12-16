@@ -3,6 +3,7 @@ import 'package:flutter_svg/flutter_svg.dart';
 import 'package:house_style/house_style.dart';
 
 import '../../../../theme/ui_tokens.dart';
+import '../../application/page_feedback_service.dart';
 import '../../domain/primer_layout.dart';
 import '../../domain/stats_models.dart';
 import '../widgets/card_face.dart';
@@ -116,6 +117,16 @@ class PrimerContent extends StatelessWidget {
                         ),
                       ),
                     ],
+                    if (context
+                            .dependOnInheritedWidgetOfExactType<
+                              PrimerFeedbackScope
+                            >()
+                        case final scope?)
+                      _PageFeedback(
+                        key: ValueKey((scope.service, page.nodeId)),
+                        service: scope.service,
+                        node: page.nodeId,
+                      ),
                     if (sections.isNotEmpty) ...[
                       const SizedBox(height: HsSpace.titleToContent),
                       Wrap(
@@ -224,4 +235,119 @@ class _PrimerFigure extends StatelessWidget {
       errorBuilder: (_, _, _) => const SizedBox.shrink(),
     ),
   );
+}
+
+class PrimerFeedbackScope extends InheritedWidget {
+  final PageFeedbackService service;
+  const PrimerFeedbackScope({
+    super.key,
+    required this.service,
+    required super.child,
+  });
+  @override
+  bool updateShouldNotify(PrimerFeedbackScope oldWidget) =>
+      service != oldWidget.service;
+}
+
+class _PageFeedback extends StatefulWidget {
+  final PageFeedbackService service;
+  final String node;
+  const _PageFeedback({super.key, required this.service, required this.node});
+  @override
+  State<_PageFeedback> createState() => _PageFeedbackState();
+}
+
+class _PageFeedbackState extends State<_PageFeedback> {
+  static const reasons = {
+    'confusing': 'Confusing',
+    'wrong': 'Wrong',
+    'too_long': 'Too long',
+  };
+  bool choosing = false;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.service.open(widget.node);
+  }
+
+  @override
+  void dispose() {
+    widget.service.close(widget.node);
+    super.dispose();
+  }
+
+  void choose(String value) {
+    setState(() => choosing = false);
+    widget.service.choose(widget.node, value);
+  }
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: widget.service,
+    builder: (context, _) => _controls(context),
+  );
+
+  Widget _controls(BuildContext context) {
+    final reason = widget.service.reason(widget.node);
+    final enabled = widget.service.enabled(widget.node);
+    final flag = reasons[reason];
+    Widget button(
+      String label,
+      IconData icon,
+      bool selected,
+      VoidCallback tap,
+    ) => Semantics(
+      selected: selected,
+      child: TextButton.icon(
+        style: TextButton.styleFrom(
+          minimumSize: const Size(48, 48),
+          foregroundColor: selected ? HsColors.accent : HsColors.textSecondary,
+          backgroundColor: selected ? HsColors.accentWash : null,
+        ),
+        onPressed: enabled ? tap : null,
+        icon: Icon(icon, size: 18),
+        label: Text(label),
+      ),
+    );
+    return Padding(
+      padding: const EdgeInsets.only(top: 2 * HsSpace.grid),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Wrap(
+            spacing: HsSpace.grid,
+            children: [
+              button(
+                'Helpful',
+                Icons.thumb_up_outlined,
+                reason == 'helpful',
+                () => choose('helpful'),
+              ),
+              button(flag ?? 'Flag', Icons.flag_outlined, flag != null, () {
+                if (flag != null) {
+                  choose(reason!);
+                } else {
+                  setState(() => choosing = !choosing);
+                }
+              }),
+            ],
+          ),
+          if (choosing && enabled)
+            Wrap(
+              children: [
+                for (final item in reasons.entries)
+                  TextButton(
+                    style: TextButton.styleFrom(
+                      minimumSize: const Size(48, 48),
+                    ),
+                    onPressed: enabled ? () => choose(item.key) : null,
+                    child: Text(item.value),
+                  ),
+              ],
+            ),
+        ],
+      ),
+    );
+  }
 }

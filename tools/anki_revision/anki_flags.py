@@ -81,6 +81,23 @@ def req(url, key, method="GET", path="", params=None, body=None):
         return json.loads(resp.read() or "[]")
 
 
+def flagged_pages():
+    """Corrective page feedback only. Never join page keys to card GUIDs."""
+    url, key, owner = creds()
+    rows = []
+    while True:
+        page = req(url, key, path="page_feedback", params={
+            "user_id": f"eq.{owner}",
+            "reason": "in.(confusing,wrong,too_long)",
+            "select": "node_id,reason,updated_at",
+            "order": "updated_at.asc,node_id.asc",
+            "offset": len(rows), "limit": 500,
+        })
+        if not page:
+            return rows
+        rows.extend(page)
+
+
 def cmd_list(args):
     url, key, owner = creds()
     flags = req(
@@ -161,6 +178,7 @@ def cmd_close(args, status):
 def main():
     ap = argparse.ArgumentParser()
     sub = ap.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("pages", help="List flagged explainers as JSON")
     lp = sub.add_parser("list")
     lp.add_argument("--json", action="store_true")
     lp.add_argument("--nids-file")
@@ -170,7 +188,9 @@ def main():
         p.add_argument("flag_id", type=int)
         p.add_argument("--resolution", required=True)
     args = ap.parse_args()
-    if args.cmd == "list":
+    if args.cmd == "pages":
+        print(json.dumps(flagged_pages()))
+    elif args.cmd == "list":
         cmd_list(args)
     else:
         cmd_close(args, "resolved" if args.cmd == "resolve" else "dismissed")

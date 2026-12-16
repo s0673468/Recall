@@ -69,6 +69,10 @@ begin
       ('user_settings', 'settings_key', 'text'),
       ('user_settings', 'settings_value', 'jsonb'),
       ('user_settings', 'updated_at', 'timestamp with time zone'),
+      ('page_feedback', 'user_id', 'uuid'),
+      ('page_feedback', 'node_id', 'text'),
+      ('page_feedback', 'reason', 'text'),
+      ('page_feedback', 'updated_at', 'timestamp with time zone'),
       ('note_flags', 'id', 'bigint'),
       ('note_flags', 'user_id', 'uuid'),
       ('note_flags', 'card_id', 'bigint'),
@@ -123,7 +127,7 @@ begin
   end if;
 
   foreach v_table in array array[
-    'decks', 'notes', 'cards', 'review_log', 'user_settings', 'note_flags',
+    'decks', 'notes', 'cards', 'review_log', 'user_settings', 'note_flags', 'page_feedback',
     'concept_nodes', 'concept_pages'
   ] loop
     if not exists (
@@ -139,7 +143,7 @@ begin
   end loop;
 
   foreach v_table in array array[
-    'decks', 'notes', 'cards', 'review_log', 'user_settings', 'note_flags'
+    'decks', 'notes', 'cards', 'review_log', 'user_settings', 'note_flags', 'page_feedback'
   ] loop
     if not exists (
       select 1
@@ -438,6 +442,34 @@ begin
           and (a.grantee <> 'authenticated'::regrole or a.is_grantable)
      ) then
     raise exception 'VERIFY FAILED: daily_review_stats execute grants must be authenticated only';
+  end if;
+
+  if not exists (
+      select 1 from pg_catalog.pg_constraint
+       where conrelid = 'public.page_feedback'::regclass and contype = 'p'
+         and pg_get_constraintdef(oid) = 'PRIMARY KEY (user_id, node_id)'
+  ) or not exists (
+      select 1 from pg_catalog.pg_constraint
+       where conrelid = 'public.page_feedback'::regclass and contype = 'c'
+         and convalidated
+         and pg_get_constraintdef(oid) =
+           $check$CHECK ((reason = ANY (ARRAY['helpful'::text, 'confusing'::text, 'wrong'::text, 'too_long'::text])))$check$
+  ) then
+    raise exception 'VERIFY FAILED: page_feedback key or reasons drifted (apply 016)';
+  end if;
+
+  if not exists (
+      select 1 from pg_catalog.pg_trigger
+       where tgrelid = 'public.page_feedback'::regclass
+         and tgname = 'stamp_page_feedback' and tgenabled in ('O','A')
+         and tgfoid = 'public.stamp_page_feedback()'::regprocedure
+         and tgtype = 23 -- row-level, before insert or update
+  ) or has_table_privilege('anon', 'public.page_feedback', 'SELECT,INSERT,UPDATE,DELETE')
+    or not has_table_privilege('service_role', 'public.page_feedback', 'SELECT')
+    or not has_table_privilege('authenticated', 'public.page_feedback', 'SELECT')
+    or not has_table_privilege('authenticated', 'public.page_feedback', 'INSERT')
+    or not has_table_privilege('authenticated', 'public.page_feedback', 'UPDATE') then
+    raise exception 'VERIFY FAILED: page_feedback timestamp or access drifted (apply 016)';
   end if;
 
   if not has_table_privilege('authenticated', 'public.decks', 'SELECT')

@@ -7,7 +7,7 @@ runtime directory, or an archived planning document.
 The files describe the deployed contract used by the Flutter client, the Anki
 importer, concept sync, flag tools, and review replay. They contain no project
 URL, API key, service-role key, or production data. The established owner UUID
-is schema data. The six user-owned tables default to the signed-in account
+is schema data. The six original user-owned tables default to the signed-in account
 when `user_id` is omitted. SQL-editor and service-role sessions without an
 authenticated user keep the established sync owner as their fallback.
 
@@ -20,6 +20,7 @@ authenticated user keep the established sync owner as their fallback.
 | `cards` | note link (same owner as the note, 014), FSRS state, `cloud_seen`, `deleted`, `suspended` | importer for identity/content state; Recall for scheduling |
 | `review_log` | review result and timing, `client_event_id` ledger | `apply_review`; Recall undo may delete its one exact row |
 | `user_settings` | JSON `fsrs_params` and `recall_prefs`, unique per user/key | importer seed and Recall |
+| `page_feedback` | one choice per owner and explainer, including clears | Recall and Recall Hub |
 | `note_flags` | wrong/confusing/too_long/duplicate/dislike/delete corrections; like is a standing style preference | Recall inserts; revision tooling resolves corrections |
 | `concept_nodes` | `node_id`, title, module, difficulty, update time | service-role concept sync |
 | `concept_pages` | title, HTML primer, optional SVG hero figure, `extra_figures` (JSON array of at most 3 `{svg, after_paragraph}` inline figures, default `[]`), update time | service-role primer authoring |
@@ -65,6 +66,7 @@ Apply each file as one transaction, in this order:
 14. [`migrations/013_owner_defaults.sql`](migrations/013_owner_defaults.sql)
 15. [`migrations/014_card_note_owner.sql`](migrations/014_card_note_owner.sql)
 16. [`migrations/015_daily_review_stats_desktop_history.sql`](migrations/015_daily_review_stats_desktop_history.sql)
+17. [`migrations/016_page_feedback.sql`](migrations/016_page_feedback.sql)
 
 All migrations are idempotent. Re-running them preserves rows, and re-running
 the whole list in this order on an up-to-date project changes nothing: every
@@ -117,7 +119,7 @@ Before an approved apply:
 
 1. Take a fresh backup and stop if it fails:
    `~/Code/backup_/tools/pre-change-snapshot recall --reason "apply 0NN"`.
-   It runs a fresh read-only export and an encrypted snapshot on the M3 and
+   It runs a fresh read-only export and an encrypted snapshot on the M1 and
    exits non-zero if either step fails (backup_ `docs/pre-change-snapshot.md`).
 2. Run [`verify/verify_schema.sql`](verify/verify_schema.sql) read-only. Record
    every reported gap; do not treat a failure as permission to apply everything.
@@ -282,3 +284,48 @@ or column removal is destructive data work and outside these scripts.
 The canonical copies remove machine/project identifiers, add explicit grants,
 and make DDL replayable. Migration `013` uses the signed-in owner for new rows
 and preserves the established fallback for sync and SQL-editor sessions.
+
+### 016 Explainer feedback
+
+The last write to reach PostgreSQL wins. A null reason clears the choice.
+The owner defaults to `auth.uid()` alone. PostgreSQL stamps `updated_at`
+on every insert and update. Both clients save online only.
+
+Obtain production approval and confirm the target project first. Stop on
+any failed check. Keep other schema changes out of this window.
+
+1. Take a fresh Recall backup with
+   `~/Code/backup_/tools/pre-change-snapshot recall --reason "before 016"`.
+   Verify its successful Drive receipt and restore path.
+2. Run the read-only [schema verifier](verify/verify_schema.sql) from the
+   pre-016 revision to confirm the baseline through 015. Investigate any drift.
+3. Apply [016](migrations/016_page_feedback.sql) as one transaction.
+4. Run the current [schema verifier](verify/verify_schema.sql). Require
+   `VERIFY OK`, including the owner policy, composite key, timestamp trigger,
+   no anonymous access and the backup reader’s SELECT.
+5. On the M1, use the private backup runtime and
+   `python3 -m backup_.recall_rest capture-catalog --output NEW_PRIVATE_FILE`.
+   Use a new file outside the repository. Without recapture, scheduled
+   backups fail on catalog drift at `table:page_feedback`.
+6. Run `python3 -m backup_.recall_rest check-catalog --schema NEW_PRIVATE_FILE`
+   with definition checks enabled. Require exit zero, `definitions_checked`
+   true and no drift. Review the expected table, trigger, function and policy.
+7. Install only the verified file as
+   `~/.local/state/recall-backup/catalog.json` on the M1 with mode `0600`.
+8. Force a fresh export and backup on the M1 with
+   `~/Code/backup_/tools/pre-change-snapshot recall --reason "after 016"`.
+9. Confirm this run passed `check-export`, the new manifest in
+   `~/.local/state/recall-backup/daily/current` contains `page_feedback`,
+   and the Drive receipt succeeded. An older retained export does not count.
+   Only then release the clients and weekly reader.
+
+**Rollback.** Stop both clients and the weekly page reader. With approval,
+repeat step 1 and verify the current 016 schema. Run
+[016_disable_page_feedback.sql](rollback/016_disable_page_feedback.sql).
+Verify the rows remain, the owner policy is gone, anonymous and authenticated
+access are revoked, and `service_role` retains SELECT. The normal 016 verifier
+expects app access, so it should now report that difference. Repeat **steps
+5–9** with the rollback definitions and a fresh rollback export before declaring
+success. The removed policy changes the catalog even though the table remains.
+To restore access, verify another fresh backup and the disabled state, then
+repeat steps 3–9.
