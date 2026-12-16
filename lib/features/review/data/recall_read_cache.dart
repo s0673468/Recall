@@ -33,6 +33,7 @@ class RecallReadCache {
   final Map<String, _CacheEntry> _entries = {};
   final Map<String, Object?> _lastSuccess = {};
   int _reviewGeneration = 0;
+  int _accountGeneration = 0;
 
   /// Returns the cached future for [key] when it is still fresh, otherwise
   /// starts [load] and caches its future. Returning the identical future lets
@@ -54,6 +55,7 @@ class RecallReadCache {
     }
     // A loader that throws synchronously still yields a failed future.
     late final _CacheEntry entry;
+    final account = _accountGeneration;
     final future = Future<T>.sync(load).then<T>(
       (value) {
         if (keepLastSuccess && identical(_entries[key], entry)) {
@@ -62,12 +64,15 @@ class RecallReadCache {
         return value;
       },
       onError: (Object error, StackTrace stack) {
-        if (identical(_entries[key], entry)) {
-          _entries.remove(key);
-          // Serve stale data once, without marking this request fresh.
-          if (keepLastSuccess && _lastSuccess.containsKey(key)) {
-            return _lastSuccess[key] as T;
-          }
+        if (identical(_entries[key], entry)) _entries.remove(key);
+        // Serve stale data once, without marking this request fresh. A
+        // request superseded by a newer refresh falls back too, so two
+        // overlapping failures cannot hide a library that loaded before;
+        // never across accounts.
+        if (keepLastSuccess &&
+            account == _accountGeneration &&
+            _lastSuccess.containsKey(key)) {
+          return _lastSuccess[key] as T;
         }
         Error.throwWithStackTrace(error, stack);
       },
@@ -86,6 +91,7 @@ class RecallReadCache {
     _entries.clear();
     _lastSuccess.clear();
     _reviewGeneration++;
+    _accountGeneration++;
   }
 }
 

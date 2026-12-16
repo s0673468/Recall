@@ -94,4 +94,41 @@ void main() {
     expect(await cache.read('a', load), 3);
     expect(await cache.read('b', load), 4);
   });
+
+  test('overlapping failed refreshes both fall back to the last good value, '
+      'never across accounts', () async {
+    expect(await cache.read('pages', load, keepLastSuccess: true), 1);
+    final first = Completer<int>();
+    final second = Completer<int>();
+    // Study starts a refresh, then Read forces another before it settles.
+    final study = cache.read(
+      'pages',
+      () => first.future,
+      refresh: true,
+      keepLastSuccess: true,
+    );
+    final read = cache.read(
+      'pages',
+      () => second.future,
+      refresh: true,
+      keepLastSuccess: true,
+    );
+    first.completeError(StateError('offline'));
+    second.completeError(StateError('offline'));
+    expect(await study, 1);
+    expect(await read, 1);
+
+    // A request that began before sign-out must not serve the old account.
+    final stale = Completer<int>();
+    final pending = cache.read(
+      'pages',
+      () => stale.future,
+      refresh: true,
+      keepLastSuccess: true,
+    );
+    cache.clear();
+    expect(await cache.read('pages', load, keepLastSuccess: true), 2);
+    stale.completeError(StateError('offline'));
+    await expectLater(pending, throwsStateError);
+  });
 }

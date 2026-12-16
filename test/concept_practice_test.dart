@@ -24,6 +24,8 @@ class PracticeApi extends FakeRecallApi {
         decks: const [
           DeckRow(deckId: 1, name: 'ML'),
           DeckRow(deckId: 2, name: 'Opt-in::Portuguese'),
+          DeckRow(deckId: 3, name: 'Portuguese'),
+          DeckRow(deckId: 4, name: 'Experimental::Trial'),
         ],
       );
   Set<int> hidden = {};
@@ -134,6 +136,13 @@ void main() {
       expect(await choices(api), isEmpty);
       expect(await choices(api, deck: 1), isEmpty);
       expect(await choices(api, deck: 2), hasLength(1));
+      // The legacy manual roots stay out of automatic study as well.
+      for (final manual in [3, 4]) {
+        final legacy = practiceApi()
+          ..practiceCards[1] = testCard(id: 2, deckId: manual, tags: 'node::a');
+        expect(await choices(legacy), isEmpty);
+        expect(await choices(legacy, deck: manual), hasLength(1));
+      }
     },
   );
 

@@ -85,7 +85,7 @@ Future<List<PracticeTopic>> loadPractice({
   final state = controller.state;
   final allowed = {
     for (final deck in state.decks)
-      if (!deck.name.toLowerCase().startsWith('opt-in::') ||
+      if (isAutomaticReviewDeckName(deck.name) ||
           deck.deckId == state.deckFilter)
         deck.deckId,
   };
