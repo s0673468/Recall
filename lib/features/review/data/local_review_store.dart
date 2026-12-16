@@ -1381,6 +1381,17 @@ class LocalReviewStore {
     });
   }
 
+  final _completedRemediations = ValueNotifier<int>(0);
+  ValueListenable<int> get completedRemediations => _completedRemediations;
+
+  Future<void> primerOpened(String nodeId) async {
+    try {
+      if (await completeRemediation(nodeId)) _completedRemediations.value++;
+    } catch (_) {
+      debugPrint('Recall: remediation completion skipped (non-fatal)');
+    }
+  }
+
   /// Mark one primer remediation as read. Returns false when it was already
   /// gone, which makes repeated route completions harmless.
   Future<bool> completeRemediation(String nodeId, {DateTime? now}) {
@@ -1394,8 +1405,9 @@ class LocalReviewStore {
           .toList();
       final before = current.length;
       current.removeWhere((item) => item.nodeId == nodeId);
+      if (current.length == before) return false;
       await _writeList(prefs, key, [for (final item in current) item.toJson()]);
-      return current.length != before;
+      return true;
     });
   }
 

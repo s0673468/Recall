@@ -132,11 +132,24 @@ class _RemediationSectionState extends State<RemediationSection> {
   void initState() {
     super.initState();
     _reload();
+    widget.store.completedRemediations.addListener(_onRead);
+  }
+
+  void _onRead() => setState(_reload);
+
+  @override
+  void dispose() {
+    widget.store.completedRemediations.removeListener(_onRead);
+    super.dispose();
   }
 
   @override
   void didUpdateWidget(covariant RemediationSection oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.store != widget.store) {
+      oldWidget.store.completedRemediations.removeListener(_onRead);
+      widget.store.completedRemediations.addListener(_onRead);
+    }
     if (oldWidget.api != widget.api ||
         oldWidget.store != widget.store ||
         oldWidget.revision != widget.revision) {
@@ -153,6 +166,7 @@ class _RemediationSectionState extends State<RemediationSection> {
     RemediationData data,
     ConceptPage page,
   ) async {
+    unawaited(widget.store.primerOpened(page.nodeId));
     await Navigator.of(context).push(
       buildRecallPageRoute<void>(
         nativeIos: recallRunsAsNativeIos(),
@@ -160,12 +174,6 @@ class _RemediationSectionState extends State<RemediationSection> {
             PrimerScreen(page: page, conceptNodes: data.conceptNodes),
       ),
     );
-    try {
-      await widget.store.completeRemediation(page.nodeId);
-    } catch (_) {
-      debugPrint('Recall: remediation completion skipped (non-fatal)');
-    }
-    if (mounted) setState(_reload);
   }
 
   @override

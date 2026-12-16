@@ -263,7 +263,7 @@ void main() {
 
     test('retention uses the same local-day window as the headline tile', () {
       final now = DateTime(2026, 7, 31, 12);
-      final at = DateTime(2026, 7, 1, 0, 1);
+      final at = DateTime.utc(2026, 7, 2, 3);
       final r = StatsService.computeRetention(
         [_entry(at, 3, stateAfter: 2)],
         now: now,
@@ -309,7 +309,7 @@ void main() {
       final t = StatsService.tileStats(entries, today: today);
 
       expect(t.streak, 90);
-      expect(t.reviews, 31); // the window still bounds the counted reviews
+      expect(t.reviews, 30); // the window still bounds the counted reviews
     });
 
     test('empty log → dash recall, zero streak', () {

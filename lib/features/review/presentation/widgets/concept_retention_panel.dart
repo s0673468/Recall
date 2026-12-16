@@ -108,13 +108,16 @@ class ConceptRetentionPanel extends StatelessWidget {
       color: Colors.transparent,
       child: InkWell(
         key: ValueKey('recall_concept_primer_${node.nodeId}'),
-        onTap: () => Navigator.of(context).push(
-          buildRecallPageRoute<void>(
-            nativeIos: recallRunsAsNativeIos(),
-            builder: (_) =>
-                PrimerScreen(page: page, conceptNodes: conceptNodes),
-          ),
-        ),
+        onTap: () {
+          libraryStore?.call().primerOpened(page.nodeId);
+          Navigator.of(context).push(
+            buildRecallPageRoute<void>(
+              nativeIos: recallRunsAsNativeIos(),
+              builder: (_) =>
+                  PrimerScreen(page: page, conceptNodes: conceptNodes),
+            ),
+          );
+        },
         child: row,
       ),
     );

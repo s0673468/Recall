@@ -53,6 +53,31 @@ void main() {
       ]);
     });
 
+    test('Undo removes only the suggestions that rating added', () async {
+      final store = LocalReviewStore();
+      await store.enqueueRemediation(['prior']);
+      final controller = ReviewController(
+        reviewSyncDelay: const Duration(seconds: 30),
+        api: FakeRecallApi([
+          testCard(
+            state: 2,
+            reps: 3,
+            due: DateTime.utc(2026, 7),
+            tags: 'node::prior node::new',
+          ),
+        ]),
+        engine: FsrsEngine(),
+        store: store,
+      );
+      addTearDown(controller.dispose);
+      await controller.load();
+      controller.flip();
+      await controller.rate(Rating.again);
+      expect(await store.remediationQueue(), hasLength(2));
+      await controller.undo();
+      expect((await store.remediationQueue()).single.nodeId, 'prior');
+    });
+
     test('learning Again does not become a remediation lapse', () async {
       final api = FakeRecallApi([
         testCard(id: 402, state: 1, tags: 'node::m00-learning'),
@@ -153,7 +178,7 @@ void main() {
       },
     );
 
-    test('unresolved ids and primers read today are skipped', () {
+    test('unresolved ids are skipped, with queued pages in order', () {
       final queuedAt = DateTime(2026, 8, 5, 12);
       final pages = [
         ConceptPage(
@@ -180,10 +205,9 @@ void main() {
           ConceptNodeInfo(nodeId: 'm00-unread', title: 'Unread', module: 'M00'),
         ],
         conceptPages: pages,
-        readTodayPages: [pages.first],
       );
 
-      expect(visible.map((page) => page.nodeId), ['m00-unread']);
+      expect(visible.map((page) => page.nodeId), ['m00-read', 'm00-unread']);
     });
 
     testWidgets('done state renders and completes reread rows', (tester) async {
@@ -194,6 +218,10 @@ void main() {
         updatedAt: DateTime(2026, 8, 5),
       );
       final api = FakeRecallApi(const [])
+        ..reviewLog = [
+          ReviewLogEntry(guid: 'g1', at: DateTime.now(), rating: 1),
+        ]
+        ..noteTags = const {'g1': 'node::m00-vector-geometry'}
         ..conceptNodes = const [
           ConceptNodeInfo(
             nodeId: 'm00-vector-geometry',

@@ -71,7 +71,7 @@ The content and state contracts are shared.
 Desktop Study adds a bounded card on the left and an independently scrolling
 reading pane on the right when at least 1000 content pixels are available.
 Search sits near the top and full-library browsing expands on demand. Related
-primers open inline; going back completes existing remediation without moving
+primers open inline; opening a primer clears its Reread suggestion without moving
 or revealing the card. Tests cover query and primer-scroll preservation during
 card changes, resizing, and tab switches; keyboard input in reading cannot
 trigger Study shortcuts. Large text uses single-column Study and the Read tab.
@@ -100,7 +100,7 @@ parity; see [the website contract](../WEB_SETUP.md).
 | Done: Keep going | Loads only bonus work inside the next-day horizon and preserves pending writes. | Empty ahead queue; offline; repeated exhaustion. |
 | Done: Reload | Rechecks due work without losing the one-level undo affordance before reload. | No work; newly due work; refresh error. |
 | Load error: Retry | Retries without clearing the owner-scoped snapshot or outboxes. | First launch offline; corrupt cache; restored snapshot. |
-| Remediation row | Opens the attributed primer. Completion removes only that remediation entry. | Missing primer; already read today; offline local completion. |
+| Remediation row | Opens the attributed primer. Opening removes only that suggestion. Undo removes only suggestions added by the undone lapse. | Missing primer; synced review; offline local completion. |
 
 ## Decks inventory
 
@@ -124,8 +124,9 @@ is not claimed.
 |---|---|---|
 | Pull to refresh | Reloads all independent sections and keeps successful sections visible while another fails. | Offline; one section fails; repeated pull. |
 | Retention 30d / 90d | The segmented control recomputes the headline from the chosen window without refetching unrelated data. | No reviews; all Again; boundary timestamp; 12,000 rows. |
-| Current session | Reviewed, Due now, and New left track live Study state. | Undo; direct deck; completed session. |
-| Last 30 days | Recall, streak, and review count use local calendar boundaries. | Time-zone edge; missing days; today-only activity. |
+| Sections | Activity, Work ahead, Concepts to reinforce and the retention breakdown are always open. Session counts appear only in Study. | Narrow phone and large text. |
+| 2-minute practice | Stats and the finish screen offer up to three ranked topics with a primer, four reviews in 14 São Paulo dates and misses on at least two dates. Reveal each missed card once, then open its explanation. Practice is ungraded. | Hidden and suspended cards are excluded. Only the selected Opt-in:: deck may supply optional cards. |
+| Last 30 days | Recall and review count include today and 29 previous São Paulo dates. Retention uses the same rule for 30 or 90 dates. Streak spans the full available history. | Time-zone edge; missing days; today-only activity. |
 | Activity heatmap | Shows the last 26 weeks without overflow or silent row truncation. | 12,000 rows; empty history; dense day. |
 | Work ahead | Shows the automatic-deck two-week forecast. Manual curricula are excluded. | More than 500 cards; null due; partial query failure. |
 | Concepts | Ranks weak concepts using review/tag/node inputs and shows coverage. | Missing tags; missing metadata; fewer samples; 72 concepts. |
@@ -141,9 +142,9 @@ timestamp/id or guid cursor.
 
 | Feature or control | Acceptance criteria | Finite risk cases |
 |---|---|---|
-| Pull to refresh | Reloads the review attribution, tags, nodes, primers, and remediation queue. | One input fails; offline; repeated pull. |
+| Pull to refresh | Reloads review attribution, tags, nodes, primers and Reread. Failed primer downloads retain the last successful library in memory for the current account and retry on refresh. A successful empty response clears it. | One input fails; offline; repeated pull. |
 | Today's reading rows | Shows primers attributed to concepts reviewed today and opens the selected primer. | Nothing studied; duplicate concept; missing page. |
-| Reread rows | Shows queued remediation before today's ordinary rows and removes an item only after the primer returns. | Same concept in both sets; missing metadata; next-day expiry. |
+| Reread rows | Up to three queued pages take precedence over Recent even after sync. Opening the page clears the suggestion. | Same concept in both sets; missing metadata; next-day expiry. |
 | Primer search input | Filters title and module case-insensitively. | Empty query; no match; punctuation; long query. |
 | Clear search | Appears only for non-empty input and restores the full library. | Rapid type/clear; no-match state. |
 | Primer row | Opens exactly the selected node. A 72-row eager list remains scrollable without layout failure. | Long title; missing module; long eager-list layout. |

@@ -21,6 +21,7 @@ import '../widgets/study_reading_action.dart';
 import '../widgets/card_face.dart';
 import '../widgets/rating_bar.dart';
 import '../widgets/remediation_rows.dart';
+import '../widgets/concept_practice.dart';
 
 class StudyScreen extends StatelessWidget {
   final ReviewController controller;
@@ -220,24 +221,7 @@ class StudyScreen extends StatelessWidget {
               : (s.aheadExhausted
                     ? 'Nothing due now or in the next day, and no new cards left.'
                     : 'Nothing due right now.');
-          if (s.catchUp.isActive && s.catchUp.dueCount > 0) {
-            return _completed(
-              context,
-              RecallContentSwap(
-                child: _Message(
-                  key: const ValueKey('study_catch_up_paused'),
-                  icon: Icons.pause_circle_outline,
-                  title: 'Session complete',
-                  subtitle: n > 0 ? reviewedLine : 'You’re done for now.',
-                  announceSubtitle: true,
-                  action: 'Reload',
-                  onAction: controller.refresh,
-                  secondaryAction: undoable ? undoLabel : null,
-                  onSecondaryAction: undoable ? controller.undo : null,
-                ),
-              ),
-            );
-          }
+          final paused = s.catchUp.isActive && s.catchUp.dueCount > 0;
           // "Keep going" pulls a bonus batch (cards due in the next 24h +
           // unseen new cards). It hides once a fetch came back empty, and
           // needs a connection — the just-made ratings must sync first.
@@ -246,34 +230,52 @@ class StudyScreen extends StatelessWidget {
             context,
             RecallContentSwap(
               child: ListView(
-                key: const ValueKey('study_done'),
+                key: ValueKey(paused ? 'study_catch_up_paused' : 'study_done'),
                 physics: const AlwaysScrollableScrollPhysics(),
                 padding: const EdgeInsets.all((6 * HsSpace.grid)),
                 children: [
-                  _Message(
-                    icon: Icons.check_circle_outline,
-                    title: 'All caught up',
-                    subtitle: reviewedLine,
-                    announceSubtitle: true,
-                    action: canKeepGoing ? 'Keep going' : 'Reload',
-                    onAction: canKeepGoing
-                        ? controller.keepGoing
-                        : controller.refresh,
-                    // A mis-tap on the session's last card lands here — keep it
-                    // recoverable (undo survives until the queue is reloaded).
-                    secondaryAction: undoable
-                        ? undoLabel
-                        : (canKeepGoing ? 'Reload' : null),
-                    onSecondaryAction: undoable
-                        ? controller.undo
-                        : (canKeepGoing ? controller.refresh : null),
-                  ),
+                  if (paused)
+                    _Message(
+                      icon: Icons.pause_circle_outline,
+                      title: 'Session complete',
+                      subtitle: n > 0 ? reviewedLine : 'You’re done for now.',
+                      announceSubtitle: true,
+                      action: 'Reload',
+                      onAction: controller.refresh,
+                      secondaryAction: undoable ? undoLabel : null,
+                      onSecondaryAction: undoable ? controller.undo : null,
+                    )
+                  else
+                    _Message(
+                      icon: Icons.check_circle_outline,
+                      title: 'All caught up',
+                      subtitle: reviewedLine,
+                      announceSubtitle: true,
+                      action: canKeepGoing ? 'Keep going' : 'Reload',
+                      onAction: canKeepGoing
+                          ? controller.keepGoing
+                          : controller.refresh,
+                      // A mis-tap on the session's last card lands here — keep it
+                      // recoverable (undo survives until the queue is reloaded).
+                      secondaryAction: undoable
+                          ? undoLabel
+                          : (canKeepGoing ? 'Reload' : null),
+                      onSecondaryAction: undoable
+                          ? controller.undo
+                          : (canKeepGoing ? controller.refresh : null),
+                    ),
                   if (api != null && store != null) ...[
                     const SizedBox(height: (6 * HsSpace.grid)),
                     RemediationSection(
                       api: api!,
                       store: store!,
                       revision: controller.remediationRevision,
+                    ),
+                    PracticeSection(
+                      controller: controller,
+                      api: api!,
+                      now: controller.clock(),
+                      refreshKey: controller.remediationRevision,
                     ),
                   ],
                 ],
@@ -337,6 +339,7 @@ class StudyScreen extends StatelessWidget {
                   api != null &&
                   ConceptAttribution.readingPageIds(card.tags).isNotEmpty
               ? StudyReadingAction(
+                  store: store,
                   api: api!,
                   tags: card.tags,
                   nativeIos: nativeIos ?? recallRunsAsNativeIos(),

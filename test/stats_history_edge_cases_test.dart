@@ -15,14 +15,24 @@ import 'support/recall_test_harness.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  test('midnight moves heatmap, streak and overdue forecast together', () {
+  test('streak follows São Paulo midnight independently of local charts', () {
     final before = DateTime(2026, 10, 22, 23, 59, 59);
     final after = DateTime(2026, 10, 23);
     final log = [ReviewLogEntry(at: before, rating: 3)];
 
     expect(StatsService.tileStats(log, today: after).streak, 1);
     log.add(ReviewLogEntry(at: after, rating: 1));
-    expect(StatsService.tileStats(log, today: after).streak, 2);
+    final midnight = DateTime.utc(2026, 10, 23, 3);
+    expect(
+      StatsService.tileStats([
+        ReviewLogEntry(
+          at: midnight.subtract(const Duration(seconds: 1)),
+          rating: 3,
+        ),
+        ReviewLogEntry(at: midnight, rating: 1),
+      ], today: midnight).streak,
+      2,
+    );
     final heatmap = StatsService.buildHeatmap(log, today: after);
     expect(
       heatmap.singleWhere((day) => day.date == DateTime(2026, 10, 22)).count,

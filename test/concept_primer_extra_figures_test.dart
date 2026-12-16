@@ -413,7 +413,7 @@ void main() {
       },
     );
 
-    test('returns empty after the single retry also fails', () async {
+    test('throws after the single retry also fails', () async {
       final requests = <Uri>[];
       final client = clientFor(
         requests,
@@ -427,7 +427,7 @@ void main() {
 
       await expectLater(
         RecallApi(client).fetchConceptPages(),
-        completion(isEmpty),
+        throwsA(isA<PostgrestException>()),
       );
       expect(requests, hasLength(2));
     });

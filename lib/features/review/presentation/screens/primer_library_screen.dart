@@ -60,7 +60,20 @@ class _PrimerLibraryScreenState extends State<PrimerLibraryScreen> {
         pages: widget.pages,
         conceptNodes: widget.conceptNodes,
         feedbackByNode: feedback,
-        onOpenPrimer: widget.onOpenPrimer,
+        onOpenPrimer:
+            widget.onOpenPrimer ??
+            (page) {
+              widget.store?.primerOpened(page.nodeId);
+              Navigator.of(context).push(
+                buildRecallPageRoute<void>(
+                  nativeIos: recallRunsAsNativeIos(),
+                  builder: (_) => PrimerScreen(
+                    page: page,
+                    conceptNodes: widget.conceptNodes,
+                  ),
+                ),
+              );
+            },
       );
 
   @override

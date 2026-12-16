@@ -265,16 +265,6 @@ void main() {
             matching: find.byType(Scrollable),
           )
           .first;
-      final forecastDisclosure = find.byKey(
-        const PageStorageKey('recall_stats_disclosure_forecast'),
-      );
-      await tester.ensureVisible(forecastDisclosure);
-      await tester.tap(
-        find
-            .descendant(of: forecastDisclosure, matching: find.byType(ListTile))
-            .first,
-      );
-      await tester.pumpAndSettle();
       await tester.scrollUntilVisible(
         find.byKey(const ValueKey('stats_section_error_forecast')),
         500,
@@ -284,16 +274,6 @@ void main() {
         find.byKey(const ValueKey('stats_section_error_forecast')),
         findsOneWidget,
       );
-      final conceptsDisclosure = find.byKey(
-        const PageStorageKey('recall_stats_disclosure_concepts'),
-      );
-      await tester.ensureVisible(conceptsDisclosure);
-      await tester.tap(
-        find
-            .descendant(of: conceptsDisclosure, matching: find.byType(ListTile))
-            .first,
-      );
-      await tester.pumpAndSettle();
       await tester.scrollUntilVisible(
         find.byKey(const Key('recall_concepts_panel')),
         500,

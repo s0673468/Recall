@@ -761,6 +761,7 @@ class ReviewController extends ChangeNotifier {
   /// flag. Server open flags are the truth; the local copy covers flags that
   /// have not synced yet and offline cold starts.
   Set<HiddenFlag> _hiddenFlags = const {};
+  Set<int> get hiddenCardIds => _hiddenCardIds;
   Set<int> get _hiddenCardIds => {
     for (final flag in _hiddenFlags) flag.cardId,
     ..._hidesInFlight,
@@ -2256,15 +2257,28 @@ class ReviewController extends ChangeNotifier {
     // A refresh that started during the native acknowledgement must preserve
     // this committed interaction rather than replace its presentation later.
     ratingGeneration = ++_interactionGeneration;
+    final addedSuggestions = <String>[];
     if (remediationNodeIds.isNotEmpty) {
       try {
-        await store.enqueueRemediation(
+        final now = clock();
+        final existing = await store.remediationQueue(now: now);
+        if (!ratingCurrent()) return;
+        final queued = await store.enqueueRemediation(
           remediationNodeIds,
-          now: clock(),
+          now: now,
           ownerScope: ownerScope,
           canWrite: ratingCurrent,
         );
         if (!ratingCurrent()) return;
+        addedSuggestions.addAll(
+          queued
+              .map((item) => item.nodeId)
+              .where(
+                (id) =>
+                    remediationNodeIds.contains(id) &&
+                    !existing.any((item) => item.nodeId == id),
+              ),
+        );
         _remediationRevision++;
       } catch (_) {
         // The review is durable and must still advance if the disposable
@@ -2303,6 +2317,7 @@ class ReviewController extends ChangeNotifier {
       _undoHistory.add(
         _UndoRecord(
           clientId: clientId,
+          addedSuggestions: addedSuggestions,
           card: card,
           index: session.index,
           catchUp: catchUpBefore.view,
@@ -2610,6 +2625,7 @@ class ReviewController extends ChangeNotifier {
       ];
       _undoHistory[index] = _UndoRecord(
         clientId: undo.clientId,
+        addedSuggestions: undo.addedSuggestions,
         card: undo.card,
         index: undo.index,
         catchUp: view.copyWith(
@@ -3473,6 +3489,15 @@ class ReviewController extends ChangeNotifier {
         _showFlagNotice('Synced reviews cannot be undone');
         return;
       }
+      for (final id in u.addedSuggestions) {
+        try {
+          await store.completeRemediation(id, now: clock());
+          _remediationRevision++;
+        } catch (_) {
+          debugPrint('Recall: remediation undo skipped (non-fatal)');
+        }
+        if (!undoCurrent()) return;
+      }
       if (result.remaining == 0) {
         _reviewSyncTimer?.cancel();
         _reviewSyncTimer = null;
@@ -3841,6 +3866,7 @@ class _HideUndoRecord {
 }
 
 class _UndoRecord {
+  final List<String> addedSuggestions;
   final String clientId;
   final ReviewCard card;
   final int index;
@@ -3855,6 +3881,7 @@ class _UndoRecord {
   final bool updatesSnapshot;
 
   _UndoRecord({
+    required this.addedSuggestions,
     required this.clientId,
     required this.card,
     required this.index,
