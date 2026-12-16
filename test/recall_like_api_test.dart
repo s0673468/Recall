@@ -27,6 +27,42 @@ void main() {
       );
 
   test(
+    'page reads and clears pin the owner and never send card fields',
+    () async {
+      final requests = <http.Request>[];
+      final remote = api((request) async {
+        requests.add(request);
+        return jsonResponse(request, [
+          {'reason': 'wrong'},
+        ]);
+      });
+      expect(await remote.pageFeedback('one', 'topic'), 'wrong');
+      await remote.savePageFeedback('one', {
+        'client_id': 'local',
+        'node_id': 'topic',
+        'page_reason': null,
+        'changed_at': '2026-01-01T12:00:00Z',
+      });
+      expect(requests, hasLength(2));
+      for (final request in requests) {
+        expect(request.url.path, '/rest/v1/page_feedback');
+      }
+      expect(requests.first.url.queryParameters['user_id'], 'eq.one');
+      expect(requests.first.url.queryParameters['node_id'], 'eq.topic');
+      expect(
+        requests.last.url.queryParameters['on_conflict'],
+        'user_id,node_id',
+      );
+      expect(jsonDecode(requests.last.body), {
+        'user_id': 'one',
+        'node_id': 'topic',
+        'reason': null,
+        'changed_at': '2026-01-01T12:00:00Z',
+      });
+    },
+  );
+
+  test(
     'open likes paginate by flag id without mixing hidden reasons',
     () async {
       final requests = <Uri>[];

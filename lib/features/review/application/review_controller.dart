@@ -2669,6 +2669,75 @@ class ReviewController extends ChangeNotifier {
     }
   }
 
+  // Capture the pending choice before a simultaneous flush can remove it.
+  Future<String?> pageFeedback(String node) async {
+    final scope = store.activeOwnerScope;
+    final owner = api.currentUser?.id;
+    if (scope == null ||
+        owner == null ||
+        !_flushStillOwnsSession(owner, scope)) {
+      return null;
+    }
+    final generation = _sessionSetupGeneration;
+    bool current() =>
+        generation == _sessionSetupGeneration &&
+        _signOutAttempt == null &&
+        _flushStillOwnsSession(owner, scope);
+    final entries = await store.flagOutbox(ownerScope: scope);
+    if (!current()) return null;
+    for (final entry in entries.reversed) {
+      if (entry['node_id'] == node) return entry['page_reason'] as String?;
+    }
+    try {
+      final reason = await api
+          .pageFeedback(owner, node)
+          .timeout(const Duration(seconds: 3));
+      await _quietly(
+        () => store.cachePageFeedback(node, reason, scope, current),
+      );
+      return current() ? reason : null;
+    } catch (_) {
+      final reason = await store.cachedPageFeedback(node, scope);
+      return current() ? reason : null;
+    }
+  }
+
+  Future<void> savePageFeedback(String node, String? reason) =>
+      _runStudyAction(() async {
+        final scope = store.activeOwnerScope;
+        final owner = api.currentUser?.id;
+        final generation = _sessionSetupGeneration;
+        bool current() =>
+            generation == _sessionSetupGeneration &&
+            _flushStillOwnsSession(owner, scope);
+        if (scope == null || owner == null || !current()) {
+          throw StateError('Session changed');
+        }
+        final id = await _flagClientId();
+        if (!current()) throw StateError('Session changed');
+        final entry = <String, dynamic>{
+          'client_id': id,
+          'node_id': node,
+          'page_reason': reason,
+          'changed_at': clock().toUtc().toIso8601String(),
+        };
+        try {
+          await store.enqueueFlag(entry);
+        } catch (error, stack) {
+          final saved = await _savedDespite(
+            error,
+            stack,
+            () => store.settleUnknownFlag(id, ownerScope: scope),
+          );
+          if (saved == null) rethrow;
+        }
+        if (!current()) return;
+        await _quietly(
+          () => store.cachePageFeedback(node, reason, scope, current),
+        );
+        _syncInBackground(_flushFlagOutbox());
+      });
+
   // --- Flag a bad card (report to the desktop revision pipeline) ---
 
   /// Reasons a card can be flagged — the CHECK-constrained `reason` values the
@@ -3771,12 +3840,29 @@ class ReviewController extends ChangeNotifier {
 
     final acknowledged = <Map<String, dynamic>>[];
     final uniqueIds = LocalReviewStore.uniqueDeliveryIds(pending);
+    final deferredPages = <Object?>{};
     for (final entry in pending) {
       if (!_flushStillOwnsSession(ownerId, ownerScope)) break;
       // A legacy or ambiguous identity cannot be safely removed after ACK.
       // Keep it visible for recovery without reapplying it on every flush.
       if (!uniqueIds.contains(entry['client_id'])) break;
       try {
+        if (entry.containsKey('node_id')) {
+          if (ownerId == null || ownerScope == null) break;
+          // A missing page must not block card feedback. Preserve order
+          // within a page even when its first write fails.
+          if (deferredPages.contains(entry['node_id'])) continue;
+          try {
+            await api
+                .savePageFeedback(ownerId, entry)
+                .timeout(reviewSendTimeout);
+          } catch (_) {
+            deferredPages.add(entry['node_id']);
+            continue;
+          }
+          acknowledged.add(entry);
+          continue;
+        }
         // The queue can be shown before the first likes read, or even while
         // offline with no cache. Reconcile at delivery: keep an existing open
         // like instead of creating a second identity, and withdraw all open

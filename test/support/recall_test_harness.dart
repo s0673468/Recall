@@ -469,6 +469,15 @@ class FakeRecallApi with FakeRecallPrefsMerge {
   Future<void> Function()? beforeApplyFlag;
 
   @override
+  Future<String?> pageFeedback(String owner, String node) async => null;
+
+  @override
+  Future<void> savePageFeedback(
+    String owner,
+    Map<String, dynamic> entry,
+  ) async => throw UnimplementedError();
+
+  @override
   Future<void> applyFlag(Map<String, dynamic> e) async {
     await beforeApplyFlag?.call();
     if (failApplyFlag) throw StateError('note_flags missing');

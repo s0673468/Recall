@@ -227,7 +227,7 @@ class RecallApi implements ReviewReplayGateway {
         .timeout(
           _prefsRequestTimeout,
           onTimeout: () {
-        // The next sync re-reads the row if a write lost its receipt.
+            // The next sync re-reads the row if a write lost its receipt.
             abort.complete();
             throw TimeoutException(
               'Study preferences request timed out',
@@ -1079,6 +1079,28 @@ class RecallApi implements ReviewReplayGateway {
 
   Future<void> undoReview(Map<String, dynamic> e) async {
     throw const UndoConflictException();
+  }
+
+  Future<String?> pageFeedback(String owner, String node) async {
+    final row = await client
+        .from('page_feedback')
+        .select('reason')
+        .eq('user_id', owner)
+        .eq('node_id', node)
+        .maybeSingle();
+    return row?['reason'] as String?;
+  }
+
+  Future<void> savePageFeedback(
+    String owner,
+    Map<String, dynamic> entry,
+  ) async {
+    await client.from('page_feedback').upsert({
+      'user_id': owner,
+      'node_id': entry['node_id'],
+      'reason': entry['page_reason'],
+      'changed_at': entry['changed_at'],
+    }, onConflict: 'user_id,node_id');
   }
 
   /// Insert one queued note flag into `note_flags`. Its durable client event

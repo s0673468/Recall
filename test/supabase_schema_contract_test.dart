@@ -16,6 +16,7 @@ void main() {
     'scripts/supabase/migrations/009_concept_pages_extra_figures.sql',
     'scripts/supabase/migrations/010_note_flags_like_reason.sql',
     'scripts/supabase/migrations/011_notes_guid_c_collation.sql',
+    'scripts/supabase/migrations/016_page_feedback.sql',
   ];
 
   const tableContracts = <String>{
@@ -27,6 +28,7 @@ void main() {
     'note_flags',
     'concept_nodes',
     'concept_pages',
+    'page_feedback',
   };
 
   test('every client Supabase object has an ordered canonical migration', () {

@@ -34,6 +34,11 @@ class CrossAccountCardTests(unittest.TestCase):
         self.runner.psql(self.db, 'grant all on all tables in schema public to anon, authenticated; '
                                   'grant all on all sequences in schema public to anon, authenticated')
 
+        # 016 explicitly revokes those creation-time defaults for page feedback.
+        self.runner.psql(self.db, file=pg.SUPABASE / 'migrations/016_page_feedback.sql')
+        with self.assertRaisesRegex(pg.SqlError, 'permission denied'):
+            self.runner.psql(self.db, 'set role anon; select * from public.page_feedback')
+
     def test_card_writes_require_the_note_owner(self):
         # Fixture note 1 belongs to OWNER, note 3 to OTHER.
         for card_id, account, other_note in ((900, pg.OTHER, 1), (901, pg.OWNER, 3)):

@@ -50,3 +50,29 @@ class LikePreferencesPostgresTests(unittest.TestCase):
         with self.assertRaisesRegex(pg.SqlError, 'note_flags_reason_check'):
             self.sql("insert into public.note_flags (card_id,guid,reason,flagged_at) "
                      "values (1,'synthetic','like',now())")
+
+    def test_page_owner_isolation_clear_replay_and_rollback(self):
+        insert = ("insert into public.page_feedback(node_id,reason,changed_at) "
+                  "values ('m00-invented','wrong','2026-01-01') "
+                  "on conflict(user_id,node_id) do update set reason=excluded.reason, "
+                  "changed_at=excluded.changed_at")
+        self.sql(insert)
+        read = "select reason from public.page_feedback"
+        self.assertEqual(self.runner.psql(self.db, read, as_user=pg.OTHER), '')
+        self.runner.psql(self.db, "update public.page_feedback set reason=null", as_user=pg.OTHER)
+        self.assertEqual(self.sql(read), 'wrong')
+        with self.assertRaisesRegex(pg.SqlError, 'row-level security'):
+            self.sql(f"update public.page_feedback set user_id='{pg.OTHER}'")
+        with self.assertRaisesRegex(pg.SqlError, 'row-level security'):
+            self.runner.psql(self.db, insert.replace('(node_id', '(user_id,node_id')
+                             .replace("values (", f"values ('{pg.OWNER}',"), as_user=pg.OTHER)
+        self.runner.psql(self.db, insert.replace('wrong', 'helpful'), as_user=pg.OTHER)
+        self.sql("update public.page_feedback set reason=null, changed_at='2026-02-01'")
+        self.sql(insert)
+        self.assertEqual(self.sql("select count(reason) from public.page_feedback"), '0')
+        self.assertEqual(self.runner.psql(self.db, read, as_user=pg.OTHER), 'helpful')
+        self.runner.psql(self.db, file=pg.SUPABASE / 'rollback/016_disable_page_feedback.sql')
+        with self.assertRaisesRegex(pg.SqlError, 'permission denied'):
+            self.sql(read)
+        self.runner.psql(self.db, file=pg.SUPABASE / 'migrations/016_page_feedback.sql')
+        self.assertEqual(self.runner.psql(self.db, read, as_user=pg.OTHER), 'helpful')

@@ -281,3 +281,10 @@ never apply SQL to production automatically.
 [WEB_SETUP.md](WEB_SETUP.md) describes the retired built-in PWA. The preserved
 legacy guides describe historical clients; they are not current build or
 delivery instructions.
+
+### Explainer feedback
+
+Tap Helpful or Flag (Confusing, Wrong, Too long) on an explainer. Tap the
+highlighted choice to clear it. The phone queues changes offline with the
+owner’s flags. Migration 016 stores the current choice separately from cards.
+Weekly revision lists corrective choices with `anki_flags.py pages`.

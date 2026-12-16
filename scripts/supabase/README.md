@@ -7,7 +7,7 @@ runtime directory, or an archived planning document.
 The files describe the deployed contract used by the Flutter client, the Anki
 importer, concept sync, flag tools, and review replay. They contain no project
 URL, API key, service-role key, or production data. The established owner UUID
-is schema data. The six user-owned tables default to the signed-in account
+is schema data. The six original user-owned tables default to the signed-in account
 when `user_id` is omitted. SQL-editor and service-role sessions without an
 authenticated user keep the established sync owner as their fallback.
 
@@ -20,6 +20,7 @@ authenticated user keep the established sync owner as their fallback.
 | `cards` | note link (same owner as the note, 014), FSRS state, `cloud_seen`, `deleted`, `suspended` | importer for identity/content state; Recall for scheduling |
 | `review_log` | review result and timing, `client_event_id` ledger | `apply_review`; Recall undo may delete its one exact row |
 | `user_settings` | JSON `fsrs_params` and `recall_prefs`, unique per user/key | importer seed and Recall |
+| `page_feedback` | one choice per owner and explainer, including clears | Recall and Recall Hub |
 | `note_flags` | wrong/confusing/too_long/duplicate/dislike/delete corrections; like is a standing style preference | Recall inserts; revision tooling resolves corrections |
 | `concept_nodes` | `node_id`, title, module, difficulty, update time | service-role concept sync |
 | `concept_pages` | title, HTML primer, optional SVG hero figure, `extra_figures` (JSON array of at most 3 `{svg, after_paragraph}` inline figures, default `[]`), update time | service-role primer authoring |
@@ -65,6 +66,7 @@ Apply each file as one transaction, in this order:
 14. [`migrations/013_owner_defaults.sql`](migrations/013_owner_defaults.sql)
 15. [`migrations/014_card_note_owner.sql`](migrations/014_card_note_owner.sql)
 16. [`migrations/015_daily_review_stats_desktop_history.sql`](migrations/015_daily_review_stats_desktop_history.sql)
+17. [`migrations/016_page_feedback.sql`](migrations/016_page_feedback.sql)
 
 All migrations are idempotent. Re-running them preserves rows, and re-running
 the whole list in this order on an up-to-date project changes nothing: every
@@ -282,3 +284,18 @@ or column removal is destructive data work and outside these scripts.
 The canonical copies remove machine/project identifiers, add explicit grants,
 and make DDL replayable. Migration `013` uses the signed-in owner for new rows
 and preserves the established fallback for sync and SQL-editor sessions.
+
+### 016 · Explainer feedback (pending HQ rollout)
+
+Before releasing either client, obtain production approval and verify a
+current Recall pre-change snapshot as described above. Apply
+[migrations/016_page_feedback.sql](migrations/016_page_feedback.sql) after
+015. Run `verify/verify_schema.sql`. Verify the own policy, composite primary key, keep_newer trigger and
+the new table in the next whole-database backup manifest. The new table
+uses only auth.uid() as its owner default. A null reason records a clear.
+Client UTC timestamps determine order across devices, so clocks should agree.
+
+For rollback, stop new clients and the weekly pages reader first, drain
+pending phone writes, verify a fresh backup and run
+[rollback/016_disable_page_feedback.sql](rollback/016_disable_page_feedback.sql).
+This disables API access and keeps the rows. Reapply 016 to restore access.

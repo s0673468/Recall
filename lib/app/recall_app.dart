@@ -6,6 +6,7 @@ import '../core/widgets/recall_widget_bridge.dart';
 import '../features/auth/presentation/recall_sign_in_screen.dart';
 import '../core/widgets/recall_surfaces.dart';
 import '../features/review/presentation/widgets/card_image_scope.dart';
+import '../features/review/presentation/screens/primer_screen.dart';
 import '../navigation/app_shell.dart';
 import '../theme/ui_tokens.dart';
 import 'recall_dependencies.dart';
@@ -100,7 +101,7 @@ class RecallApp extends StatelessWidget {
         builder: (context, child) => CardImageScope(
           cache: store.cardImages,
           owner: imageOwner(),
-          child: child!,
+          child: PrimerFeedbackScope(controller: controller, child: child!),
         ),
         home: _RecallRoot(dependencies: dependencies),
       ),

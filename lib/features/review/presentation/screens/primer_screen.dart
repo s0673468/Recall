@@ -3,6 +3,7 @@ import 'package:flutter_svg/flutter_svg.dart';
 import 'package:house_style/house_style.dart';
 
 import '../../../../theme/ui_tokens.dart';
+import '../../application/review_controller.dart';
 import '../../domain/primer_layout.dart';
 import '../../domain/stats_models.dart';
 import '../widgets/card_face.dart';
@@ -116,6 +117,16 @@ class PrimerContent extends StatelessWidget {
                         ),
                       ),
                     ],
+                    if (context
+                            .dependOnInheritedWidgetOfExactType<
+                              PrimerFeedbackScope
+                            >()
+                        case final scope?)
+                      _PageFeedback(
+                        key: ValueKey(page.nodeId),
+                        controller: scope.controller,
+                        node: page.nodeId,
+                      ),
                     if (sections.isNotEmpty) ...[
                       const SizedBox(height: HsSpace.titleToContent),
                       Wrap(
@@ -224,4 +235,137 @@ class _PrimerFigure extends StatelessWidget {
       errorBuilder: (_, _, _) => const SizedBox.shrink(),
     ),
   );
+}
+
+class PrimerFeedbackScope extends InheritedWidget {
+  final ReviewController controller;
+  const PrimerFeedbackScope({
+    super.key,
+    required this.controller,
+    required super.child,
+  });
+  @override
+  bool updateShouldNotify(PrimerFeedbackScope oldWidget) =>
+      controller != oldWidget.controller;
+}
+
+class _PageFeedback extends StatefulWidget {
+  final ReviewController controller;
+  final String node;
+  const _PageFeedback({
+    super.key,
+    required this.controller,
+    required this.node,
+  });
+  @override
+  State<_PageFeedback> createState() => _PageFeedbackState();
+}
+
+class _PageFeedbackState extends State<_PageFeedback> {
+  static const reasons = {
+    'confusing': 'Confusing',
+    'wrong': 'Wrong',
+    'too_long': 'Too long',
+  };
+  String? reason;
+  bool choosing = false, busy = true, failed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    read();
+  }
+
+  Future<void> read() async {
+    try {
+      reason = await widget.controller.pageFeedback(widget.node);
+      failed = false;
+    } catch (_) {
+      failed = true;
+    }
+    if (mounted) setState(() => busy = false);
+  }
+
+  Future<void> choose(String value) async {
+    final next = value == reason ? null : value;
+    setState(() => busy = true);
+    try {
+      await widget.controller.savePageFeedback(widget.node, next);
+      reason = next;
+      choosing = false;
+    } catch (_) {
+      failed = true;
+    }
+    if (mounted) setState(() => busy = false);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final flag = reasons[reason];
+    Widget button(
+      String label,
+      IconData icon,
+      bool selected,
+      VoidCallback tap,
+    ) => Semantics(
+      selected: selected,
+      child: TextButton.icon(
+        style: TextButton.styleFrom(
+          minimumSize: const Size(48, 48),
+          foregroundColor: selected ? HsColors.accent : HsColors.textSecondary,
+          backgroundColor: selected ? HsColors.accentWash : null,
+        ),
+        onPressed: busy ? null : tap,
+        icon: Icon(icon, size: 18),
+        label: Text(label),
+      ),
+    );
+    if (failed) {
+      return TextButton(
+        onPressed: busy
+            ? null
+            : () {
+                setState(() => busy = true);
+                read();
+              },
+        child: const Text('Check feedback again'),
+      );
+    }
+    return Padding(
+      padding: const EdgeInsets.only(top: 2 * HsSpace.grid),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Wrap(
+            spacing: HsSpace.grid,
+            children: [
+              button(
+                'Helpful',
+                Icons.thumb_up_outlined,
+                reason == 'helpful',
+                () => choose('helpful'),
+              ),
+              button(flag ?? 'Flag', Icons.flag_outlined, flag != null, () {
+                if (flag != null) {
+                  choose(reason!);
+                } else {
+                  setState(() => choosing = !choosing);
+                }
+              }),
+            ],
+          ),
+          if (choosing)
+            Wrap(
+              children: [
+                for (final item in reasons.entries)
+                  TextButton(
+                    onPressed: busy ? null : () => choose(item.key),
+                    child: Text(item.value),
+                  ),
+              ],
+            ),
+        ],
+      ),
+    );
+  }
 }
