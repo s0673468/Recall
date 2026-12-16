@@ -598,13 +598,7 @@ class ReviewController extends ChangeNotifier {
         if (entry.value == attempt.sessionGeneration) entry.key,
     ]);
     requireSameOwner();
-    await _settleUnconfirmedFlag();
-    requireSameOwner();
-    await Future.wait<void>([
-      _flushOutbox(),
-      _flushFlagOutboxBounded(),
-      _flushPagesBounded(),
-    ]);
+    await Future.wait<void>([_flushOutbox(), _flushFlagOutboxBounded()]);
     requireSameOwner();
     // Don't leave one user's snapshot/outbox on disk for the next person on a
     // shared browser — RLS protects the cloud, but the device cache is global.
@@ -652,7 +646,6 @@ class ReviewController extends ChangeNotifier {
     _catchUpProgressRevision++;
     _dailyEvents.clear();
     _dailyEventsRevision++;
-    _pageChoices.clear();
     _undoHistory.clear();
     _hideUndo = null;
     _ratedCatchUpCardIds.clear();
@@ -962,7 +955,6 @@ class ReviewController extends ChangeNotifier {
     // Flags have no bearing on the fetched queue, so drain them off the
     // critical path — never let a flag flush delay the load.
     _syncInBackground(_flushFlagOutbox());
-    _syncInBackground(_flushPagesBounded());
     _syncInBackground(_refreshLikedFlags());
 
     final generationAtFetch = _interactionGeneration;
@@ -1939,7 +1931,6 @@ class ReviewController extends ChangeNotifier {
     // The web timer and Android's reconnect are single-flight on this call,
     // so a hung flag send must not stop them retrying reviews.
     _flushFlagOutboxBounded(),
-    _flushPagesBounded(),
     // Keep the preference transport serialized even after we stop waiting.
     // It must not hold Android reconnect or browser sync occupied forever.
     if (prefs != null)
@@ -2678,169 +2669,6 @@ class ReviewController extends ChangeNotifier {
     }
   }
 
-  final _pageChoices =
-      <(String, String), ({String? reason, String? pendingId})>{};
-
-  String? currentPageFeedback(String node) {
-    final scope = store.activeOwnerScope;
-    if (scope == null || !_flushStillOwnsSession(api.currentUser?.id, scope)) {
-      return null;
-    }
-    return _pageChoices[(scope, node)]?.reason;
-  }
-
-  // Capture the pending choice before a simultaneous flush can remove it.
-  Future<String?> pageFeedback(String node) async {
-    final scope = store.activeOwnerScope;
-    final owner = api.currentUser?.id;
-    if (scope == null ||
-        owner == null ||
-        !_flushStillOwnsSession(owner, scope)) {
-      return null;
-    }
-    final generation = _sessionSetupGeneration;
-    bool current() =>
-        generation == _sessionSetupGeneration &&
-        _signOutAttempt == null &&
-        _flushStillOwnsSession(owner, scope);
-    final key = (scope, node);
-    final before = _pageChoices[key];
-    final entries = await store.flagOutbox(ownerScope: scope);
-    if (!current()) return null;
-    for (final entry in entries) {
-      if (entry['node_id'] == node) {
-        if (_pageChoices[key] == before) {
-          _pageChoices[key] = (
-            reason: entry['page_reason'] as String?,
-            pendingId: entry['client_id'] as String,
-          );
-        }
-        return _pageChoices[key]?.reason;
-      }
-    }
-    bool unchanged() => current() && _pageChoices[key] == before;
-    String? choice;
-    try {
-      choice = await api
-          .pageFeedback(owner, node)
-          .timeout(const Duration(seconds: 3));
-      await _quietly(
-        () => store.cachePageFeedback(node, choice, scope, unchanged),
-      );
-    } catch (_) {
-      choice = await store.cachedPageFeedback(node, scope);
-    }
-    if (!current()) return null;
-    if (unchanged()) _pageChoices[key] = (reason: choice, pendingId: null);
-    return _pageChoices[key]?.reason;
-  }
-
-  Future<void> savePageFeedback(String node, String? reason) =>
-      _runStudyAction(() async {
-        final scope = store.activeOwnerScope;
-        final owner = api.currentUser?.id;
-        final generation = _sessionSetupGeneration;
-        bool current() =>
-            generation == _sessionSetupGeneration &&
-            _flushStillOwnsSession(owner, scope);
-        if (scope == null || owner == null || !current()) {
-          throw StateError('Session changed');
-        }
-        final id = await _flagClientId();
-        if (!current()) throw StateError('Session changed');
-        final key = (scope, node);
-        final entry = <String, dynamic>{
-          'client_id': id,
-          'node_id': node,
-          'page_reason': reason,
-        };
-        try {
-          await store.enqueueFlag(entry);
-        } catch (error, stack) {
-          final int? saved;
-          try {
-            saved = await _savedDespite(
-              error,
-              stack,
-              () => store.settleUnknownFlag(id, ownerScope: scope),
-            );
-          } on StudyActionUnconfirmedException {
-            _unconfirmedFlag = (clientId: id, ownerScope: scope);
-            _pageChoices.remove(key);
-            rethrow;
-          }
-          if (saved == null) _throwNotSaved(error, stack);
-        }
-        if (!current()) return;
-        _pageChoices[key] = (reason: reason, pendingId: id);
-        await _flushPagesBounded();
-      });
-
-  // Page retries share durable storage with flags but never hold up a card
-  // report. Keep a single sender so an older request cannot overtake a tap.
-  Future<void>? _pageFlush;
-  bool _pageFollowUp = false;
-
-  Future<void> _flushPagesBounded() async {
-    if (store.activeOwnerScope == null) return;
-    if (_pageFlush != null) _pageFollowUp = true;
-    final task = _pageFlush ??= _sendPages().whenComplete(
-      () => _pageFlush = null,
-    );
-    try {
-      await task.timeout(const Duration(seconds: 3));
-    } catch (_) {
-      // The outbox retains every choice without a confirmed response.
-    }
-  }
-
-  Future<void> _sendPages() async {
-    do {
-      _pageFollowUp = false;
-      final scope = store.activeOwnerScope;
-      final owner = api.currentUser?.id;
-      final generation = _sessionSetupGeneration;
-      bool current() =>
-          generation == _sessionSetupGeneration &&
-          _flushStillOwnsSession(owner, scope);
-      if (scope == null || owner == null || !current()) return;
-      final pending = await store.flagOutbox(ownerScope: scope);
-      final unique = LocalReviewStore.uniqueDeliveryIds(pending);
-      for (final entry in pending) {
-        if (!current()) break;
-        final node = entry['node_id'];
-        if (node is! String || !unique.contains(entry['client_id'])) continue;
-        final key = (scope, node);
-        try {
-          final reason = await api
-              .savePageFeedback(owner, entry)
-              .timeout(reviewSendTimeout);
-          if (!current()) break;
-          // A replacement has its own local ID. Its choice and queued write
-          // must survive this older request's response.
-          final latest = _pageChoices[key];
-          if (latest?.pendingId == null ||
-              latest?.pendingId == entry['client_id']) {
-            final saved = (reason: reason, pendingId: null);
-            _pageChoices[key] = saved;
-            if (latest?.reason != reason) notifyListeners();
-            await _quietly(
-              () => store.cachePageFeedback(
-                node,
-                reason,
-                scope,
-                () => current() && _pageChoices[key] == saved,
-              ),
-            );
-          }
-          await store.removeAcknowledgedFlags([entry], ownerScope: scope);
-        } catch (_) {
-          // The table or this page may be missing. Try the other pages.
-        }
-      }
-    } while (_pageFollowUp);
-  }
-
   // --- Flag a bad card (report to the desktop revision pipeline) ---
 
   /// Reasons a card can be flagged — the CHECK-constrained `reason` values the
@@ -3552,11 +3380,6 @@ class ReviewController extends ChangeNotifier {
   /// so its quarantine cannot block this one. A stored copy simply stays; a
   /// repeated report of a card is harmless, unlike a repeated rating.
   Future<String> _flagClientId() async {
-    await _settleUnconfirmedFlag();
-    return store.newEventId();
-  }
-
-  Future<void> _settleUnconfirmedFlag() async {
     final unconfirmed = _unconfirmedFlag;
     if (unconfirmed != null) {
       try {
@@ -3569,6 +3392,7 @@ class ReviewController extends ChangeNotifier {
         // Still unreadable: keep it, so a later flag can settle it.
       }
     }
+    return store.newEventId();
   }
 
   /// Report an unsaved action to the caller. A refusal keeps its own type; an
@@ -3952,7 +3776,6 @@ class ReviewController extends ChangeNotifier {
       // A legacy or ambiguous identity cannot be safely removed after ACK.
       // Keep it visible for recovery without reapplying it on every flush.
       if (!uniqueIds.contains(entry['client_id'])) break;
-      if (entry.containsKey('node_id')) continue;
       try {
         // The queue can be shown before the first likes read, or even while
         // offline with no cache. Reconcile at delivery: keep an existing open

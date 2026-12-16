@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -15,8 +16,10 @@ import '../features/auth/data/secure_session_storage.dart';
 import '../features/reminders/application/study_reminder_controller.dart';
 import '../features/reminders/application/recall_reminder_auth.dart';
 import '../features/review/application/fsrs_engine.dart';
+import '../features/review/application/page_feedback_service.dart';
 import '../features/review/application/review_controller.dart';
 import '../features/review/data/local_review_store.dart';
+import '../features/review/data/page_feedback_api.dart';
 import '../features/review/data/recall_api.dart';
 import '../features/settings/application/recall_prefs_controller.dart';
 import '../features/settings/domain/recall_prefs.dart';
@@ -25,6 +28,7 @@ import '../features/settings/domain/recall_prefs.dart';
 class RecallDependencies {
   final ReviewController reviewController;
   final RecallApi api;
+  final PageFeedbackService? pageFeedback;
   final RecallPrefsController recallPrefs;
   final BackgroundSyncCoordinator backgroundSync;
   final StudyReminderController studyReminder;
@@ -37,6 +41,7 @@ class RecallDependencies {
     required this.backgroundSync,
     required this.studyReminder,
     this.browserSync,
+    this.pageFeedback,
   });
 
   static Future<RecallDependencies> create({
@@ -216,6 +221,18 @@ class RecallDependencies {
         backgroundSync: backgroundSync,
         studyReminder: studyReminder,
         browserSync: browserSync,
+        pageFeedback: recallRunsAsNativeAndroid()
+            ? PageFeedbackService(
+                api: PageFeedbackApi(client),
+                currentOwner: () => api.currentUser?.id,
+                owners: api.onAuthStateChange.map(
+                  (event) => event.session?.user.id,
+                ),
+                connectivity: const EventChannel(
+                  'com.german.ankiReview/connectivity',
+                ).receiveBroadcastStream().cast<bool>(),
+              )
+            : null,
       );
     } catch (_) {
       unawaited(
@@ -265,6 +282,7 @@ class RecallDependencies {
 
   void dispose() {
     browserSync?.dispose();
+    pageFeedback?.dispose();
     reviewController.dispose();
     recallPrefs.dispose();
     if (recallRunsAsNativeAndroid()) {

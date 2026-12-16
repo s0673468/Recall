@@ -32,9 +32,10 @@ void main() {
   };
 
   test('every client Supabase object has an ordered canonical migration', () {
-    final api = File(
-      'lib/features/review/data/recall_api.dart',
-    ).readAsStringSync();
+    final api = [
+      for (final name in ['recall_api', 'page_feedback_api'])
+        File('lib/features/review/data/$name.dart').readAsStringSync(),
+    ].join('\n');
     final clientTables = RegExp(
       r"\.from\('([a-z_]+)'\)",
     ).allMatches(api).map((match) => match.group(1)!).toSet();

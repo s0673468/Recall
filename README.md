@@ -285,8 +285,10 @@ delivery instructions.
 ### Explainer feedback
 
 Tap Helpful or Flag (Confusing, Wrong, Too long) on an explainer. Tap the
-highlighted choice to clear it. The phone keeps the latest offline choice
-per page in the owner’s flag queue. Signing out or switching accounts drops
-unsent page choices. Reviews and card reports keep their normal safeguards.
+highlighted choice to clear it. The phone saves online only. Controls stay
+disabled until the current choice loads and while a save is pending. A failed
+save leaves the last confirmed choice in place. Nothing is queued for later.
 Migration 016 stores the last write received for each owner and page.
 Weekly revision lists corrective choices with `anki_flags.py pages`.
+See the [rollout and rollback steps](scripts/supabase/README.md#016-explainer-feedback)
+before releasing either client.

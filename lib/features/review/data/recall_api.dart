@@ -227,7 +227,7 @@ class RecallApi implements ReviewReplayGateway {
         .timeout(
           _prefsRequestTimeout,
           onTimeout: () {
-            // The next sync re-reads the row if a write lost its receipt.
+        // The next sync re-reads the row if a write lost its receipt.
             abort.complete();
             throw TimeoutException(
               'Study preferences request timed out',
@@ -1079,46 +1079,6 @@ class RecallApi implements ReviewReplayGateway {
 
   Future<void> undoReview(Map<String, dynamic> e) async {
     throw const UndoConflictException();
-  }
-
-  String? _feedbackRow(Map<String, dynamic> row) {
-    if (!row.containsKey('reason') ||
-        !const {
-          null,
-          'helpful',
-          'confusing',
-          'wrong',
-          'too_long',
-        }.contains(row['reason'])) {
-      throw const FormatException('Invalid page feedback receipt');
-    }
-    return row['reason'] as String?;
-  }
-
-  Future<String?> pageFeedback(String owner, String node) async {
-    final row = await client
-        .from('page_feedback')
-        .select('reason')
-        .eq('user_id', owner)
-        .eq('node_id', node)
-        .maybeSingle();
-    return row == null ? null : _feedbackRow(row);
-  }
-
-  Future<String?> savePageFeedback(
-    String owner,
-    Map<String, dynamic> entry,
-  ) async {
-    final row = await client
-        .from('page_feedback')
-        .upsert({
-          'user_id': owner,
-          'node_id': entry['node_id'],
-          'reason': entry['page_reason'],
-        }, onConflict: 'user_id,node_id')
-        .select('reason')
-        .single();
-    return _feedbackRow(row);
   }
 
   /// Insert one queued note flag into `note_flags`. Its durable client event

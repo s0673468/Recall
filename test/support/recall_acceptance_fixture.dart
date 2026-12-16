@@ -491,26 +491,6 @@ class SanitizedRecallApi extends RecallApi with FakeRecallPrefsMerge {
         .add(Map<String, dynamic>.from(entry));
   }
 
-  final _pageChoices = <(String, String), String?>{};
-
-  @override
-  Future<String?> pageFeedback(String owner, String node) async {
-    _requireOnline();
-    if (owner != _requireOwnerId()) throw StateError('Account changed');
-    return _pageChoices[(owner, node)];
-  }
-
-  @override
-  Future<String?> savePageFeedback(
-    String owner,
-    Map<String, dynamic> entry,
-  ) async {
-    _requireOnline();
-    if (owner != _requireOwnerId()) throw StateError('Account changed');
-    return _pageChoices[(owner, entry['node_id'] as String)] =
-        entry['page_reason'] as String?;
-  }
-
   final Set<String> _dismissedFlagIds = {};
 
   @override

@@ -3,7 +3,7 @@ import 'package:flutter_svg/flutter_svg.dart';
 import 'package:house_style/house_style.dart';
 
 import '../../../../theme/ui_tokens.dart';
-import '../../application/review_controller.dart';
+import '../../application/page_feedback_service.dart';
 import '../../domain/primer_layout.dart';
 import '../../domain/stats_models.dart';
 import '../widgets/card_face.dart';
@@ -123,8 +123,8 @@ class PrimerContent extends StatelessWidget {
                             >()
                         case final scope?)
                       _PageFeedback(
-                        key: ValueKey(page.nodeId),
-                        controller: scope.controller,
+                        key: ValueKey((scope.service, page.nodeId)),
+                        service: scope.service,
                         node: page.nodeId,
                       ),
                     if (sections.isNotEmpty) ...[
@@ -238,25 +238,21 @@ class _PrimerFigure extends StatelessWidget {
 }
 
 class PrimerFeedbackScope extends InheritedWidget {
-  final ReviewController controller;
+  final PageFeedbackService service;
   const PrimerFeedbackScope({
     super.key,
-    required this.controller,
+    required this.service,
     required super.child,
   });
   @override
   bool updateShouldNotify(PrimerFeedbackScope oldWidget) =>
-      controller != oldWidget.controller;
+      service != oldWidget.service;
 }
 
 class _PageFeedback extends StatefulWidget {
-  final ReviewController controller;
+  final PageFeedbackService service;
   final String node;
-  const _PageFeedback({
-    super.key,
-    required this.controller,
-    required this.node,
-  });
+  const _PageFeedback({super.key, required this.service, required this.node});
   @override
   State<_PageFeedback> createState() => _PageFeedbackState();
 }
@@ -267,44 +263,34 @@ class _PageFeedbackState extends State<_PageFeedback> {
     'wrong': 'Wrong',
     'too_long': 'Too long',
   };
-  String? get reason => widget.controller.currentPageFeedback(widget.node);
-  bool choosing = false, busy = true, failed = false;
+  bool choosing = false;
 
   @override
   void initState() {
     super.initState();
-    read();
+    widget.service.open(widget.node);
   }
 
-  Future<void> read() async {
-    try {
-      await widget.controller.pageFeedback(widget.node);
-      failed = false;
-    } catch (_) {
-      failed = true;
-    }
-    if (mounted) setState(() => busy = false);
+  @override
+  void dispose() {
+    widget.service.close(widget.node);
+    super.dispose();
   }
 
-  Future<void> choose(String value) async {
-    final next = value == reason ? null : value;
-    setState(() => busy = true);
-    try {
-      await widget.controller.savePageFeedback(widget.node, next);
-      choosing = false;
-    } catch (_) {
-      failed = true;
-    }
-    if (mounted) setState(() => busy = false);
+  void choose(String value) {
+    setState(() => choosing = false);
+    widget.service.choose(widget.node, value);
   }
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: widget.controller,
+    listenable: widget.service,
     builder: (context, _) => _controls(context),
   );
 
   Widget _controls(BuildContext context) {
+    final reason = widget.service.reason(widget.node);
+    final enabled = widget.service.enabled(widget.node);
     final flag = reasons[reason];
     Widget button(
       String label,
@@ -319,22 +305,11 @@ class _PageFeedbackState extends State<_PageFeedback> {
           foregroundColor: selected ? HsColors.accent : HsColors.textSecondary,
           backgroundColor: selected ? HsColors.accentWash : null,
         ),
-        onPressed: busy ? null : tap,
+        onPressed: enabled ? tap : null,
         icon: Icon(icon, size: 18),
         label: Text(label),
       ),
     );
-    if (failed) {
-      return TextButton(
-        onPressed: busy
-            ? null
-            : () {
-                setState(() => busy = true);
-                read();
-              },
-        child: const Text('Check feedback again'),
-      );
-    }
     return Padding(
       padding: const EdgeInsets.only(top: 2 * HsSpace.grid),
       child: Column(
@@ -358,12 +333,15 @@ class _PageFeedbackState extends State<_PageFeedback> {
               }),
             ],
           ),
-          if (choosing)
+          if (choosing && enabled)
             Wrap(
               children: [
                 for (final item in reasons.entries)
                   TextButton(
-                    onPressed: busy ? null : () => choose(item.key),
+                    style: TextButton.styleFrom(
+                      minimumSize: const Size(48, 48),
+                    ),
+                    onPressed: enabled ? () => choose(item.key) : null,
                     child: Text(item.value),
                   ),
               ],

@@ -119,7 +119,7 @@ Before an approved apply:
 
 1. Take a fresh backup and stop if it fails:
    `~/Code/backup_/tools/pre-change-snapshot recall --reason "apply 0NN"`.
-   It runs a fresh read-only export and an encrypted snapshot on the M3 and
+   It runs a fresh read-only export and an encrypted snapshot on the M1 and
    exits non-zero if either step fails (backup_ `docs/pre-change-snapshot.md`).
 2. Run [`verify/verify_schema.sql`](verify/verify_schema.sql) read-only. Record
    every reported gap; do not treat a failure as permission to apply everything.
@@ -285,19 +285,47 @@ The canonical copies remove machine/project identifiers, add explicit grants,
 and make DDL replayable. Migration `013` uses the signed-in owner for new rows
 and preserves the established fallback for sync and SQL-editor sessions.
 
-### 016 · Explainer feedback (pending HQ rollout)
+### 016 Explainer feedback
 
-Before releasing either client, obtain production approval and verify a
-current Recall pre-change snapshot as described above. Apply
-[migrations/016_page_feedback.sql](migrations/016_page_feedback.sql) after
-015. Run `verify/verify_schema.sql`. Verify the own policy, composite primary key, stamp_page_feedback trigger and
-the new table in the next whole-database backup manifest. The new table
-uses only auth.uid() as its owner default. A null reason records a clear.
-The last write to reach PostgreSQL wins, including an offline replay.
-The database sets updated_at on every insert and update. Neither client
-sends a timestamp.
+The last write to reach PostgreSQL wins. A null reason clears the choice.
+The owner defaults to `auth.uid()` alone. PostgreSQL stamps `updated_at`
+on every insert and update. Both clients save online only.
 
-For rollback, stop new clients and the weekly pages reader first, drain
-pending phone writes, verify a fresh backup and run
-[rollback/016_disable_page_feedback.sql](rollback/016_disable_page_feedback.sql).
-This disables app access and keeps the rows readable by the backup service. Reapply 016 to restore access.
+Obtain production approval and confirm the target project first. Stop on
+any failed check. Keep other schema changes out of this window.
+
+1. Take a fresh Recall backup with
+   `~/Code/backup_/tools/pre-change-snapshot recall --reason "before 016"`.
+   Verify its successful Drive receipt and restore path.
+2. Run the read-only [schema verifier](verify/verify_schema.sql) from the
+   pre-016 revision to confirm the baseline through 015. Investigate any drift.
+3. Apply [016](migrations/016_page_feedback.sql) as one transaction.
+4. Run the current [schema verifier](verify/verify_schema.sql). Require
+   `VERIFY OK`, including the owner policy, composite key, timestamp trigger,
+   no anonymous access and the backup reader’s SELECT.
+5. On the M1, use the private backup runtime and
+   `python3 -m backup_.recall_rest capture-catalog --output NEW_PRIVATE_FILE`.
+   Use a new file outside the repository. Without recapture, scheduled
+   backups fail on catalog drift at `table:page_feedback`.
+6. Run `python3 -m backup_.recall_rest check-catalog --schema NEW_PRIVATE_FILE`
+   with definition checks enabled. Require exit zero, `definitions_checked`
+   true and no drift. Review the expected table, trigger, function and policy.
+7. Install only the verified file as
+   `~/.local/state/recall-backup/catalog.json` on the M1 with mode `0600`.
+8. Force a fresh export and backup on the M1 with
+   `~/Code/backup_/tools/pre-change-snapshot recall --reason "after 016"`.
+9. Confirm this run passed `check-export`, the new manifest in
+   `~/.local/state/recall-backup/daily/current` contains `page_feedback`,
+   and the Drive receipt succeeded. An older retained export does not count.
+   Only then release the clients and weekly reader.
+
+**Rollback.** Stop both clients and the weekly page reader. With approval,
+repeat step 1 and verify the current 016 schema. Run
+[016_disable_page_feedback.sql](rollback/016_disable_page_feedback.sql).
+Verify the rows remain, the owner policy is gone, anonymous and authenticated
+access are revoked, and `service_role` retains SELECT. The normal 016 verifier
+expects app access, so it should now report that difference. Repeat **steps
+5–9** with the rollback definitions and a fresh rollback export before declaring
+success. The removed policy changes the catalog even though the table remains.
+To restore access, verify another fresh backup and the disabled state, then
+repeat steps 3–9.

@@ -101,7 +101,12 @@ class RecallApp extends StatelessWidget {
         builder: (context, child) => CardImageScope(
           cache: store.cardImages,
           owner: imageOwner(),
-          child: PrimerFeedbackScope(controller: controller, child: child!),
+          child: dependencies.pageFeedback == null
+              ? child!
+              : PrimerFeedbackScope(
+                  service: dependencies.pageFeedback!,
+                  child: child!,
+                ),
         ),
         home: _RecallRoot(dependencies: dependencies),
       ),

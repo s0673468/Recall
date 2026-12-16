@@ -7,12 +7,14 @@ import android.net.Network
 import android.net.NetworkCapabilities
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
     private var notificationPermissionResult: MethodChannel.Result? = null
     private var reminderChannel: MethodChannel? = null
     private var backgroundSyncChannel: MethodChannel? = null
+    private var connectivityEvents: EventChannel.EventSink? = null
     private var connectivityManager: ConnectivityManager? = null
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
     private val validatedNetwork = ValidatedNetworkTransition<Network>()
@@ -123,6 +125,18 @@ class MainActivity : FlutterActivity() {
                 }
             }
 
+        EventChannel(messenger, "com.german.ankiReview/connectivity")
+            .setStreamHandler(object : EventChannel.StreamHandler {
+                override fun onListen(arguments: Any?, events: EventChannel.EventSink) {
+                    connectivityEvents = events
+                    publishConnectivity()
+                }
+
+                override fun onCancel(arguments: Any?) {
+                    connectivityEvents = null
+                }
+            })
+
         backgroundSyncChannel = MethodChannel(messenger, RecallContracts.backgroundSyncChannel)
             .also { channel ->
                 channel.setMethodCallHandler { call, result ->
@@ -192,6 +206,14 @@ class MainActivity : FlutterActivity() {
         )
     }
 
+    private fun publishConnectivity() {
+        val manager = connectivityManager ?: return
+        val capabilities = manager.activeNetwork?.let(manager::getNetworkCapabilities)
+        connectivityEvents?.success(
+            capabilities?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true,
+        )
+    }
+
     private fun registerReconnectSync() {
         if (networkCallback != null) return
         val manager = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
@@ -207,6 +229,7 @@ class MainActivity : FlutterActivity() {
                             NetworkCapabilities.NET_CAPABILITY_VALIDATED,
                         ),
                     )
+                    publishConnectivity()
                     if (shouldSync) requestBackgroundSync()
                 }
             }
@@ -214,6 +237,7 @@ class MainActivity : FlutterActivity() {
             override fun onLost(network: Network) {
                 runOnUiThread {
                     validatedNetwork.onLost(network)
+                    publishConnectivity()
                 }
             }
         }
@@ -286,6 +310,7 @@ class MainActivity : FlutterActivity() {
             runCatching { manager.unregisterNetworkCallback(callback) }
         }
         networkCallback = null
+        connectivityEvents = null
         connectivityManager = null
         validatedNetwork.clear()
         backgroundSyncChannel = null
