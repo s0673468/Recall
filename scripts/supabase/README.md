@@ -293,9 +293,11 @@ current Recall pre-change snapshot as described above. Apply
 015. Run `verify/verify_schema.sql`. Verify the own policy, composite primary key, keep_newer trigger and
 the new table in the next whole-database backup manifest. The new table
 uses only auth.uid() as its owner default. A null reason records a clear.
-Client UTC timestamps determine order across devices, so clocks should agree.
+Each edit advances past the last observed timestamp, including a clear.
+Offline retries keep their original timestamp. The returned row decides which
+choice won when devices edited independently.
 
 For rollback, stop new clients and the weekly pages reader first, drain
 pending phone writes, verify a fresh backup and run
 [rollback/016_disable_page_feedback.sql](rollback/016_disable_page_feedback.sql).
-This disables API access and keeps the rows. Reapply 016 to restore access.
+This disables app access and keeps the rows readable by the backup service. Reapply 016 to restore access.

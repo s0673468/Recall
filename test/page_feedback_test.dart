@@ -8,6 +8,7 @@ import 'package:supabase_flutter/supabase_flutter.dart' show User;
 import 'package:health_anki_flutter/features/review/application/fsrs_engine.dart';
 import 'package:health_anki_flutter/features/review/application/review_controller.dart';
 import 'package:health_anki_flutter/features/review/data/local_review_store.dart';
+import 'package:health_anki_flutter/features/review/data/models.dart';
 import 'package:health_anki_flutter/features/review/domain/stats_models.dart';
 import 'package:health_anki_flutter/features/review/presentation/screens/primer_screen.dart';
 import 'support/recall_test_harness.dart';
@@ -25,21 +26,32 @@ class _Api extends FakeRecallApi {
     user = account('one');
   }
   bool online = false;
-  final rows = <(String, String), String?>{};
+  final stored = <(String, String), PageFeedback>{};
+  final deliveries = <String>[];
+  Map<(String, String), String?> get rows =>
+      stored.map((key, row) => MapEntry(key, row.reason));
   @override
-  Future<String?> pageFeedback(String owner, String node) async {
+  Future<PageFeedback?> pageFeedback(String owner, String node) async {
     if (!online) throw StateError('offline');
-    return rows[(owner, node)];
+    return stored[(owner, node)];
   }
 
   @override
-  Future<void> savePageFeedback(
+  Future<PageFeedback> savePageFeedback(
     String owner,
     Map<String, dynamic> entry,
   ) async {
     if (!online) throw StateError('offline');
     expect(owner, user!.id);
-    rows[(owner, entry['node_id'] as String)] = entry['page_reason'] as String?;
+    deliveries.add(entry['client_id'] as String);
+    final key = (owner, entry['node_id'] as String);
+    final previous = stored[key];
+    final stamp = DateTime.parse(entry['changed_at'] as String);
+    if (previous != null && !stamp.isAfter(previous.changedAt)) return previous;
+    return stored[key] = (
+      reason: entry['page_reason'] as String?,
+      changedAt: stamp,
+    );
   }
 }
 
@@ -48,12 +60,18 @@ void main() {
   late _Api api;
   late LocalReviewStore store;
   late ReviewController controller;
+  var now = DateTime.utc(2036);
   Future<void> setup() async {
     SharedPreferences.setMockInitialValues({});
     api = _Api();
     store = LocalReviewStore();
     await store.activateOwner('one');
-    controller = ReviewController(api: api, store: store, engine: FsrsEngine());
+    controller = ReviewController(
+      api: api,
+      store: store,
+      engine: FsrsEngine(),
+      clock: () => now,
+    );
     addTearDown(controller.dispose);
   }
 
@@ -96,6 +114,61 @@ void main() {
       await controller.signOut();
       expect(api.signedOut, isTrue);
       expect(await controller.pageFeedback('a'), isNull);
+    },
+  );
+
+  test(
+    'a corrected clock advances past saved, cleared and pending feedback',
+    () async {
+      await setup();
+      now = DateTime.utc(2036);
+      api.online = true;
+      await controller.savePageFeedback('a', 'helpful');
+      final fast = api.stored[('one', 'a')]!.changedAt;
+      now = DateTime.utc(2026);
+      await controller.savePageFeedback('a', null);
+      final cleared = api.stored[('one', 'a')]!;
+      expect(cleared.reason, isNull);
+      expect(cleared.changedAt.isAfter(fast), isTrue);
+      api.online = false;
+      final reopened = ReviewController(
+        api: api,
+        store: store,
+        engine: FsrsEngine(),
+        clock: () => now,
+      );
+      addTearDown(reopened.dispose);
+      await reopened.savePageFeedback('a', 'wrong');
+      await reopened.savePageFeedback('a', null);
+      final stamps = (await store.flagOutbox())
+          .map((e) => DateTime.parse(e['changed_at'] as String))
+          .toList();
+      expect(stamps.first.isAfter(cleared.changedAt), isTrue);
+      expect(stamps.last.isAfter(stamps.first), isTrue);
+      api.online = true;
+      await reopened.syncPending();
+      expect(api.stored[('one', 'a')], (reason: null, changedAt: stamps.last));
+      expect(api.deliveries.toSet(), hasLength(4));
+      expect(api.deliveries, hasLength(4));
+    },
+  );
+
+  test(
+    'delayed replay respects a newer server choice and repairs the offline cache',
+    () async {
+      await setup();
+      now = DateTime.utc(2026);
+      await controller.savePageFeedback('a', 'helpful');
+      api.stored[('one', 'a')] = (
+        reason: 'wrong',
+        changedAt: DateTime.utc(2036),
+      );
+      api.online = true;
+      await controller.syncPending();
+      expect(controller.currentPageFeedback('a'), 'wrong');
+      expect(await store.flagOutbox(), isEmpty);
+      api.online = false;
+      expect(await controller.pageFeedback('a'), 'wrong');
     },
   );
 
@@ -193,6 +266,17 @@ void main() {
         await tap(label);
         expect(await controller.pageFeedback('a'), isNull);
       }
+      api.stored[('one', 'a')] = (
+        reason: 'wrong',
+        changedAt: DateTime.utc(2099),
+      );
+      api.online = true;
+      await tap('Helpful');
+      expect(find.text('Wrong'), findsOneWidget);
+      expect(controller.currentPageFeedback('a'), 'wrong');
+      await tap('Wrong');
+      expect(api.rows[('one', 'a')], isNull);
+      expect(find.text('Flag'), findsOneWidget);
     });
   }
 }

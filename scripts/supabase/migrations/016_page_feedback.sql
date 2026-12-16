@@ -19,7 +19,10 @@ grant select on public.page_feedback to service_role;
 create or replace function public.keep_newer_page_feedback()
 returns trigger language plpgsql set search_path = pg_catalog as $$
 begin
-  if new.changed_at < old.changed_at then return old; end if;
+  -- Clients advance past the version they observed when editing. A retry
+  -- retains its timestamp. Return the winning row to INSERT ... RETURNING.
+  if new.user_id = old.user_id and new.node_id = old.node_id
+     and new.changed_at <= old.changed_at then return old; end if;
   return new;
 end;
 $$;

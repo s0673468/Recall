@@ -74,5 +74,46 @@ class LikePreferencesPostgresTests(unittest.TestCase):
         self.runner.psql(self.db, file=pg.SUPABASE / 'rollback/016_disable_page_feedback.sql')
         with self.assertRaisesRegex(pg.SqlError, 'permission denied'):
             self.sql(read)
+        with self.assertRaisesRegex(pg.SqlError, 'permission denied'):
+            self.runner.psql(self.db, 'set role anon; ' + read)
+        self.assertEqual(self.runner.psql(
+            self.db, "set role service_role; select count(*), count(reason) "
+                     "from public.page_feedback"), '2|1')
         self.runner.psql(self.db, file=pg.SUPABASE / 'migrations/016_page_feedback.sql')
         self.assertEqual(self.runner.psql(self.db, read, as_user=pg.OTHER), 'helpful')
+
+    def test_page_feedback_verifier_rejects_schema_drift(self):
+        verify = pg.SUPABASE / 'verify/verify_schema.sql'
+        self.assertIn('VERIFY OK', self.runner.psql(self.db, file=verify))
+        for change in (
+            'alter table public.page_feedback drop constraint page_feedback_pkey, '
+            'add primary key (node_id)',
+            'alter table public.page_feedback drop constraint page_feedback_reason_check, '
+            "add check (reason in ('helpful','confusing','wrong','too_long','extra'))",
+            'revoke select on public.page_feedback from service_role',
+        ):
+            with self.subTest(change=change):
+                # Verify in the same transaction so each failure rolls back its drift.
+                with self.assertRaisesRegex(pg.SqlError, 'VERIFY FAILED: page_feedback'):
+                    self.runner.psql(self.db, f'begin; {change}; {verify.read_text()}')
+
+    def test_page_clear_after_clock_correction_and_delayed_replay(self):
+        def save(reason, timestamp):
+            return self.sql(
+                "insert into public.page_feedback(node_id,reason,changed_at) "
+                f"values ('m00-invented',{reason},{timestamp}) "
+                "on conflict(user_id,node_id) do update set reason=excluded.reason, "
+                "changed_at=excluded.changed_at returning coalesce(reason,'clear'),changed_at")
+
+        fast = "'2036-01-01'::timestamptz"
+        first = save("'helpful'", fast)
+        self.assertTrue(first.startswith('helpful|'))
+        self.assertEqual(save("null", fast), first)
+        # A server representation must expose a lost race, even with HTTP success.
+        self.assertEqual(save('null', "'2026-01-01'"), first)
+        observed = self.sql("select changed_at from public.page_feedback")
+        corrected = f"greatest('2026-01-01', '{observed}'::timestamptz + interval '1 ms')"
+        cleared = save('null', corrected)
+        self.assertTrue(cleared.startswith('clear|'))
+        self.assertEqual(save("'helpful'", fast), cleared)
+        self.assertEqual(self.sql("select count(*), count(reason) from public.page_feedback"), '1|0')

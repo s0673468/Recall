@@ -7,6 +7,9 @@ import 'package:fsrs/fsrs.dart'
 /// without a client event ID still exclude the card, but Undo cannot match them.
 typedef HiddenFlag = ({int cardId, String? clientId});
 
+/// A clear still has a version, so delayed writes cannot resurrect a choice.
+typedef PageFeedback = ({String? reason, DateTime changedAt});
+
 class DeckRow {
   final int deckId;
   final String name;

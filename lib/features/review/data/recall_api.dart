@@ -1081,26 +1081,48 @@ class RecallApi implements ReviewReplayGateway {
     throw const UndoConflictException();
   }
 
-  Future<String?> pageFeedback(String owner, String node) async {
+  PageFeedback _feedbackRow(Map<String, dynamic> row) {
+    if (!row.containsKey('reason') ||
+        !const {
+          null,
+          'helpful',
+          'confusing',
+          'wrong',
+          'too_long',
+        }.contains(row['reason'])) {
+      throw const FormatException('Invalid page feedback receipt');
+    }
+    return (
+      reason: row['reason'] as String?,
+      changedAt: DateTime.parse(row['changed_at'] as String).toUtc(),
+    );
+  }
+
+  Future<PageFeedback?> pageFeedback(String owner, String node) async {
     final row = await client
         .from('page_feedback')
-        .select('reason')
+        .select('reason,changed_at')
         .eq('user_id', owner)
         .eq('node_id', node)
         .maybeSingle();
-    return row?['reason'] as String?;
+    return row == null ? null : _feedbackRow(row);
   }
 
-  Future<void> savePageFeedback(
+  Future<PageFeedback> savePageFeedback(
     String owner,
     Map<String, dynamic> entry,
   ) async {
-    await client.from('page_feedback').upsert({
-      'user_id': owner,
-      'node_id': entry['node_id'],
-      'reason': entry['page_reason'],
-      'changed_at': entry['changed_at'],
-    }, onConflict: 'user_id,node_id');
+    final row = await client
+        .from('page_feedback')
+        .upsert({
+          'user_id': owner,
+          'node_id': entry['node_id'],
+          'reason': entry['page_reason'],
+          'changed_at': entry['changed_at'],
+        }, onConflict: 'user_id,node_id')
+        .select('reason,changed_at')
+        .single();
+    return _feedbackRow(row);
   }
 
   /// Insert one queued note flag into `note_flags`. Its durable client event

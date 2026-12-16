@@ -15,6 +15,7 @@ import 'package:health_anki_flutter/features/review/application/fsrs_engine.dart
 import 'package:health_anki_flutter/features/review/application/review_controller.dart';
 import 'package:health_anki_flutter/features/review/data/local_review_preferences.dart';
 import 'package:health_anki_flutter/features/review/data/local_review_store.dart';
+import 'package:health_anki_flutter/features/review/data/models.dart';
 import 'package:health_anki_flutter/features/review/presentation/screens/study_screen.dart';
 
 import 'support/recall_test_harness.dart';
@@ -110,18 +111,42 @@ User _user() => User(
   createdAt: _day.toIso8601String(),
 );
 
-Future<_Fixture> _fixture() async {
+class _PageApi extends FakeRecallApi {
+  _PageApi() : super([testCard(id: 1)]);
+  final reports = <Map<String, dynamic>>[];
+
+  @override
+  Future<PageFeedback> savePageFeedback(
+    String owner,
+    Map<String, dynamic> entry,
+  ) async {
+    reports.add(entry);
+    return (
+      reason: entry['page_reason'] as String?,
+      changedAt: DateTime.parse(entry['changed_at'] as String),
+    );
+  }
+}
+
+Future<_Fixture> _fixture([_PageApi? pageApi]) async {
   final previous = SharedPreferencesStorePlatform.instance;
   SharedPreferences.resetStatic();
   final native = _Native();
   SharedPreferencesStorePlatform.instance = native;
   // Deliveries stay queued, so the outboxes are the only place a save can show.
-  final api = FakeRecallApi([
-    for (var id = 1; id <= 3; id++)
-      testCard(id: id, front: 'Invented front $id', back: 'Invented back $id'),
-  ])..user = _user()
-    ..failApplyReview = true
-    ..failApplyFlag = true;
+  final api =
+      (pageApi ??
+            FakeRecallApi([
+              for (var id = 1; id <= 3; id++)
+                testCard(
+                  id: id,
+                  front: 'Invented front $id',
+                  back: 'Invented back $id',
+                ),
+            ]))
+        ..user = _user()
+        ..failApplyReview = true
+        ..failApplyFlag = true;
   final store = LocalReviewStore();
   final controller = ReviewController(
     api: api,
@@ -147,6 +172,45 @@ Future<void> _settle(LocalReviewStore store) async {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  for (final outcome in _Thrown.values) {
+    for (final next in ['page', 'card', 'sign-out']) {
+      test('unconfirmed page append $outcome recovers before $next', () async {
+        final api = _PageApi();
+        final f = await _fixture(api);
+        final c = f.controller;
+        await c.syncPending();
+        f.native
+          ..refusedKey = 'flag_outbox_v1'
+          ..thrown = outcome
+          ..failReadsAfterThrow = true;
+        await expectLater(
+          c.savePageFeedback('first', 'wrong'),
+          throwsA(isA<StudyActionUnconfirmedException>()),
+        );
+        final committed = outcome == _Thrown.afterCommit;
+        expect(
+          await f.native.rows('flag_outbox_v1'),
+          hasLength(committed ? 1 : 0),
+        );
+        f.native
+          ..failReads = false
+          ..refusedKey = null
+          ..thrown = null;
+        api.failApplyFlag = false;
+        if (next == 'page') await c.savePageFeedback('next', 'helpful');
+        if (next == 'card') await c.flag('wrong');
+        await c.signOut();
+        expect(api.signedOut, isTrue);
+        expect(api.reports.map((e) => e['node_id']), [
+          if (committed) 'first',
+          if (next == 'page') 'next',
+        ]);
+        expect(api.flagged.map((e) => e['card_id']), [if (next == 'card') 1]);
+        expect(await f.native.rows('flag_outbox_v1'), isEmpty);
+      });
+    }
+  }
 
   for (final refusal in _Refusal.values) {
     test(

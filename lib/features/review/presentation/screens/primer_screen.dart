@@ -267,7 +267,7 @@ class _PageFeedbackState extends State<_PageFeedback> {
     'wrong': 'Wrong',
     'too_long': 'Too long',
   };
-  String? reason;
+  String? get reason => widget.controller.currentPageFeedback(widget.node);
   bool choosing = false, busy = true, failed = false;
 
   @override
@@ -278,7 +278,7 @@ class _PageFeedbackState extends State<_PageFeedback> {
 
   Future<void> read() async {
     try {
-      reason = await widget.controller.pageFeedback(widget.node);
+      await widget.controller.pageFeedback(widget.node);
       failed = false;
     } catch (_) {
       failed = true;
@@ -291,7 +291,6 @@ class _PageFeedbackState extends State<_PageFeedback> {
     setState(() => busy = true);
     try {
       await widget.controller.savePageFeedback(widget.node, next);
-      reason = next;
       choosing = false;
     } catch (_) {
       failed = true;
@@ -300,7 +299,12 @@ class _PageFeedbackState extends State<_PageFeedback> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: widget.controller,
+    builder: (context, _) => _controls(context),
+  );
+
+  Widget _controls(BuildContext context) {
     final flag = reasons[reason];
     Widget button(
       String label,

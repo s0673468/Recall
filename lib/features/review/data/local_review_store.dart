@@ -1215,15 +1215,20 @@ class LocalReviewStore {
     });
   }
 
-  // --- Like preferences ---
-
-  /// Disposable, owner-scoped cache of open likes and their withdrawal IDs.
-  Future<String?> cachedPageFeedback(String node, String scope) {
+  /// Owner-scoped feedback, including the version of a cleared choice.
+  Future<PageFeedback?> cachedPageFeedback(String node, String scope) {
     final key = _storageKey(_pageFeedbackKey, ownerScope: scope);
     return _withOutboxLock(() async {
       final rows = _readList(await _prefsFor([key]), key);
       for (final row in rows) {
-        if (row['node_id'] == node) return row['page_reason'] as String?;
+        if (row['node_id'] == node) {
+          return (
+            reason: row['page_reason'] as String?,
+            changedAt:
+                DateTime.tryParse(row['changed_at'] as String? ?? '') ??
+                DateTime.utc(1970),
+          );
+        }
       }
       return null;
     });
@@ -1231,7 +1236,7 @@ class LocalReviewStore {
 
   Future<void> cachePageFeedback(
     String node,
-    String? reason,
+    PageFeedback? feedback,
     String scope,
     bool Function() current,
   ) {
@@ -1241,11 +1246,20 @@ class LocalReviewStore {
       if (!current()) return;
       final rows = _readList(prefs, key)
         ..removeWhere((row) => row['node_id'] == node);
-      if (reason != null) rows.add({'node_id': node, 'page_reason': reason});
+      if (feedback != null) {
+        rows.add({
+          'node_id': node,
+          'page_reason': feedback.reason,
+          'changed_at': feedback.changedAt.toIso8601String(),
+        });
+      }
       await _writeList(prefs, key, rows);
     });
   }
 
+  // --- Like preferences ---
+
+  /// Disposable, owner-scoped cache of open likes and their withdrawal IDs.
   Future<List<Map<String, dynamic>>> likedFlags({String? ownerScope}) {
     final key = _storageKey(_likedFlagsKey, ownerScope: ownerScope);
     return _withOutboxLock(() async => _readList(await _prefsFor([key]), key));
