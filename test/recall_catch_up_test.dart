@@ -284,7 +284,7 @@ void main() {
     );
 
     test(
-      'resets catch-up daily progress after midnight without reload',
+      'resets catch-up daily progress at São Paulo midnight without reload',
       () async {
         var now = DateTime.utc(2026, 8, 5, 23, 30);
         final store = LocalReviewStore();
@@ -302,7 +302,14 @@ void main() {
         await controller.rate(Rating.good);
         expect((await store.loadCatchUpState()).completedToday, 1);
 
-        now = DateTime.utc(2026, 8, 6, 0, 30);
+        now = DateTime.utc(2026, 8, 6, 2, 59, 59);
+        controller.flip();
+        await controller.rate(Rating.good);
+        final beforeReset = await store.loadCatchUpState();
+        expect(beforeReset.dayKey, '2026-08-05');
+        expect(beforeReset.completedToday, 2);
+
+        now = DateTime.utc(2026, 8, 6, 3);
         controller.flip();
         await controller.rate(Rating.good);
 

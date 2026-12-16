@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import '../data/catch_up_state.dart';
 import '../data/models.dart';
 import '../domain/stats_models.dart';
+import '../domain/study_day.dart';
 import 'fsrs_engine.dart';
 
 /// Pure rules for the optional backlog presentation. The server queue remains
@@ -146,10 +147,12 @@ class BacklogCatchUp {
     return (remainingToday > 0 ? 1 : 0) + futureDays;
   }
 
-  static String dayKey(DateTime date) =>
-      '${date.year.toString().padLeft(4, '0')}-'
-      '${date.month.toString().padLeft(2, '0')}-'
-      '${date.day.toString().padLeft(2, '0')}';
+  static String dayKey(DateTime instant) {
+    final date = StudyDay.start(instant);
+    return '${date.year.toString().padLeft(4, '0')}-'
+        '${date.month.toString().padLeft(2, '0')}-'
+        '${date.day.toString().padLeft(2, '0')}';
+  }
 
   static CatchUpLocalState normalizeLocalState(
     CatchUpLocalState state,
@@ -194,6 +197,8 @@ class CatchUpView {
   bool get isDismissed => mode == CatchUpMode.dismissed;
   bool get isEligible => dueCount > threshold;
   bool get shouldOffer => isNone && isEligible;
+  bool capsQueue(int? deckFilter) =>
+      isActive && (deckFilter == null || dueCount > dailyCap);
   int get remainingToday => math.max(0, dailyCap - completedToday);
   int get estimatedDays => BacklogCatchUp.estimatedDays(
     dueCount,

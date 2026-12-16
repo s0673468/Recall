@@ -45,10 +45,9 @@ class FsrsEngine {
     var total = 0.0;
     for (final stability in stabilities) {
       if (!stability.isFinite || stability <= 0) continue;
-      final days = (stability / factor * intervalFactor).round().clamp(
-        1,
-        _scheduler.maximumInterval,
-      );
+      final days = (stability / factor * intervalFactor)
+          .clamp(1, _scheduler.maximumInterval)
+          .round();
       total += 1 / days;
     }
     return total;
