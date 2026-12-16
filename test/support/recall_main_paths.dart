@@ -110,20 +110,6 @@ Future<void> exerciseRecallMainPaths(WidgetTester tester) async {
         matching: find.byType(Scrollable),
       )
       .first;
-  await tester.ensureVisible(
-    find.byKey(const PageStorageKey('recall_stats_disclosure_forecast')),
-  );
-  await tester.tap(
-    find
-        .descendant(
-          of: find.byKey(
-            const PageStorageKey('recall_stats_disclosure_forecast'),
-          ),
-          matching: find.byType(ListTile),
-        )
-        .first,
-  );
-  await tester.pumpAndSettle();
   await tester.scrollUntilVisible(
     find.byKey(const ValueKey('stats_section_content_forecast')),
     500,
@@ -133,20 +119,6 @@ Future<void> exerciseRecallMainPaths(WidgetTester tester) async {
     find.byKey(const ValueKey('stats_section_content_forecast')),
     findsOneWidget,
   );
-  await tester.ensureVisible(
-    find.byKey(const PageStorageKey('recall_stats_disclosure_concepts')),
-  );
-  await tester.tap(
-    find
-        .descendant(
-          of: find.byKey(
-            const PageStorageKey('recall_stats_disclosure_concepts'),
-          ),
-          matching: find.byType(ListTile),
-        )
-        .first,
-  );
-  await tester.pumpAndSettle();
   await tester.scrollUntilVisible(
     find.byKey(const Key('recall_concepts_panel')),
     500,

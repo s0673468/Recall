@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../../../navigation/recall_page_route.dart';
 import '../../application/stats_service.dart';
 import '../../data/recall_api.dart';
+import '../../data/local_review_store.dart';
 import '../../domain/concept_attribution.dart';
 import '../../domain/stats_models.dart';
 import '../screens/primer_screen.dart';
@@ -11,12 +12,14 @@ import '../screens/primer_screen.dart';
 /// neither choosing a page nor returning from it performs a study action.
 class StudyReadingAction extends StatefulWidget {
   final RecallApi api;
+  final LocalReviewStore? store;
   final String? tags;
   final bool nativeIos;
 
   const StudyReadingAction({
     super.key,
     required this.api,
+    this.store,
     required this.tags,
     required this.nativeIos,
   });
@@ -45,7 +48,8 @@ class _StudyReadingActionState extends State<StudyReadingAction> {
     _data =
         Future.wait<Object>([
           service.loadConceptPages(),
-          service.loadConceptNodes(),
+          // Module labels are optional when the library is available offline.
+          service.loadConceptNodes().catchError((_) => <ConceptNodeInfo>[]),
         ]).then(
           (data) => (
             pages: data[0] as List<ConceptPage>,
@@ -77,6 +81,7 @@ class _StudyReadingActionState extends State<StudyReadingAction> {
             ),
           );
     if (page == null || !mounted) return;
+    widget.store?.primerOpened(page.nodeId);
     await Navigator.of(context).push(
       buildRecallPageRoute<void>(
         nativeIos: widget.nativeIos,

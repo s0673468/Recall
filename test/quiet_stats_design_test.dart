@@ -116,13 +116,6 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  Future<void> expand(WidgetTester tester, String title) async {
-    final heading = find.text(title);
-    await tester.ensureVisible(heading);
-    await tester.tap(heading);
-    await tester.pumpAndSettle();
-  }
-
   testWidgets('retention window updates real totals without refetching', (
     tester,
   ) async {
@@ -130,10 +123,7 @@ void main() {
     await pumpStats(tester, api);
     expect(find.text('75%'), findsOneWidget);
     expect(find.text('3 of 4 scheduled reviews remembered.'), findsOneWidget);
-    expect(
-      find.text('Rated Again on 1 of 4 reviews in 14 days'),
-      findsOneWidget,
-    );
+    expect(find.text('2-minute practice'), findsNothing);
     expect(find.text('Next topic'), findsNothing);
     expect(find.byKey(const Key('recall_stats_history_strip')), findsOneWidget);
     expect(find.byKey(const Key('recall_stats_session_strip')), findsNothing);
@@ -147,43 +137,34 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('60%'), findsOneWidget);
     expect(find.text('3 of 5 scheduled reviews remembered.'), findsOneWidget);
-    expect(
-      find.text('Rated Again on 1 of 4 reviews in 14 days'),
-      findsOneWidget,
-    );
+    expect(find.text('2-minute practice'), findsNothing);
     expect(api.reviewLoads, 1);
     expect(api.includedDeckIds, {1});
-    await expand(tester, 'Current session');
-    expect(find.text('11'), findsOneWidget);
+    expect(find.text('Current session'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets(
-    'closed sections handle independent failures before being opened',
-    (tester) async {
-      final api = _StatsApi()..failConcepts = true;
-      await pumpStats(tester, api);
-      api.dueCompleter.completeError(StateError('Forecast unavailable'));
-      await tester.pumpAndSettle();
-      expect(tester.takeException(), isNull);
-      expect(find.text('75%'), findsOneWidget);
-      expect(find.text('Could not load forecast.'), findsNothing);
-      expect(
-        find.byKey(
-          const ValueKey('stats_section_error_forecast'),
-          skipOffstage: false,
-        ),
-        findsOneWidget,
-      );
-      await expand(tester, 'Work ahead');
-      expect(find.text('Could not load forecast.'), findsOneWidget);
-      await expand(tester, 'Concepts to reinforce');
-      expect(find.text('Could not load concepts.'), findsOneWidget);
-      expect(find.text('2-minute practice'), findsNothing);
-      expect(find.byType(ReviewHeatmap), findsOneWidget);
-      expect(tester.takeException(), isNull);
-    },
-  );
+  testWidgets('open sections show independent failures', (tester) async {
+    final api = _StatsApi()..failConcepts = true;
+    await pumpStats(tester, api);
+    api.dueCompleter.completeError(StateError('Forecast unavailable'));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(find.text('75%'), findsOneWidget);
+    expect(find.text('Could not load forecast.'), findsOneWidget);
+    expect(
+      find.byKey(
+        const ValueKey('stats_section_error_forecast'),
+        skipOffstage: false,
+      ),
+      findsOneWidget,
+    );
+    expect(find.byType(ExpansionTile), findsNothing);
+    expect(find.text('Could not load concepts.'), findsOneWidget);
+    expect(find.text('2-minute practice'), findsNothing);
+    expect(find.byType(ReviewHeatmap), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets(
     'all Stats detail remains usable at 320px with double text size',
@@ -198,9 +179,8 @@ void main() {
         'Young and mature cards',
         'Work ahead',
         'Concepts to reinforce',
-        'Current session',
       ]) {
-        await expand(tester, title);
+        await tester.ensureVisible(find.text(title));
         expect(tester.takeException(), isNull, reason: title);
       }
       expect(find.text('Young'), findsOneWidget);

@@ -4,6 +4,7 @@ import '../data/recall_read_cache.dart';
 import '../domain/concept_attribution.dart';
 import '../domain/local_day.dart';
 import '../domain/stats_models.dart';
+import '../domain/study_day.dart';
 
 /// Owns the Stats screen's data access (via [RecallApi]) plus the pure
 /// transforms that shape it for the chart widgets. The transforms are static so
@@ -85,8 +86,13 @@ class StatsService {
         refresh: refresh,
       );
 
-  Future<List<ConceptPage>> loadConceptPages({bool refresh = false}) => _cache
-      .read('concept_pages', () => api.fetchConceptPages(), refresh: refresh);
+  Future<List<ConceptPage>> loadConceptPages({bool refresh = false}) =>
+      _cache.read(
+        'concept_pages',
+        () => api.fetchConceptPages(),
+        refresh: refresh,
+        keepLastSuccess: true,
+      );
 
   static DateTime dayOnly(DateTime d) => DateTime(d.year, d.month, d.day);
 
@@ -185,8 +191,8 @@ class StatsService {
     required DateTime now,
     int windowDays = 30,
   }) {
-    final todayDay = dayOnly(now);
-    final cutoff = _shiftDay(todayDay, -windowDays);
+    final todayDay = StudyDay.start(now);
+    final cutoff = todayDay.subtract(Duration(days: windowDays - 1));
     var total = 0, passed = 0;
     var youngTotal = 0, youngPassed = 0;
     var matureTotal = 0, maturePassed = 0;
@@ -194,9 +200,9 @@ class StatsService {
     // The API orders rows, but keeping this transform pure and order-safe makes
     // it usable with cached or test fixtures too. The previous review remains
     // available even when it falls outside the retention window.
-    final dayOf = LocalDayMemo();
+    final end = StudyDay.end(now);
     final ordered = List<ReviewLogEntry>.from(
-      reviews.where((r) => !dayOf(r.at).isAfter(todayDay)),
+      reviews.where((r) => r.at.isBefore(end)),
     );
     // The API already returns rows oldest-first; only sort when needed.
     if (!_isChronological(ordered)) {
@@ -284,8 +290,8 @@ class StatsService {
     int window = conceptWindowDays,
     int minReviews = conceptMinReviews,
   }) {
-    final todayDay = dayOnly(now);
-    final cutoff = _shiftDay(todayDay, -(window - 1));
+    final todayDay = StudyDay.start(now);
+    final cutoff = todayDay.subtract(Duration(days: window - 1));
 
     // guid -> node ids, parsed once from the tag strings.
     final guidNodes = <String, List<String>>{};
@@ -296,9 +302,9 @@ class StatsService {
 
     final reviews = <String, int>{};
     final again = <String, int>{};
-    final dayOf = LocalDayMemo();
+
     for (final r in reviewLog) {
-      final day = dayOf(r.at);
+      final day = StudyDay.start(r.at);
       if (day.isBefore(cutoff) || day.isAfter(todayDay)) continue;
       final guid = r.guid;
       if (guid == null) continue;
@@ -349,16 +355,16 @@ class StatsService {
     required DateTime today,
     int windowDays = 30,
   }) {
-    final todayDay = dayOnly(today);
-    final cutoff = _shiftDay(todayDay, -windowDays);
-    final dayOf = LocalDayMemo();
+    final todayDay = StudyDay.start(today);
+    final cutoff = todayDay.subtract(Duration(days: windowDays - 1));
+
     var total = 0;
     var retained = 0;
     // Streak spans the whole log, not the recall window: building the day-set
-    // from the windowed rows capped it at windowDays + 1.
+    // from the windowed rows capped it at windowDays.
     final days = <DateTime>{};
     for (final r in reviews) {
-      final day = dayOf(r.at);
+      final day = StudyDay.start(r.at);
       if (day.isAfter(todayDay)) continue;
       days.add(day);
       if (day.isBefore(cutoff)) continue;
@@ -380,13 +386,15 @@ class StatsService {
 
   static int _streak(Set<DateTime> days, DateTime today) {
     if (days.isEmpty) return 0;
-    final todayDay = dayOnly(today);
-    var cursor = days.contains(todayDay) ? todayDay : _shiftDay(todayDay, -1);
+    final todayDay = StudyDay.start(today);
+    var cursor = days.contains(todayDay)
+        ? todayDay
+        : todayDay.subtract(const Duration(days: 1));
     if (!days.contains(cursor)) return 0;
     var n = 0;
     while (days.contains(cursor)) {
       n++;
-      cursor = _shiftDay(cursor, -1);
+      cursor = cursor.subtract(const Duration(days: 1));
     }
     return n;
   }

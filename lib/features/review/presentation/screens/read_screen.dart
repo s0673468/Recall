@@ -71,7 +71,25 @@ class ReadScreenState extends State<ReadScreen> {
   @override
   void initState() {
     super.initState();
+    widget.store.completedRemediations.addListener(_onRead);
     _fetch();
+  }
+
+  void _onRead() => setState(_fetch);
+
+  @override
+  void didUpdateWidget(ReadScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.store != oldWidget.store) {
+      oldWidget.store.completedRemediations.removeListener(_onRead);
+      widget.store.completedRemediations.addListener(_onRead);
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.store.completedRemediations.removeListener(_onRead);
+    super.dispose();
   }
 
   void _fetch({bool refresh = false}) {
@@ -127,9 +145,9 @@ class ReadScreenState extends State<ReadScreen> {
 
   Future<void> _openPrimer(
     ConceptPage page,
-    List<ConceptNodeInfo> conceptNodes, {
-    bool remediation = false,
-  }) async {
+    List<ConceptNodeInfo> conceptNodes,
+  ) async {
+    unawaited(widget.store.primerOpened(page.nodeId));
     final openPrimer = widget.onOpenPrimer;
     if (openPrimer != null) {
       await openPrimer(page, conceptNodes);
@@ -141,9 +159,6 @@ class ReadScreenState extends State<ReadScreen> {
         ),
       );
     }
-    if (!remediation) return;
-    await widget.store.completeRemediation(page.nodeId);
-    if (mounted) setState(_fetch);
   }
 
   /// The Read tab searches by default; this opens the complete library list.
@@ -152,6 +167,7 @@ class ReadScreenState extends State<ReadScreen> {
     buildRecallPageRoute<void>(
       nativeIos: recallRunsAsNativeIos(),
       builder: (routeContext) => PrimerLibraryScreen(
+        store: widget.store,
         pages: data.conceptPages,
         conceptNodes: data.conceptNodes,
         feedbackByNode: _feedbackByNode,
@@ -221,7 +237,6 @@ class ReadScreenState extends State<ReadScreen> {
             queue: data.remediation,
             conceptNodes: data.conceptNodes,
             conceptPages: data.conceptPages,
-            readTodayPages: todayPages,
           );
           // Attribution groups by day, then title. Order the displayed rows by
           // their latest review time without changing shared attribution rules.
@@ -249,6 +264,7 @@ class ReadScreenState extends State<ReadScreen> {
               .take(kRecentReadingLimit)
               .toList();
           final recentTodayPages = newestPages
+              .where((page) => !recentRereadPages.contains(page))
               .take(kRecentReadingLimit - recentRereadPages.length)
               .toList();
           final pageByNode = {
@@ -356,13 +372,8 @@ class ReadScreenState extends State<ReadScreen> {
                       RemediationRows(
                         pages: recentRereadPages,
                         feedbackByNode: _feedbackByNode,
-                        onTap: (page) => unawaited(
-                          _openPrimer(
-                            page,
-                            data.conceptNodes,
-                            remediation: true,
-                          ),
-                        ),
+                        onTap: (page) =>
+                            unawaited(_openPrimer(page, data.conceptNodes)),
                       ),
                     if (recentRereadPages.isNotEmpty &&
                         recentTodayPages.isNotEmpty)

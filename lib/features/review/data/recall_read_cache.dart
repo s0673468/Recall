@@ -31,6 +31,7 @@ class RecallReadCache {
   final Duration maxAge;
   final DateTime Function() _clock;
   final Map<String, _CacheEntry> _entries = {};
+  final Map<String, Object?> _lastSuccess = {};
   int _reviewGeneration = 0;
 
   /// Returns the cached future for [key] when it is still fresh, otherwise
@@ -41,6 +42,7 @@ class RecallReadCache {
     Future<T> Function() load, {
     bool refresh = false,
     bool reviewDependent = false,
+    bool keepLastSuccess = false,
   }) {
     final now = _clock();
     final hit = _entries[key];
@@ -51,15 +53,27 @@ class RecallReadCache {
       return hit.future as Future<T>;
     }
     // A loader that throws synchronously still yields a failed future.
-    final future = Future<T>.sync(load);
-    final entry = _CacheEntry(future, now, _reviewGeneration);
-    _entries[key] = entry;
-    future.then<void>(
-      (_) {},
-      onError: (Object _) {
-        if (identical(_entries[key], entry)) _entries.remove(key);
+    late final _CacheEntry entry;
+    final future = Future<T>.sync(load).then<T>(
+      (value) {
+        if (keepLastSuccess && identical(_entries[key], entry)) {
+          _lastSuccess[key] = value;
+        }
+        return value;
+      },
+      onError: (Object error, StackTrace stack) {
+        if (identical(_entries[key], entry)) {
+          _entries.remove(key);
+          // Serve stale data once, without marking this request fresh.
+          if (keepLastSuccess && _lastSuccess.containsKey(key)) {
+            return _lastSuccess[key] as T;
+          }
+        }
+        Error.throwWithStackTrace(error, stack);
       },
     );
+    entry = _CacheEntry(future, now, _reviewGeneration);
+    _entries[key] = entry;
     return future;
   }
 
@@ -70,6 +84,7 @@ class RecallReadCache {
   /// Forget every entry, e.g. when the signed-in account changes.
   void clear() {
     _entries.clear();
+    _lastSuccess.clear();
     _reviewGeneration++;
   }
 }

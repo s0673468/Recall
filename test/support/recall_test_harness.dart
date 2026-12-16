@@ -641,9 +641,16 @@ class FakeRecallApi with FakeRecallPrefsMerge {
   @override
   Future<List<ConceptNodeInfo>> fetchConceptNodes() async => conceptNodes;
 
+  bool failPages = false;
+  List<ReviewCard> practiceCards = [];
+  @override
+  Future<List<ReviewCard>> fetchPracticeCards(Set<int> ids) async =>
+      practiceCards.where((card) => ids.contains(card.id)).toList();
+
   @override
   Future<List<ConceptPage>> fetchConceptPages() async {
     conceptPageReads++;
+    if (failPages) throw StateError("offline");
     return conceptPages;
   }
 

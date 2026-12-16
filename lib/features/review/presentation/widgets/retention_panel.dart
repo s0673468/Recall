@@ -51,65 +51,54 @@ class RetentionPanel extends StatelessWidget {
           ...[
             _overall(context),
             const SizedBox(height: (3 * HsSpace.grid)),
-            ExpansionTile(
-              key: const PageStorageKey('recall_retention_cohorts'),
-              maintainState: true,
-              tilePadding: EdgeInsets.zero,
-              childrenPadding: const EdgeInsets.only(
-                bottom: (3 * HsSpace.grid),
+            _placeholder(
+              Text(
+                'Young and mature cards',
+                style: Theme.of(context).textTheme.bodySmall,
               ),
-              enabled: !loading,
-              title: _placeholder(
-                Text(
-                  'Young and mature cards',
-                  style: Theme.of(context).textTheme.bodySmall,
+            ),
+            if (summary.hasCohorts)
+              LayoutBuilder(
+                builder: (context, constraints) {
+                  final narrow =
+                      constraints.maxWidth < 320 ||
+                      MediaQuery.textScalerOf(context).scale(14) > 18;
+                  final cohorts = [
+                    _cohort(
+                      context,
+                      'Young',
+                      summary.youngPassed,
+                      summary.youngTotal,
+                    ),
+                    _cohort(
+                      context,
+                      'Mature',
+                      summary.maturePassed,
+                      summary.matureTotal,
+                    ),
+                  ];
+                  if (narrow) {
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: cohorts,
+                    );
+                  }
+                  return Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      for (final cohort in cohorts) Expanded(child: cohort),
+                    ],
+                  );
+                },
+              )
+            else
+              const Padding(
+                padding: EdgeInsets.only(bottom: (3 * HsSpace.grid)),
+                child: Text(
+                  'Young/mature split needs more interval history.',
+                  style: TextStyle(color: HsColors.textMuted),
                 ),
               ),
-              children: [
-                if (summary.hasCohorts)
-                  LayoutBuilder(
-                    builder: (context, constraints) {
-                      final narrow =
-                          constraints.maxWidth < 320 ||
-                          MediaQuery.textScalerOf(context).scale(14) > 18;
-                      final cohorts = [
-                        _cohort(
-                          context,
-                          'Young',
-                          summary.youngPassed,
-                          summary.youngTotal,
-                        ),
-                        _cohort(
-                          context,
-                          'Mature',
-                          summary.maturePassed,
-                          summary.matureTotal,
-                        ),
-                      ];
-                      if (narrow) {
-                        return Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: cohorts,
-                        );
-                      }
-                      return Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          for (final cohort in cohorts) Expanded(child: cohort),
-                        ],
-                      );
-                    },
-                  )
-                else
-                  const Padding(
-                    padding: EdgeInsets.only(bottom: (3 * HsSpace.grid)),
-                    child: Text(
-                      'Young/mature split needs more interval history.',
-                      style: TextStyle(color: HsColors.textMuted),
-                    ),
-                  ),
-              ],
-            ),
           ],
         ],
       ),

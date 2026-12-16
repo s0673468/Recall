@@ -208,7 +208,7 @@ void main() {
     },
   );
 
-  testWidgets('reading error retry restores the query and matching layout', (
+  testWidgets('failed primer refresh keeps the query and matching layout', (
     tester,
   ) async {
     final api = _Api();
@@ -230,9 +230,10 @@ void main() {
     api.fail = true;
     unawaited(key.currentState!.reload(refresh: true));
     await tester.pumpAndSettle();
-    expect(find.text('Could not load reading'), findsOneWidget);
+    expect(find.text('Could not load reading'), findsNothing);
+    expect(find.byType(PrimerRow), findsOneWidget);
     api.fail = false;
-    await tester.tap(find.byKey(const Key('recall_read_retry')));
+    unawaited(key.currentState!.reload(refresh: true));
     await tester.pumpAndSettle();
     expect(tester.widget<TextField>(_search).controller!.text, _pages[3].title);
     expect(find.byType(PrimerRow), findsOneWidget);

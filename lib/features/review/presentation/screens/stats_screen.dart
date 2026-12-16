@@ -7,6 +7,7 @@ import '../../application/review_controller.dart';
 import '../../application/stats_service.dart';
 import '../../data/recall_api.dart';
 import '../../domain/stats_models.dart';
+import '../../domain/study_day.dart';
 import '../widgets/concept_retention_panel.dart';
 import '../widgets/concept_practice.dart';
 import '../widgets/due_forecast_chart.dart';
@@ -51,6 +52,7 @@ class StatsScreenState extends State<StatsScreen> {
   late Future<List<ReviewLogEntry>> _reviewLog;
   late Future<List<DateTime>> _dueDates;
   late Future<_ConceptInputs> _conceptData;
+  int _practiceRevision = 0;
   int _retentionWindow = 30;
 
   @override
@@ -92,7 +94,10 @@ class StatsScreenState extends State<StatsScreen> {
   /// Tab revisits reuse fresh shared data; pull-to-refresh forces a network
   /// read of every section.
   Future<void> reload({bool refresh = false}) async {
-    setState(() => _fetch(refresh: refresh));
+    setState(() {
+      _fetch(refresh: refresh);
+      _practiceRevision++;
+    });
     await Future.wait([
       _reviewLog.catchError((_) => <ReviewLogEntry>[]),
       _dueDates.catchError((_) => <DateTime>[]),
@@ -136,7 +141,7 @@ class StatsScreenState extends State<StatsScreen> {
   Widget build(BuildContext context) {
     final today = widget.clock();
     // Every transform below depends on the calendar day only.
-    final day = StatsService.dayOnly(today);
+    final day = (StatsService.dayOnly(today), StudyDay.start(today));
     ({List<NodeRetention> ranked, int notEnoughData, int coveredNodeCount})
     concepts(_ConceptInputs data) => _derive(
       'concepts',
@@ -157,9 +162,6 @@ class StatsScreenState extends State<StatsScreen> {
     );
     return RefreshIndicator(
       onRefresh: () => reload(refresh: true),
-      // Eagerly build the small set of sections. Together with maintainState,
-      // this attaches every FutureBuilder while its disclosure is closed, so
-      // an independent fetch failure always has a listener.
       child: SingleChildScrollView(
         physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.fromLTRB(
@@ -219,31 +221,19 @@ class StatsScreenState extends State<StatsScreen> {
                 );
               },
             ),
-            // The full disclosure below owns the loading and error states.
-            FutureBuilder<_ConceptInputs>(
-              future: _conceptData,
-              builder: (context, snapshot) {
-                final data = snapshot.data;
-                if (snapshot.connectionState != ConnectionState.done ||
-                    data == null) {
-                  return const SizedBox.shrink();
-                }
-                return ConceptPractice(
-                  ranked: concepts(data).ranked,
-                  pages: data.pages,
-                  nodes: data.nodes,
-                );
-              },
+            PracticeSection(
+              api: widget.api,
+              controller: widget.controller,
+              now: today,
+              refreshKey: _practiceRevision,
             ),
             const SizedBox(height: HsSpace.titleToContent),
             if (AppSwitcher.isSupported) ...[
               const Divider(height: HsStroke.rule),
               const AppSwitcher(current: HealthWebApp.recall),
             ],
-            _disclosure(
-              id: 'activity',
+            _section(
               title: 'Activity',
-              initiallyExpanded: true,
               child: _asyncSection<List<ReviewLogEntry>>(
                 future: _reviewLog,
                 label: 'heatmap',
@@ -269,8 +259,7 @@ class StatsScreenState extends State<StatsScreen> {
                 },
               ),
             ),
-            _disclosure(
-              id: 'forecast',
+            _section(
               title: 'Work ahead',
               child: _asyncSection<List<DateTime>>(
                 future: _dueDates,
@@ -285,8 +274,7 @@ class StatsScreenState extends State<StatsScreen> {
                 ),
               ),
             ),
-            _disclosure(
-              id: 'concepts',
+            _section(
               title: 'Concepts to reinforce',
               child: _asyncSection<_ConceptInputs>(
                 future: _conceptData,
@@ -307,52 +295,20 @@ class StatsScreenState extends State<StatsScreen> {
                 },
               ),
             ),
-            _disclosure(
-              id: 'session',
-              title: 'Current session',
-              child: ListenableBuilder(
-                listenable: widget.controller,
-                builder: (context, _) {
-                  final s = widget.controller.state;
-                  return HouseStatStrip(
-                    key: const Key('recall_stats_session_strip'),
-                    stats: [
-                      HouseStat(
-                        caption: 'Reviewed',
-                        value: HouseFormat.count(s.reviewedThisSession),
-                      ),
-                      HouseStat(
-                        caption: 'Due now',
-                        value: HouseFormat.count(s.dueRemaining),
-                      ),
-                      HouseStat(
-                        caption: 'New left',
-                        value: HouseFormat.count(s.newRemaining),
-                      ),
-                    ],
-                  );
-                },
-              ),
-            ),
           ],
         ),
       ),
     );
   }
 
-  Widget _disclosure({
-    required String id,
-    required String title,
-    required Widget child,
-    bool initiallyExpanded = false,
-  }) => ExpansionTile(
-    key: PageStorageKey('recall_stats_disclosure_$id'),
-    maintainState: true,
-    initiallyExpanded: initiallyExpanded,
-    tilePadding: EdgeInsets.zero,
-    childrenPadding: const EdgeInsets.only(bottom: (6 * HsSpace.grid)),
-    title: Text(title),
-    children: [child],
+  Widget _section({required String title, required Widget child}) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      const SizedBox(height: HsSpace.betweenSections),
+      HouseSectionLabel(title),
+      const SizedBox(height: HsSpace.titleToContent),
+      child,
+    ],
   );
 
   /// A section that resolves its own future with isolated loading + error

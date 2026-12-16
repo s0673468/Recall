@@ -70,7 +70,6 @@ class _DesktopReadingPaneState extends State<DesktopReadingPane> {
     ConceptPage page,
     List<ConceptNodeInfo> conceptNodes,
   ) {
-    // Existing Read behavior completes remediation only when reading returns.
     _readingFinished?.complete();
     final finished = Completer<void>();
     _readingFinished = finished;
@@ -92,7 +91,6 @@ class _DesktopReadingPaneState extends State<DesktopReadingPane> {
   @override
   void dispose() {
     widget.controller.removeListener(_onReviewChanged);
-    // Do not finish a remediation read when the entire workspace is disposed.
     _focusNode.dispose();
     super.dispose();
   }

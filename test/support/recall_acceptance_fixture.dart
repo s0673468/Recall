@@ -558,6 +558,10 @@ class SanitizedRecallApi extends RecallApi with FakeRecallPrefsMerge {
   }
 
   @override
+  Future<List<ReviewCard>> fetchPracticeCards(Set<int> ids) async =>
+      dataset.cards.where((card) => ids.contains(card.id)).toList();
+
+  @override
   Future<List<ConceptPage>> fetchConceptPages() async {
     _requireOnline();
     if (_empty) return const <ConceptPage>[];

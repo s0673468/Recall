@@ -16,6 +16,39 @@ import 'package:health_anki_flutter/features/review/presentation/widgets/card_fa
 import 'package:health_anki_flutter/features/review/presentation/widgets/concept_retention_panel.dart';
 
 void main() {
+  test(
+    'practice selects only requested, active cards regardless of due date',
+    () async {
+      final client = SupabaseClient(
+        'https://example.supabase.co',
+        'anon-key',
+        httpClient: MockClient((request) async {
+          expect(request.method, 'GET');
+          expect(request.url.path, '/rest/v1/cards');
+          expect(request.url.queryParameters, containsPair('id', 'in.(1,2)'));
+          expect(
+            request.url.queryParameters,
+            containsPair('deleted', 'eq.false'),
+          );
+          expect(
+            request.url.queryParameters,
+            containsPair('suspended', 'eq.false'),
+          );
+          expect(request.url.queryParameters, isNot(contains('due')));
+          return http.Response(
+            '[]',
+            200,
+            request: request,
+            headers: {'content-type': 'application/json'},
+          );
+        }),
+        authOptions: const AuthClientOptions(autoRefreshToken: false),
+      );
+      addTearDown(client.dispose);
+      expect(await RecallApi(client).fetchPracticeCards({2, 1}), isEmpty);
+    },
+  );
+
   group('RecallApi.fetchConceptPages', () {
     test('selects the primer fields from concept_pages', () async {
       late Uri requestedUri;
@@ -64,7 +97,7 @@ void main() {
       );
     });
 
-    test('returns empty when PostgREST reports a missing table', () async {
+    test('throws when PostgREST reports a missing table', () async {
       final client = SupabaseClient(
         'https://example.supabase.co',
         'anon-key',
@@ -87,7 +120,7 @@ void main() {
 
       await expectLater(
         RecallApi(client).fetchConceptPages(),
-        completion(isEmpty),
+        throwsA(isA<PostgrestException>()),
       );
     });
   });

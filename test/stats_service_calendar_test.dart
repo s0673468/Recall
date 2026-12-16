@@ -47,14 +47,30 @@ void main() {
     });
   }
 
-  test('retention window begins at local midnight after autumn transition', () {
-    final retention = StatsService.computeRetention(
-      [ReviewLogEntry(at: DateTime(2026, 11, 1, 0, 30), rating: 3)],
-      now: DateTime(2026, 11, 2),
-      windowDays: 1,
-    );
-    expect(retention.total, 1);
-  });
+  for (final window in [1, 14, 30, 90]) {
+    test('exactly $window São Paulo dates at both midnight boundaries', () {
+      final now = DateTime.utc(2026, 11, 2, 3);
+      final start = now.subtract(Duration(days: window - 1));
+      final end = now.add(const Duration(days: 1));
+      const tick = Duration(microseconds: 1);
+      final log = [
+        ReviewLogEntry(at: start.subtract(tick), rating: 1),
+        ReviewLogEntry(at: start, rating: 3),
+        ReviewLogEntry(at: end.subtract(tick), rating: 3),
+        ReviewLogEntry(at: end, rating: 1),
+      ];
+      final retention = StatsService.computeRetention(
+        log,
+        now: now,
+        windowDays: window,
+      );
+      final tiles = StatsService.tileStats(log, today: now, windowDays: window);
+      expect(retention.total, 2);
+      expect(retention.passed, 2);
+      expect(tiles.reviews, 2);
+      expect(tiles.recall, '100%');
+    });
+  }
 
   test(
     'concept window includes its full first local day after autumn shift',

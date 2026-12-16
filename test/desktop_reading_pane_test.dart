@@ -209,21 +209,18 @@ void main() {
     expect(controller.state.reviewedThisSession, 0);
   });
 
-  testWidgets(
-    'reread finishes in the existing local remediation queue on back',
-    (tester) async {
-      await pumpPane(tester, rereadNodeIds: ['models']);
-      await tester.tap(find.text('Reread: Generalization'));
-      await tester.pumpAndSettle();
-      expect(await store.remediationQueue(), hasLength(1));
-      await tester.tap(find.byKey(const Key('recall_reading_back')));
-      await tester.pumpAndSettle();
-      expect(await store.remediationQueue(), isEmpty);
-      expect(store.completions, 1);
-      controller.notifyListeners();
-      await tester.pumpAndSettle();
-      expect(store.completions, 1);
-      expect(find.text('Reread: Generalization'), findsNothing);
-    },
-  );
+  testWidgets('reread clears on opening the page', (tester) async {
+    await pumpPane(tester, rereadNodeIds: ['models']);
+    await tester.tap(find.text('Reread: Generalization'));
+    await tester.pumpAndSettle();
+    expect(await store.remediationQueue(), isEmpty);
+    await tester.tap(find.byKey(const Key('recall_reading_back')));
+    await tester.pumpAndSettle();
+    expect(await store.remediationQueue(), isEmpty);
+    expect(store.completions, 1);
+    controller.notifyListeners();
+    await tester.pumpAndSettle();
+    expect(store.completions, 1);
+    expect(find.text('Reread: Generalization'), findsNothing);
+  });
 }

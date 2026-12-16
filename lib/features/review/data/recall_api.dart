@@ -1323,9 +1323,8 @@ class RecallApi implements ReviewReplayGateway {
     ];
   }
 
-  /// Read-only concept primers. The table is deployed independently of this
-  /// client, so any PostgREST failure is treated as "no primers available".
-  /// This keeps the feature entirely absent until the table is ready.
+  /// Read-only concept primers. Propagate failures so the shared cache can
+  /// distinguish an unavailable library from a successful empty result.
   ///
   /// `extra_figures` (migration 009) may not be deployed yet: when the full
   /// select fails, the pre-009 select is retried once so primers never
@@ -1338,11 +1337,7 @@ class RecallApi implements ReviewReplayGateway {
     try {
       rows = await client.from('concept_pages').select(select);
     } on PostgrestException {
-      try {
-        rows = await client.from('concept_pages').select(legacySelect);
-      } on PostgrestException {
-        return const [];
-      }
+      rows = await client.from('concept_pages').select(legacySelect);
     }
     return [
       for (final r in rows)
@@ -1355,6 +1350,22 @@ class RecallApi implements ReviewReplayGateway {
           updatedAt: DateTime.parse(r['updated_at'] as String),
         ),
     ];
+  }
+
+  /// Read the missed cards even when they are no longer due.
+  Future<List<ReviewCard>> fetchPracticeCards(Set<int> ids) async {
+    final cards = <ReviewCard>[];
+    final ordered = ids.toList()..sort();
+    for (var i = 0; i < ordered.length; i += 100) {
+      final rows = await client
+          .from('cards')
+          .select(_cardSelect)
+          .eq('deleted', false)
+          .eq('suspended', false)
+          .inFilter('id', ordered.skip(i).take(100).toList());
+      cards.addAll(rows.map(ReviewCard.fromRow));
+    }
+    return cards;
   }
 
   /// Upcoming due dates (local) for scheduled (non-new) cards — powers the due

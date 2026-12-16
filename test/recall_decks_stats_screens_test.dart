@@ -190,7 +190,6 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await _openStatsDetails(tester, 'forecast');
       await tester.dragUntilVisible(
         find.byType(DueForecastChart),
         find.byType(Scrollable).first,
@@ -226,7 +225,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Supporting query failures stay isolated, including before disclosure.
+      // Supporting query failures stay isolated.
       expect(find.byKey(const Key('recall_retention_hero')), findsOneWidget);
       expect(
         find.byKey(const Key('recall_stats_history_strip')),
@@ -234,23 +233,9 @@ void main() {
       );
       expect(find.byType(ReviewHeatmap), findsOneWidget);
       expect(tester.takeException(), isNull);
-      await _openStatsDetails(tester, 'session');
-      expect(
-        find.byKey(const Key('recall_stats_session_strip')),
-        findsOneWidget,
-      );
-      await _openStatsDetails(tester, 'forecast');
+      expect(find.byKey(const Key('recall_stats_session_strip')), findsNothing);
       expect(find.text('Could not load forecast.'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
   });
-}
-
-Future<void> _openStatsDetails(WidgetTester tester, String section) async {
-  final tile = find.byKey(PageStorageKey('recall_stats_disclosure_$section'));
-  await tester.ensureVisible(tile);
-  await tester.tap(
-    find.descendant(of: tile, matching: find.byType(ListTile)).first,
-  );
-  await tester.pumpAndSettle();
 }

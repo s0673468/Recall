@@ -279,7 +279,7 @@ void main() {
       expect(await store.remediationQueue(), isEmpty);
     });
 
-    testWidgets('does not reread a primer already attributed today', (
+    testWidgets('Reread takes priority over a synced recent review', (
       tester,
     ) async {
       final page = ConceptPage(
@@ -305,10 +305,39 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('Reread: Vector geometry primer'), findsNothing);
-      expect(find.text('Vector geometry primer'), findsOneWidget);
+      expect(find.text('Reread: Vector geometry primer'), findsOneWidget);
+      expect(find.text('Vector geometry primer'), findsNothing);
     });
   });
+
+  test(
+    'failed library refresh retains last success, retries and respects sign-out',
+    () async {
+      final api = FakeRecallApi(const []);
+      final cache = RecallReadCache.of(api);
+      final service = StatsService(api);
+      api.conceptPages = [
+        ConceptPage(
+          nodeId: 'a',
+          title: 'A',
+          bodyHtml: 'Read',
+          updatedAt: DateTime.utc(2026),
+        ),
+      ];
+      final pages = await service.loadConceptPages();
+      api.failPages = true;
+      expect(await service.loadConceptPages(refresh: true), same(pages));
+      expect(await service.loadConceptPages(), same(pages));
+      expect(api.conceptPageReads, 3);
+      api.failPages = false;
+      api.conceptPages = [];
+      expect(await service.loadConceptPages(), isEmpty);
+      api.failPages = true;
+      expect(await service.loadConceptPages(refresh: true), isEmpty);
+      cache.clear();
+      await expectLater(service.loadConceptPages(), throwsStateError);
+    },
+  );
 
   group('Shared read cache', () {
     Future<ReviewController> pumpShell(
