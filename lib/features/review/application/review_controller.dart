@@ -1463,6 +1463,14 @@ class ReviewController extends ChangeNotifier {
         if (!card.contentRevalidationPending) card,
     ];
     if (!catchUp.isActive) return [...revalidations, ...ordinary];
+    // Show a small selected deck in full while keeping the shared plan
+    // active so its ratings and Undo still update today's progress.
+    if (!catchUp.capsQueue(_state.deckFilter)) {
+      return [
+        ...revalidations,
+        ...BacklogCatchUp.orderDue(ordinary, engine, now: clock()),
+      ];
+    }
     // New cards stay behind the existing due-card gate while a catch-up plan
     // is active; no new-card limit or server query is changed.
     return [

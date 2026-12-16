@@ -12,10 +12,9 @@ import 'package:health_anki_flutter/features/review/data/models.dart';
 
 import 'support/recall_acceptance_fixture.dart';
 
-// Local calendar times keep the midnight boundary independent of the host's
-// timezone. The cards, account and transport are all invented fixture data.
-final _beforeMidnight = DateTime(2026, 10, 13, 23, 59);
-final _afterMidnight = DateTime(2026, 10, 14, 0, 1);
+// São Paulo midnight is 03:00 UTC, independent of the host's time zone.
+final _beforeMidnight = DateTime.utc(2026, 10, 14, 2, 59);
+final _afterMidnight = DateTime.utc(2026, 10, 14, 3, 1);
 const _waitLimit = Duration(seconds: 5);
 
 class _SharedPreferencesStub extends InMemorySharedPreferencesStore {

@@ -112,6 +112,7 @@ void main() {
       expect(engine.reviewsPerDay(cards, .95), greaterThan(10));
       expect(engine.reviewsPerDay(cards, .8), lessThan(10));
       expect(engine.reviewsPerDay([.1, 1e6, 0], .9), 1 + 1 / 36500);
+      expect(engine.reviewsPerDay([double.maxFinite], .8), 1 / 36500);
       expect(engine.desiredRetention, .93);
     },
   );

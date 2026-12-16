@@ -427,7 +427,7 @@ class StudyScreen extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         header,
-                        if (plan.isActive && plan.dueCount > 0)
+                        if (plan.capsQueue(s.deckFilter) && plan.dueCount > 0)
                           Text(
                             planLine(),
                             style: Theme.of(context).textTheme.bodySmall,
@@ -456,7 +456,7 @@ class StudyScreen extends StatelessWidget {
                     key: ValueKey('study_card_${card.id}'),
                     children: [
                       header,
-                      if (plan.isActive && plan.dueCount > 0)
+                      if (plan.capsQueue(s.deckFilter) && plan.dueCount > 0)
                         Text(
                           planLine(),
                           style: Theme.of(context).textTheme.bodySmall,
@@ -926,7 +926,7 @@ Future<void> _showSessionOptions(
     context,
     nativeIos: nativeIos,
     title: 'Your session',
-    message: plan.isActive
+    message: plan.capsQueue(state.deckFilter)
         ? 'Catch-up · ${plan.remainingToday} cards left today.'
         : '${state.dueRemaining} due cards · ${state.newRemaining} new',
     actions: [
@@ -936,7 +936,7 @@ Future<void> _showSessionOptions(
           label: 'Start catch-up',
           icon: Icons.play_arrow_outlined,
         ),
-      if (plan.isActive || plan.isEligible)
+      if (plan.capsQueue(state.deckFilter) || plan.isEligible)
         (
           value: 'all',
           label: 'Review all due cards',

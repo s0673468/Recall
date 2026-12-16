@@ -1,3 +1,4 @@
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fsrs/fsrs.dart' show Rating;
 import 'package:shared_preferences/shared_preferences.dart';
@@ -8,6 +9,7 @@ import 'package:health_anki_flutter/features/review/application/review_controlle
 import 'package:health_anki_flutter/features/review/data/catch_up_state.dart';
 import 'package:health_anki_flutter/features/review/data/local_review_store.dart';
 import 'package:health_anki_flutter/features/review/data/models.dart';
+import 'package:health_anki_flutter/features/review/presentation/screens/study_screen.dart';
 
 import 'support/recall_test_harness.dart';
 
@@ -167,6 +169,69 @@ void main() {
         expect((await controller.store.loadCatchUpState()).completedToday, 4);
       },
     );
+
+    testWidgets('small deck shows its cards without a shared finish date', (
+      tester,
+    ) async {
+      final store = LocalReviewStore();
+      await store.saveCatchUpState(
+        const CatchUpLocalState(
+          mode: CatchUpMode.active,
+          dayKey: '2026-08-05',
+          completedToday: BacklogCatchUp.dailyCap,
+          deckStream: 'all',
+        ),
+      );
+      final controller = _controller(
+        FakeRecallApi(_cards(), decks: _decks),
+        store: store,
+      );
+      await controller.load(deckId: _smallDeck);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: StudyScreen(controller: controller, nativeIos: false),
+          ),
+        ),
+      );
+      expect(find.text('Show answer'), findsOneWidget);
+      expect(find.textContaining('clears it by'), findsNothing);
+      await tester.tap(find.byTooltip('Session options'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('2 due cards'), findsOneWidget);
+    });
+
+    for (final count in [
+      2,
+      BacklogCatchUp.dailyCap,
+      BacklogCatchUp.dailyCap + 1,
+    ]) {
+      test('after the daily cap, opening a deck with $count due', () async {
+        const cap = BacklogCatchUp.dailyCap;
+        final store = LocalReviewStore();
+        await store.saveCatchUpState(
+          const CatchUpLocalState(
+            mode: CatchUpMode.active,
+            dayKey: '2026-08-05',
+            completedToday: cap,
+            deckStream: 'all',
+          ),
+        );
+        final api = FakeRecallApi(_cards(smallDue: count), decks: _decks);
+        final controller = _controller(api, store: store);
+        await controller.load();
+        expect(controller.state.queue, isEmpty);
+
+        await controller.selectDeck(_smallDeck);
+        expect(controller.state.queue, hasLength(count <= cap ? count : 0));
+        if (count == 2) {
+          await _rate(controller, 2);
+          await controller.selectDeck(null);
+          expect(controller.state.catchUp.completedToday, cap + 2);
+          expect(controller.state.queue, isEmpty);
+        }
+      });
+    }
 
     test('undo in a new-only deck does not wipe active progress', () async {
       final api = FakeRecallApi(_cards(), decks: _decks);
