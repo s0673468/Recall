@@ -658,6 +658,7 @@ class ReviewController extends ChangeNotifier {
     _aheadSession = false;
     _flagNoticeTimer?.cancel();
     _flagNotice = null;
+    _upcomingDue = null;
   }
 
   String _authMessage(Object e) {
@@ -752,10 +753,11 @@ class ReviewController extends ChangeNotifier {
     return view;
   }
 
-  /// Due times of scheduled automatic-deck cards, read once per owner and
-  /// study day so the catch-up finish date can count cards that come due
-  /// meanwhile. Memory only; never persisted or sent anywhere.
-  ({String? ownerScope, String dayKey, List<DateTime> due})? _upcomingDue;
+  /// Due times of scheduled automatic-deck cards with their deck, read once
+  /// per session and study day so the catch-up finish date can count cards
+  /// that come due meanwhile. Memory only; never persisted or sent anywhere.
+  ({String? ownerScope, String dayKey, List<({int deckId, DateTime due})> due})?
+  _upcomingDue;
 
   /// Decks admitted to the normal all-decks stream by the latest deck read.
   /// A direct deck selection bypasses this set so optional curricula remain
@@ -1008,6 +1010,13 @@ class ReviewController extends ChangeNotifier {
         final decks = await decksFuture;
         return _fetchGlobalDueSnapshot(automaticReviewDeckIds(decks));
       }();
+      // Display only and off the critical path: the first card never waits
+      // for it. It never throws.
+      final upcomingDueRead = _refreshUpcomingDue(
+        decks: decksFuture,
+        globalDue: globalDueFuture,
+        hidden: hiddenFuture,
+      );
       final results = await Future.wait<Object?>([
         _refreshFsrsSettings(loadToken),
         decksFuture,
@@ -1016,12 +1025,6 @@ class ReviewController extends ChangeNotifier {
         _fetchRecentReviews(),
         hiddenFuture,
         refetchFuture,
-        _refreshUpcomingDue(
-          loadToken: loadToken,
-          decks: decksFuture,
-          globalDue: globalDueFuture,
-          hidden: hiddenFuture,
-        ),
       ]);
       if (loadToken != _loadSequence) return; // superseded by a newer load
       final decks = results[1] as List<DeckRow>;
@@ -1147,6 +1150,12 @@ class ReviewController extends ChangeNotifier {
           ),
         );
       }
+      final sessionGeneration = _sessionSetupGeneration;
+      unawaited(
+        upcomingDueRead.then(
+          (_) => _showUpcomingDue(loadToken, sessionGeneration),
+        ),
+      );
       // Persist off the critical path — the UI shouldn't wait on storage.
       unawaited(
         _saveSnapshotQuietly(
@@ -1626,35 +1635,53 @@ class ReviewController extends ChangeNotifier {
   }
 
   /// Best effort: a failure or a slow read leaves the finish date counting
-  /// only the cards already waiting, as before. Skipped unless the backlog is
-  /// big enough for the catch-up plan line to show at all.
+  /// only the cards already waiting, as before. Read while a plan is running
+  /// (its line shows at any size) or when the backlog is big enough to start
+  /// one. Never throws.
   Future<void> _refreshUpcomingDue({
-    required int loadToken,
     required Future<List<DeckRow>> decks,
     required Future<({int count, DateTime updatedAt})?> globalDue,
     required Future<void> hidden,
   }) async {
+    // The API session changes before the store claims a new owner, so the
+    // session generation, not the owner scope, proves the read is still ours.
+    final generation = _sessionSetupGeneration;
+    final ownerScope = store.activeOwnerScope;
+    final dayKey = BacklogCatchUp.dayKey(clock());
+    var timedOut = false;
     try {
-      final ownerScope = store.activeOwnerScope;
-      final dayKey = BacklogCatchUp.dayKey(clock());
       final cached = _upcomingDue;
       if (cached != null &&
           cached.ownerScope == ownerScope &&
           cached.dayKey == dayKey) {
         return;
       }
-      final due = await globalDue;
-      if (due == null || due.count <= BacklogCatchUp.thresholdFloor) return;
+      final dueCount = (await globalDue)?.count;
+      if ((dueCount == null || dueCount <= BacklogCatchUp.thresholdFloor) &&
+          (await store.loadCatchUpState()).mode != CatchUpMode.active) {
+        return;
+      }
       final automaticDeckIds = automaticReviewDeckIds(await decks);
       await hidden;
-      if (loadToken != _loadSequence) return;
+      if (generation != _sessionSetupGeneration) return;
       final dates = await api
-          .fetchDueDates(
+          .fetchDeckDueDates(
             includedDeckIds: automaticDeckIds,
             excludeCardIds: _hiddenCardIds,
+            stopped: () =>
+                timedOut || _disposed || generation != _sessionSetupGeneration,
           )
-          .timeout(const Duration(seconds: 4));
-      if (store.activeOwnerScope != ownerScope) return;
+          .timeout(
+            const Duration(seconds: 4),
+            onTimeout: () {
+              timedOut = true; // stops the paging, not just the wait
+              throw TimeoutException('upcoming due dates');
+            },
+          );
+      if (generation != _sessionSetupGeneration ||
+          store.activeOwnerScope != ownerScope) {
+        return;
+      }
       _upcomingDue = (
         ownerScope: ownerScope,
         dayKey: dayKey,
@@ -1665,14 +1692,37 @@ class ReviewController extends ChangeNotifier {
     }
   }
 
+  /// The read finished after [loadToken] published its catch-up view: update
+  /// only that view's estimate, and only while the load and session that
+  /// started it are still current.
+  void _showUpcomingDue(int loadToken, int generation) {
+    if (loadToken != _loadSequence || generation != _sessionSetupGeneration) {
+      return;
+    }
+    final view = _state.catchUp;
+    if (view.dueCount == 0) return;
+    final upcoming = _upcomingDueAfter(clock());
+    if (listEquals(view.upcomingDue, upcoming)) return;
+    final next = view.copyWith(upcomingDue: upcoming);
+    final day = _catchUpViewDays[view];
+    if (day != null) _catchUpViewDays[next] = day;
+    _set(_state.copyWith(catchUp: next));
+  }
+
+  /// Today's read only, and with a deck selected only that deck's cards, as
+  /// the pile it is added to.
   List<DateTime> _upcomingDueAfter(DateTime now) {
     final cached = _upcomingDue;
-    if (cached == null || cached.ownerScope != store.activeOwnerScope) {
+    if (cached == null ||
+        cached.ownerScope != store.activeOwnerScope ||
+        cached.dayKey != BacklogCatchUp.dayKey(now)) {
       return const [];
     }
+    final deckId = _state.deckFilter;
     return [
-      for (final due in cached.due)
-        if (due.isAfter(now)) due,
+      for (final card in cached.due)
+        if ((deckId == null || card.deckId == deckId) && card.due.isAfter(now))
+          card.due,
     ];
   }
 

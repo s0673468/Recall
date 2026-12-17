@@ -1413,6 +1413,43 @@ class RecallApi implements ReviewReplayGateway {
     Set<int> excludeCardIds = const {},
   }) async {
     if (includedDeckIds != null && includedDeckIds.isEmpty) return const [];
+    final rows = await _fetchDueRows(includedDeckIds: includedDeckIds);
+    return [
+      for (final r in rows)
+        if (r['due'] != null &&
+            !excludeCardIds.contains((r['id'] as num?)?.toInt()))
+          DateTime.parse(r['due'] as String).toLocal(),
+    ];
+  }
+
+  /// The same due dates with each card's deck, for the study screen's
+  /// catch-up estimate. [stopped] is checked before every page: once it
+  /// returns true the read throws instead of paging on.
+  Future<List<({int deckId, DateTime due})>> fetchDeckDueDates({
+    required Set<int> includedDeckIds,
+    Set<int> excludeCardIds = const {},
+    bool Function()? stopped,
+  }) async {
+    if (includedDeckIds.isEmpty) return const [];
+    final rows = await _fetchDueRows(
+      includedDeckIds: includedDeckIds,
+      stopped: stopped,
+    );
+    return [
+      for (final r in rows)
+        if (r['due'] != null &&
+            !excludeCardIds.contains((r['id'] as num?)?.toInt()))
+          (
+            deckId: ((r['notes'] as Map)['deck_id'] as num).toInt(),
+            due: DateTime.parse(r['due'] as String).toLocal(),
+          ),
+    ];
+  }
+
+  Future<List<Map<String, dynamic>>> _fetchDueRows({
+    Set<int>? includedDeckIds,
+    bool Function()? stopped,
+  }) async {
     final select = includedDeckIds == null
         ? 'id,due'
         : 'id,due,notes!inner(deck_id)';
@@ -1420,6 +1457,9 @@ class RecallApi implements ReviewReplayGateway {
     DateTime? afterDue;
     int? afterId;
     while (true) {
+      if (stopped?.call() ?? false) {
+        throw StateError('Due-date read stopped');
+      }
       var query = client
           .from('cards')
           .select(select)
@@ -1454,12 +1494,7 @@ class RecallApi implements ReviewReplayGateway {
       afterDue = nextDue;
       afterId = nextId;
     }
-    return [
-      for (final r in rows)
-        if (r['due'] != null &&
-            !excludeCardIds.contains((r['id'] as num?)?.toInt()))
-          DateTime.parse(r['due'] as String).toLocal(),
-    ];
+    return rows;
   }
 
   /// Per-deck due/new counts via the deck_counts() RPC.

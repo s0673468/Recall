@@ -185,6 +185,12 @@ void main() {
               loadWatch.stop();
               loadTrace.finish();
             }
+            // The catch-up estimate's due-date read starts with the load but
+            // never delays it. Join it so the counts below are exact and the
+            // rating is measured alone.
+            await pumpEventQueue();
+            await flow.api.deckDueDatesRead.timeout(_waitLimit);
+            await pumpEventQueue();
             final loadRequests =
                 flow.httpFixture.totalRequests - loadStartRequests;
             expect(flow.controller.state.loading, isFalse);
@@ -194,8 +200,8 @@ void main() {
             expect(flow.controller.state.current?.id, 1);
             // The due-card loader pages until an empty page. A backlog big
             // enough for the catch-up plan also reads due dates once per
-            // study day, with the same paging, so its finish date can count
-            // cards that come due meanwhile.
+            // study day beside the load, with the same paging, so its finish
+            // date can count cards that come due meanwhile.
             final duePages = (spec.cards + 499) ~/ 500 + 1;
             expect(
               flow.httpFixture.counts['cards_due'],

@@ -5,6 +5,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:fsrs/fsrs.dart' show Rating;
 import 'package:house_style/house_style.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:supabase_flutter/supabase_flutter.dart'
+    show AuthChangeEvent, AuthState;
 
 import 'package:health_anki_flutter/features/review/application/backlog_catch_up.dart';
 import 'package:health_anki_flutter/features/review/application/fsrs_engine.dart';
@@ -13,6 +15,7 @@ import 'package:health_anki_flutter/features/review/data/local_review_store.dart
 import 'package:health_anki_flutter/features/review/data/catch_up_state.dart';
 import 'package:health_anki_flutter/features/review/data/models.dart';
 import 'package:health_anki_flutter/features/review/presentation/screens/study_screen.dart';
+import 'package:health_anki_flutter/features/settings/domain/recall_prefs.dart';
 
 import 'support/recall_test_harness.dart';
 
@@ -29,10 +32,9 @@ void main() {
     ) async {
       final api = FakeRecallApi(_catchUpQueue(61))
         ..deckCounts = {1: (due: 61, neu: 0)}
-        ..dueDates = [
-          DateTime.utc(2026, 8, 5, 6),
-          for (var day = 1; day <= 30; day++)
-            for (var i = 0; i < 10; i++) DateTime.utc(2026, 8, 5 + day, 12),
+        ..scheduledDueDates = [
+          (deckId: 1, due: DateTime.utc(2026, 8, 5, 6)),
+          ..._daily(1, perDay: 10),
         ];
       final controller = ReviewController(
         api: api,
@@ -42,16 +44,12 @@ void main() {
       );
       addTearDown(controller.dispose);
       await controller.load();
+      // The read runs beside the load; its result reaches the screen after.
+      await tester.pump();
       expect(api.lastDueDateDeckIds, {1});
       // The card already due this morning is in the pile, not counted again.
       expect(controller.state.catchUp.upcomingDue, hasLength(300));
-      await tester.pumpWidget(
-        MaterialApp(
-          theme: buildHouseTheme(),
-          home: Scaffold(body: StudyScreen(controller: controller)),
-        ),
-      );
-      await tester.pumpAndSettle();
+      await _pumpStudy(tester, controller);
       // 61 waiting, 20 today, then 10 more come due each day: 10 Aug, not
       // the 8 Aug a plain 61 / 20 would promise.
       expect(
@@ -74,19 +72,252 @@ void main() {
       );
       addTearDown(controller.dispose);
       await controller.load();
+      await tester.pump();
+      expect(api.deckDueDateReads, 1); // attempted, and it failed
       expect(controller.state.catchUp.isActive, isTrue);
       expect(controller.state.catchUp.upcomingDue, isEmpty);
-      await tester.pumpWidget(
-        MaterialApp(
-          theme: buildHouseTheme(),
-          home: Scaffold(body: StudyScreen(controller: controller)),
-        ),
-      );
-      await tester.pumpAndSettle();
+      await _pumpStudy(tester, controller);
       expect(
         find.text('61 waiting · 20 a day clears it by 8 Aug'),
         findsOneWidget,
       );
+    });
+
+    testWidgets('with a deck selected the finish date counts only that deck', (
+      tester,
+    ) async {
+      // Deck 2 is small and quiet; deck 1 keeps the shared plan running and
+      // has 30 cards coming due every day.
+      final api =
+          FakeRecallApi(
+              [
+                ..._catchUpQueue(40),
+                ..._catchUpQueue(30, deckId: 2, firstId: 2000),
+              ],
+              decks: const [
+                DeckRow(deckId: 1, name: 'ML'),
+                DeckRow(deckId: 2, name: 'Stats'),
+              ],
+            )
+            ..deckCounts = {1: (due: 40, neu: 0), 2: (due: 30, neu: 0)}
+            ..scheduledDueDates = [
+              ..._daily(1, perDay: 30),
+              ..._daily(2, perDay: 2),
+            ];
+      final controller = ReviewController(
+        api: api,
+        engine: FsrsEngine(),
+        store: LocalReviewStore(),
+        clock: () => DateTime.utc(2026, 8, 5, 12),
+      );
+      addTearDown(controller.dispose);
+      await controller.load();
+      await tester.pump();
+      expect(controller.state.catchUp.isActive, isTrue);
+      await controller.selectDeck(2);
+      await tester.pump();
+      expect(controller.state.catchUp.dueCount, 30);
+      expect(controller.state.catchUp.upcomingDue, hasLength(60));
+      expect(api.deckDueDateReads, 1); // the deck switch reuses today's read
+      await _pumpStudy(tester, controller);
+      // 30 waiting, 20 today, then 2 a day: done tomorrow. Counting deck 1's
+      // 30 a day would push the date into September.
+      expect(
+        find.text('30 waiting · 20 a day clears it by 6 Aug'),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('a running plan counts coming cards below 60 waiting', (
+      tester,
+    ) async {
+      // The last days of a plan: fewer than 60 left, so only the saved plan
+      // shows the line, and its date must not slide back to pile-only.
+      final store = LocalReviewStore();
+      await store.saveCatchUpState(
+        CatchUpLocalState(
+          mode: CatchUpMode.active,
+          dayKey: BacklogCatchUp.dayKey(DateTime.utc(2026, 8, 5, 12)),
+        ),
+      );
+      final api = FakeRecallApi(_catchUpQueue(30))
+        ..deckCounts = {1: (due: 30, neu: 0)}
+        ..scheduledDueDates = _daily(1, perDay: 15);
+      final controller = ReviewController(
+        api: api,
+        engine: FsrsEngine(),
+        store: store,
+        clock: () => DateTime.utc(2026, 8, 5, 12),
+      );
+      addTearDown(controller.dispose);
+      await controller.load();
+      await tester.pump();
+      expect(controller.state.catchUp.isActive, isTrue);
+      expect(api.deckDueDateReads, 1);
+      await _pumpStudy(tester, controller);
+      // 30 waiting, 20 today, 15 more a day: 7 Aug, not the pile-only 6 Aug.
+      expect(
+        find.text('30 waiting · 20 a day clears it by 7 Aug'),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('due dates are read once per study day, never reused after', (
+      tester,
+    ) async {
+      var now = DateTime.utc(2026, 8, 5, 12);
+      final api = FakeRecallApi(_catchUpQueue(61))
+        ..deckCounts = {1: (due: 61, neu: 0)}
+        ..scheduledDueDates = _daily(1, perDay: 10);
+      final controller = ReviewController(
+        api: api,
+        engine: FsrsEngine(),
+        store: LocalReviewStore(),
+        clock: () => now,
+      );
+      addTearDown(controller.dispose);
+      await controller.load();
+      await tester.pump();
+      await controller.refresh();
+      await tester.pump();
+      expect(api.deckDueDateReads, 1); // same study day: reused
+      expect(controller.state.catchUp.upcomingDue, hasLength(300));
+      // Next São Paulo day, and today's read fails: yesterday's list is not
+      // shown in its place.
+      now = DateTime.utc(2026, 8, 6, 12);
+      api.failDueDates = true;
+      await controller.refresh();
+      await tester.pump();
+      expect(api.deckDueDateReads, 2);
+      expect(controller.state.catchUp.upcomingDue, isEmpty);
+    });
+
+    testWidgets('a due-date read that never answers delays nothing', (
+      tester,
+    ) async {
+      final api = FakeRecallApi(_catchUpQueue(61))
+        ..deckCounts = {1: (due: 61, neu: 0)}
+        ..scheduledDueDates = _daily(1, perDay: 10)
+        ..deckDueDatesGate = Completer<void>().future;
+      final controller = ReviewController(
+        api: api,
+        engine: FsrsEngine(),
+        store: LocalReviewStore(),
+        clock: () => DateTime.utc(2026, 8, 5, 12),
+      );
+      addTearDown(controller.dispose);
+      var loaded = false;
+      unawaited(controller.load().then((_) => loaded = true));
+      // No time passes: the first card is there without waiting on the read.
+      await tester.pump();
+      expect(loaded, isTrue);
+      expect(controller.state.loading, isFalse);
+      expect(controller.state.current, isNotNull);
+      expect(api.deckDueDateReads, 1);
+      final stopped = api.lastDeckDueDatesStopped!;
+      expect(stopped(), isFalse);
+      // After 4 s the read is given up, and its paging told to stop.
+      await tester.pump(const Duration(seconds: 4));
+      expect(stopped(), isTrue);
+      expect(controller.state.catchUp.upcomingDue, isEmpty);
+      // Reviewing goes on meanwhile.
+      controller.flip();
+      await controller.rate(Rating.good);
+      expect(controller.state.reviewedThisSession, 1);
+    });
+
+    test('a read that spans an account switch is not kept', () async {
+      final now = DateTime.utc(2026, 8, 5, 12);
+      final api = _TwoAccountsApi(_catchUpQueue(61))
+        ..deckCounts = {1: (due: 61, neu: 0)}
+        ..scheduledByOwner = {
+          'owner-a': _daily(1, perDay: 10),
+          'owner-b': [(deckId: 1, due: DateTime.utc(2026, 8, 6, 12))],
+        }
+        ..smallOwners.add('owner-b');
+      final store = LocalReviewStore();
+      final controller = ReviewController(
+        api: api,
+        engine: FsrsEngine(),
+        store: store,
+        clock: () => now,
+        beforeSessionLoad: () => store.activateOwner(api.currentUser!.id),
+        afterSignOut: store.releaseOwner,
+      );
+      addTearDown(controller.dispose);
+
+      final held = (answer: Completer<void>(), deliver: Completer<void>());
+      api.nextHeldRead = held;
+      api.signInAs('owner-a');
+      await _until(
+        () => api.dueDatesEntered && controller.state.current != null,
+      );
+      // A's slow read is answered while B holds the API session.
+      api.signInAs('owner-b');
+      await _until(
+        () => store.isActiveOwner('owner-b') && !controller.state.loading,
+      );
+      held.answer.complete();
+      await pumpEventQueue();
+      // Back on A, whose own fresh read finishes first.
+      api.signInAs('owner-a');
+      await _until(
+        () =>
+            store.isActiveOwner('owner-a') &&
+            controller.state.catchUp.upcomingDue.isNotEmpty,
+      );
+      expect(controller.state.catchUp.upcomingDue, hasLength(300));
+      // The stale read lands now, with B's rows, while A's scope is active.
+      held.deliver.complete();
+      await pumpEventQueue();
+      await controller.refresh();
+      await pumpEventQueue();
+      expect(controller.state.catchUp.upcomingDue, hasLength(300));
+      expect(api.deckDueDateReads, 2);
+    });
+
+    test('a read cut short by sign-out is not kept for the day', () async {
+      final now = DateTime.utc(2026, 8, 5, 12);
+      final api = _TwoAccountsApi(_catchUpQueue(61))
+        ..deckCounts = {1: (due: 61, neu: 0)}
+        ..scheduledByOwner = {'owner-a': _daily(1, perDay: 10)};
+      final store = LocalReviewStore();
+      final controller = ReviewController(
+        api: api,
+        engine: FsrsEngine(),
+        store: store,
+        clock: () => now,
+        beforeSessionLoad: () => store.activateOwner(api.currentUser!.id),
+        afterSignOut: store.releaseOwner,
+      );
+      addTearDown(controller.dispose);
+
+      final held = (answer: Completer<void>(), deliver: Completer<void>());
+      api.nextHeldRead = held;
+      api.signInAs('owner-a');
+      await _until(
+        () => api.dueDatesEntered && controller.state.current != null,
+      );
+      // The server session goes first, so the held read comes back empty;
+      // it finishes before the signed-out event reaches the controller.
+      api.beforeSignedOutEvent = () async {
+        held.answer.complete();
+        held.deliver.complete();
+        await pumpEventQueue();
+      };
+      await controller.signOut();
+      await _until(
+        () => api.currentUser == null && store.activeOwnerScope == null,
+      );
+
+      api.signInAs('owner-a');
+      await _until(
+        () =>
+            store.isActiveOwner('owner-a') &&
+            controller.state.catchUp.upcomingDue.isNotEmpty,
+      );
+      expect(controller.state.catchUp.upcomingDue, hasLength(300));
+      expect(api.deckDueDateReads, 2);
     });
 
     test(
@@ -516,12 +747,122 @@ void main() {
   });
 }
 
-List<ReviewCard> _catchUpQueue(int count) {
+/// [perDay] scheduled cards of [deckId] coming due at 09:00 São Paulo on
+/// each of the 30 days after 5 Aug.
+List<({int deckId, DateTime due})> _daily(int deckId, {required int perDay}) =>
+    [
+      for (var day = 1; day <= 30; day++)
+        for (var i = 0; i < perDay; i++)
+          (deckId: deckId, due: DateTime.utc(2026, 8, 5 + day, 12)),
+    ];
+
+Future<void> _pumpStudy(
+  WidgetTester tester,
+  ReviewController controller,
+) async {
+  await tester.pumpWidget(
+    MaterialApp(
+      theme: buildHouseTheme(),
+      home: Scaffold(body: StudyScreen(controller: controller)),
+    ),
+  );
+  await tester.pumpAndSettle();
+}
+
+Future<void> _until(bool Function() ready) async {
+  for (var i = 0; i < 500; i++) {
+    if (ready()) return;
+    await Future<void>.delayed(Duration.zero);
+  }
+  fail('Invented catch-up session did not settle');
+}
+
+/// Two invented accounts on one fake server. Like the server, the due-date
+/// read answers for whichever account holds the API session when it answers.
+class _TwoAccountsApi extends FakeRecallApi {
+  _TwoAccountsApi(super.queue);
+
+  final _authStates = StreamController<AuthState>.broadcast();
+  Map<String, List<({int deckId, DateTime due})>> scheduledByOwner = {};
+
+  /// Accounts with nothing waiting, so their own load reads no due dates.
+  final Set<String> smallOwners = {};
+
+  /// Holds the next read twice: once [answer] completes it takes the rows of
+  /// the account holding the session then; [deliver] hands them back.
+  ({Completer<void> answer, Completer<void> deliver})? nextHeldRead;
+  bool dueDatesEntered = false;
+  Future<void> Function()? beforeSignedOutEvent;
+
+  @override
+  Stream<AuthState> get onAuthStateChange => _authStates.stream;
+
+  void signInAs(String ownerId) {
+    user = testUser(ownerId);
+    _authStates.add(const AuthState(AuthChangeEvent.signedIn, null));
+  }
+
+  @override
+  Future<void> signOut() async {
+    user = null;
+    await beforeSignedOutEvent?.call();
+    _authStates.add(const AuthState(AuthChangeEvent.signedOut, null));
+  }
+
+  bool get _small => smallOwners.contains(user?.id);
+
+  @override
+  Future<List<ReviewCard>> fetchQueue({
+    int? deckId,
+    Set<int>? includedDeckIds,
+    int newLimit = 20,
+    NewOrder order = NewOrder.oldestFirst,
+    Set<int> excludeCardIds = const {},
+  }) async => _small
+      ? const []
+      : super.fetchQueue(
+          deckId: deckId,
+          includedDeckIds: includedDeckIds,
+          newLimit: newLimit,
+          order: order,
+          excludeCardIds: excludeCardIds,
+        );
+
+  @override
+  Future<Map<int, ({int due, int neu})>> fetchDeckCounts() async =>
+      _small ? const {} : super.fetchDeckCounts();
+
+  @override
+  Future<List<({int deckId, DateTime due})>> fetchDeckDueDates({
+    required Set<int> includedDeckIds,
+    Set<int> excludeCardIds = const {},
+    bool Function()? stopped,
+  }) async {
+    deckDueDateReads++;
+    dueDatesEntered = true;
+    final held = nextHeldRead;
+    nextHeldRead = null;
+    if (held != null) await held.answer.future;
+    final rows = [
+      for (final row in scheduledByOwner[user?.id] ?? const <Never>[])
+        if (includedDeckIds.contains(row.deckId)) row,
+    ];
+    if (held != null) await held.deliver.future;
+    return rows;
+  }
+}
+
+List<ReviewCard> _catchUpQueue(
+  int count, {
+  int deckId = 1,
+  int firstId = 1000,
+}) {
   final now = DateTime.utc(2026, 8, 5, 12);
   return [
     for (var i = 0; i < count; i++)
       testCard(
-        id: 1000 + i,
+        id: firstId + i,
+        deckId: deckId,
         state: 2,
         stability: (i + 1).toDouble(),
         difficulty: 5,
