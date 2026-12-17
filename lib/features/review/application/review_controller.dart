@@ -1182,7 +1182,17 @@ class ReviewController extends ChangeNotifier {
       // fallback as offline, but is never described as offline.
       final serverError = _isServerError(error);
       if (_state.queue.isNotEmpty) {
-        // Already showing the snapshot (or an active session) — stay on it.
+        // A failed refresh retains this exact queue and plan. Carry the
+        // binding forward without changing its owner or study day.
+        final plan = _state.catchUp;
+        final context = _catchUpViewDays[plan];
+        if (plan.isActive && context != null && !deckChanged) {
+          _catchUpViewDays[plan] = (
+            loadToken: loadToken,
+            ownerScope: context.ownerScope,
+            dayKey: context.dayKey,
+          );
+        }
         _set(
           _state.copyWith(
             loading: false,
@@ -1956,6 +1966,51 @@ class ReviewController extends ChangeNotifier {
         catchUp: view,
         aheadExhausted: false,
       ),
+    );
+  }
+
+  // A finished plan should not immediately offer the ordinary ahead batch.
+  bool get finishedCatchUp =>
+      _catchUpRatingProgress?.loadToken == _loadSequence &&
+      _state.catchUp.dueCount == 0;
+
+  /// Slice the already outbox-filtered source synchronously. Ratings prune
+  /// it before advancing the index, even offline. Never refetch stale rows.
+  void continueCatchUp(CatchUpView plan) {
+    final context = _catchUpViewDays[plan];
+    if (!_state.isDone ||
+        !identical(plan, _state.catchUp) ||
+        !plan.isActive ||
+        _rateInFlight ||
+        _undoInFlight ||
+        _signOutAttempt != null ||
+        context == null ||
+        context.loadToken != _loadSequence ||
+        !_flushStillOwnsSession(api.currentUser?.id, context.ownerScope)) {
+      return;
+    }
+    final waiting = _catchUpSourceQueue
+        .where(
+          (card) =>
+              !_ratedCatchUpCardIds.contains(card.id) &&
+              !_hiddenCardIds.contains(card.id) &&
+              _countsTowardsGlobalDue(card),
+        )
+        .toList();
+    final batch = BacklogCatchUp.takeDueForToday(
+      waiting,
+      engine,
+      now: clock(),
+      completedToday: 0,
+    );
+    _interactionGeneration++;
+    // Undo positions refer to the previous slice, as in keepGoing().
+    _undoHistory.clear();
+    _hideUndo = null;
+    final next = plan.copyWith(dueCount: waiting.length);
+    _catchUpViewDays[next] = context;
+    _set(
+      _state.copyWith(queue: batch, index: 0, showBack: false, catchUp: next),
     );
   }
 
