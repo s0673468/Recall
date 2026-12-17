@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fsrs/fsrs.dart' show Rating;
 
+import 'package:health_anki_flutter/core/widgets/recall_surfaces.dart';
 import 'package:health_anki_flutter/features/review/application/review_controller.dart';
 import 'package:health_anki_flutter/features/review/application/review_state.dart';
 import 'package:health_anki_flutter/features/review/data/models.dart';
@@ -379,6 +380,16 @@ void main() {
         );
         final menu = tester.getRect(find.byTooltip('More options'));
         expect(menu.top >= title.bottom, stacked);
+        if (!stacked) {
+          // Settings stays beside the menu instead of floating left of the
+          // empty thumb slots.
+          final settings = tester.getRect(find.byType(RecallSettingsButton));
+          final undo = tester.getRect(
+            find.byKey(const Key('recall_study_undo')),
+          );
+          expect(settings.left, greaterThanOrEqualTo(undo.right));
+          expect(settings.right, lessThanOrEqualTo(menu.left));
+        }
         expect(tester.takeException(), isNull);
         await tester.pumpWidget(const SizedBox());
       },

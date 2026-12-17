@@ -81,16 +81,19 @@ class RecallHeroPanel extends StatelessWidget {
 }
 
 class RecallListGroup extends StatelessWidget {
-  const RecallListGroup({super.key, required this.children});
+  const RecallListGroup({super.key, required this.children, this.top = true});
 
   final List<Widget> children;
 
+  /// False when the group continues a list that already ends in a rule.
+  final bool top;
+
+  static const _rule = BorderSide(color: HsColors.rule, width: HsStroke.rule);
+
   @override
   Widget build(BuildContext context) => DecoratedBox(
-    decoration: const BoxDecoration(
-      border: Border.symmetric(
-        horizontal: BorderSide(color: HsColors.rule, width: HsStroke.rule),
-      ),
+    decoration: BoxDecoration(
+      border: Border(top: top ? _rule : BorderSide.none, bottom: _rule),
     ),
     child: Column(
       children: [
