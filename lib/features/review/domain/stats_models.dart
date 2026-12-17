@@ -16,6 +16,9 @@ class ReviewLogEntry {
   final int? stateAfter; // 1=learning 2=review 3=relearning
   final DateTime? dueAfter; // local
 
+  /// How long the card was on screen before this rating (null on old rows).
+  final int? elapsedMs;
+
   const ReviewLogEntry({
     this.id,
     this.clientEventId,
@@ -26,6 +29,7 @@ class ReviewLogEntry {
     required this.rating,
     this.stateAfter,
     this.dueAfter,
+    this.elapsedMs,
   });
 
   /// The scheduled interval this review produced, in whole days (null when the

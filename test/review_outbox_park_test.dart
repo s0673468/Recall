@@ -161,6 +161,8 @@ class _StateController extends ChangeNotifier implements ReviewController {
 
   @override
   String? get flagNotice => null;
+  @override
+  Duration? get studyPace => null;
 
   @override
   bool get rateInFlight => false;

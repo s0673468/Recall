@@ -17,6 +17,7 @@ import '../../data/models.dart';
 import '../../data/recall_api.dart';
 import '../../domain/card_back.dart';
 import '../../domain/study_day.dart';
+import '../../domain/study_pace.dart';
 import '../../domain/concept_attribution.dart';
 import '../widgets/study_reading_action.dart';
 import '../widgets/card_face.dart';
@@ -314,6 +315,10 @@ class StudyScreen extends StatelessWidget {
           title: selectedDeck?.replaceAll('::', ' › ') ?? 'Study',
           due: s.dueRemaining,
           neu: s.newRemaining,
+          minutesLeft: StudyPace.minutesLeft(
+            s.dueRemaining + s.newRemaining,
+            controller.studyPace,
+          ),
           session: s.reviewedThisSession,
           today: s.reviewedToday,
           offline: s.offline,
@@ -502,6 +507,9 @@ class _Header extends StatelessWidget {
   final String title;
   final int due;
   final int neu;
+
+  /// "about 6 min" from his own recent pace; null shows nothing.
+  final String? minutesLeft;
   final int session;
   final int today;
   final bool offline;
@@ -528,6 +536,7 @@ class _Header extends StatelessWidget {
     required this.title,
     required this.due,
     required this.neu,
+    this.minutesLeft,
     required this.session,
     required this.today,
     required this.offline,
@@ -723,6 +732,7 @@ class _Header extends StatelessWidget {
                     HouseFormat.facts([
                       HouseFormat.count(due, unit: 'due'),
                       HouseFormat.count(neu, unit: 'new'),
+                      ?minutesLeft,
                     ]),
                     style: HsType.caption.copyWith(
                       color: HsColors.textSecondary,
