@@ -256,10 +256,10 @@ class StudyScreen extends StatelessWidget {
                       announceSubtitle: true,
                       action: 'Keep going',
                       onAction: controller.showAll,
-                      secondaryAction: undoable ? undoLabel : 'Reload',
-                      onSecondaryAction: undoable
-                          ? controller.undo
-                          : controller.refresh,
+                      // Same pair as the web: "Keep going" already loads
+                      // the rest, so no Reload here.
+                      secondaryAction: undoable ? undoLabel : null,
+                      onSecondaryAction: undoable ? controller.undo : null,
                     )
                   else
                     _Message(

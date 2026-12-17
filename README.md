@@ -284,7 +284,7 @@ delivery instructions.
 
 ### Explainer feedback
 
-Tap Helpful or Flag (Confusing, Wrong, Too long) on an explainer. Tap the
+Tap Helpful or Flag (Confusing, Wrong, Too long) at the end of an explainer. Tap the
 highlighted choice to clear it. The phone saves online only. Controls stay
 disabled until the current choice loads and while a save is pending. A failed
 save leaves the last confirmed choice in place. Nothing is queued for later.
