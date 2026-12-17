@@ -321,6 +321,49 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
+    testWidgets(
+      'a figure fits the width, opens large on tap and Back closes it',
+      (tester) async {
+        await pump(
+          tester,
+          ConceptPage(
+            nodeId: node.nodeId,
+            title: 'Vector geometry primer',
+            bodyHtml: bodyHtml,
+            figureSvg: _svg,
+            updatedAt: DateTime.utc(2026, 10, 21),
+          ),
+        );
+        final figure = find.byKey(
+          ValueKey('recall_primer_figure_${node.nodeId}'),
+        );
+        expect(tester.getRect(figure).right, lessThanOrEqualTo(390));
+        final semantics = tester.ensureSemantics();
+        await tester.pump();
+        expect(
+          find.bySemanticsLabel(RegExp('Open figure large')),
+          findsOneWidget,
+        );
+        semantics.dispose();
+
+        await tester.tap(figure);
+        await tester.pumpAndSettle();
+        final zoom = find.byKey(const Key('recall_figure_zoom'));
+        expect(zoom, findsOneWidget);
+        expect(tester.widget<InteractiveViewer>(zoom).maxScale, greaterThan(1));
+        expect(
+          find.descendant(of: zoom, matching: find.byType(SvgPicture)),
+          findsOneWidget,
+        );
+
+        await tester.pageBack();
+        await tester.pumpAndSettle();
+        expect(zoom, findsNothing);
+        expect(find.text('Vector geometry primer'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      },
+    );
+
     testWidgets('a malformed extra figure never breaks the page', (
       tester,
     ) async {

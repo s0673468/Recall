@@ -57,7 +57,7 @@ the normal website never imports that fixture or displays its banner.
 | Stats | Bottom tab, iOS tab, or Android rail | Selecting Stats from another tab refreshes independent sections. Reselecting active Stats is a no-op that preserves scroll. | One section fails; other sections remain usable; active-tab reselection. |
 | Read | Bottom tab, iOS tab, or Android rail | Selecting Read from another tab refreshes primers/remediation. Reselecting active Read is a no-op that preserves search and scroll. | Empty library; load failure; long list; active-tab reselection. |
 | Settings | Study header gear | Pushes Settings; platform back returns to the same Study session. | Back during an update; long deck list; large text. |
-| Primer | Read row, remediation row, or Stats concept action | Pushes one primer; back returns to its source without changing review state. | Missing SVG; long title/body; unsupported markup. |
+| Primer | Read row, remediation row, or Stats concept action | Pushes one primer; back returns to its source without changing review state. Figures fit the screen width; tapping one opens it large with pinch-zoom and Back closes it. Helpful / Flag follow the last paragraph. | Missing SVG; long title/body; unsupported markup. |
 | Library | Stats Browse the library | Pushes the standalone searchable primer library grouped by module; selecting a row pushes Primer; back returns through both pages without changing review state. | Empty library; 72-row eager list; long search; nested back. |
 | System back | Android/back gesture | From Decks, Stats, or Read, first back selects Study. From a pushed page, back pops that page. | Back during tab animation; repeated back. |
 
@@ -96,7 +96,7 @@ parity; see [the website contract](../WEB_SETUP.md).
 | Settings gear | Opens Settings without replacing or rating the current card. | Open before reveal; open after reveal; return with changed preferences. |
 | Catch-up: Start catch-up | Study starts a 20-card daily plan above 60 due cards or twice the recent daily average, whichever is higher. Progress and the projected finish date use São Paulo midnight; the finish date also counts cards already scheduled to come due before then, only the open deck's when one is selected. A selected deck with at most 20 due cards shows them all, and those reviews count toward the shared plan. Oldest due first, then lowest recall probability for ties. | Large backlog; persisted plan; daily cap; next-day reset. |
 | Catch-up: Show all | Dismisses the offer and preserves the full due queue. | Repeated action; restart; direct deck. |
-| Catch-up paused: Reload | Reload rechecks the queue. Keep going opens the rest of the local queue for this backlog. | Offline; next day; server error. |
+| Catch-up paused: Keep going / Undo last rating | Keep going opens the rest of the local queue for this backlog. Undo last rating shows only while the last rating can still be undone. No Reload here, as on the web. | Offline; next day; rating already sent. |
 | Done: Keep going | Loads only bonus work inside the next-day horizon and preserves pending writes. | Empty ahead queue; offline; repeated exhaustion. |
 | Done: Reload | Rechecks due work without losing the one-level undo affordance before reload. | No work; newly due work; refresh error. |
 | Load error: Retry | Retries without clearing the owner-scoped snapshot or outboxes. | First launch offline; corrupt cache; restored snapshot. |

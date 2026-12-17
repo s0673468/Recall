@@ -437,7 +437,8 @@ void main() {
         find.text('61 waiting · 20 a day clears it by 9 Aug'),
         findsOneWidget,
       );
-      expect(find.widgetWithText(OutlinedButton, 'Reload'), findsOneWidget);
+      // Same finish actions as the web: no Reload beside "Keep going".
+      expect(find.text('Reload'), findsNothing);
       await tester.tap(find.text('Keep going'));
       await tester.pumpAndSettle();
       expect(controller.state.queue, hasLength(61));

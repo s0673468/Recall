@@ -136,16 +136,6 @@ class PrimerContent extends StatelessWidget {
                         ),
                       ),
                     ],
-                    if (context
-                            .dependOnInheritedWidgetOfExactType<
-                              PrimerFeedbackScope
-                            >()
-                        case final scope?)
-                      _PageFeedback(
-                        key: ValueKey((scope.service, page.nodeId)),
-                        service: scope.service,
-                        node: page.nodeId,
-                      ),
                     if (sections.isNotEmpty) ...[
                       const SizedBox(height: HsSpace.titleToContent),
                       Wrap(
@@ -222,6 +212,19 @@ class PrimerContent extends StatelessWidget {
                         ],
                       ),
                     ),
+                    // Feedback follows the last paragraph, where reading ends.
+                    if (context
+                            .dependOnInheritedWidgetOfExactType<
+                              PrimerFeedbackScope
+                            >()
+                        case final scope?) ...[
+                      const SizedBox(height: (4 * HsSpace.grid)),
+                      _PageFeedback(
+                        key: ValueKey((scope.service, page.nodeId)),
+                        service: scope.service,
+                        node: page.nodeId,
+                      ),
+                    ],
                     const SizedBox(height: HsSpace.betweenSections),
                   ],
                 ),
@@ -236,8 +239,9 @@ class PrimerContent extends StatelessWidget {
 
 /// A primer figure. The scroll view gives no height bound, and an unbounded
 /// SvgPicture asserts in layout — pin the figure to the spec's ~600x360 canvas
-/// ratio and let BoxFit.contain letterbox any other aspect. Markup that fails
-/// to parse renders nothing instead of breaking the page.
+/// ratio and let BoxFit.contain letterbox any other aspect, so it always fits
+/// the screen width. Tapping it opens it large with pinch-zoom; Back closes
+/// it. Markup that fails to parse renders nothing instead of breaking the page.
 class _PrimerFigure extends StatelessWidget {
   final String svg;
   final Key figureKey;
@@ -245,13 +249,54 @@ class _PrimerFigure extends StatelessWidget {
   const _PrimerFigure({required this.svg, required this.figureKey});
 
   @override
-  Widget build(BuildContext context) => AspectRatio(
-    aspectRatio: 600 / 360,
-    child: SvgPicture.string(
-      svg,
-      key: figureKey,
-      fit: BoxFit.contain,
-      errorBuilder: (_, _, _) => const SizedBox.shrink(),
+  Widget build(BuildContext context) => Semantics(
+    button: true,
+    label: 'Open figure large',
+    child: GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: () => Navigator.of(context).push(
+        MaterialPageRoute<void>(builder: (_) => FigureZoomScreen(svg: svg)),
+      ),
+      child: AspectRatio(
+        aspectRatio: 600 / 360,
+        child: SvgPicture.string(
+          svg,
+          key: figureKey,
+          fit: BoxFit.contain,
+          errorBuilder: (_, _, _) => const SizedBox.shrink(),
+        ),
+      ),
+    ),
+  );
+}
+
+/// One figure on its own screen, fitted to it; pinch zooms and drags pan.
+class FigureZoomScreen extends StatelessWidget {
+  final String svg;
+
+  const FigureZoomScreen({super.key, required this.svg});
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    backgroundColor: HsColors.canvas,
+    appBar: AppBar(
+      backgroundColor: HsColors.canvas,
+      foregroundColor: HsColors.textPrimary,
+      elevation: 0,
+      title: const Text('Figure'),
+    ),
+    body: SafeArea(
+      child: InteractiveViewer(
+        key: const Key('recall_figure_zoom'),
+        maxScale: 5,
+        child: SizedBox.expand(
+          child: SvgPicture.string(
+            svg,
+            fit: BoxFit.contain,
+            errorBuilder: (_, _, _) => const SizedBox.shrink(),
+          ),
+        ),
+      ),
     ),
   );
 }
