@@ -693,8 +693,11 @@ class _Header extends StatelessWidget {
                 : Row(
                     children: [
                       Expanded(child: heading),
+                      // Settings sits beside the menu, as on the done
+                      // screen, so it never floats between empty slots.
+                      ...actions.take(actions.length - 1),
                       ?settings,
-                      ...actions,
+                      actions.last,
                     ],
                   ),
           );

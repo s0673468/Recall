@@ -6,6 +6,7 @@ import 'package:supabase_flutter/supabase_flutter.dart'
     show AuthChangeEvent, AuthState;
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:health_anki_flutter/core/widgets/recall_surfaces.dart';
 import 'package:health_anki_flutter/features/review/application/fsrs_engine.dart';
 import 'package:health_anki_flutter/features/review/application/review_controller.dart';
 import 'package:health_anki_flutter/features/review/application/stats_service.dart';
@@ -310,6 +311,61 @@ void main() {
         findsOneWidget,
       );
       expect(find.text('Vector geometry primer'), findsOneWidget);
+    });
+
+    testWidgets('recent pages below Reread continue its list with one rule', (
+      tester,
+    ) async {
+      const other = ConceptNodeInfo(
+        nodeId: 'm00-dot-product',
+        title: 'Dot product',
+        module: 'M00',
+      );
+      final api = FakeRecallApi(const [])
+        ..reviewLog = [
+          ReviewLogEntry(guid: 'g1', at: DateTime.now(), rating: 3),
+          ReviewLogEntry(guid: 'g2', at: DateTime.now(), rating: 3),
+        ]
+        ..noteTags = const {
+          'g1': 'node::m00-vector-geometry',
+          'g2': 'node::m00-dot-product',
+        }
+        ..conceptNodes = const [node, other]
+        ..conceptPages = [
+          ConceptPage(
+            nodeId: node.nodeId,
+            title: 'Vector geometry primer',
+            bodyHtml: 'Projection',
+            updatedAt: DateTime(2026, 7, 29),
+          ),
+          ConceptPage(
+            nodeId: other.nodeId,
+            title: 'Dot product primer',
+            bodyHtml: 'Angle',
+            updatedAt: DateTime(2026, 7, 29),
+          ),
+        ];
+      final store = LocalReviewStore();
+      await store.enqueueRemediation([node.nodeId]);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: ReadScreen(api: api, store: store),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(const Key('recall_reread_row_m00-vector-geometry')),
+        findsOneWidget,
+      );
+      final recent = tester.widget<RecallListGroup>(
+        find.ancestor(
+          of: find.text('Dot product primer'),
+          matching: find.byType(RecallListGroup),
+        ),
+      );
+      expect(recent.top, isFalse);
     });
   });
 

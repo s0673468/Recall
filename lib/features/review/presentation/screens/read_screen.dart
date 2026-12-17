@@ -375,9 +375,6 @@ class ReadScreenState extends State<ReadScreen> {
                         onTap: (page) =>
                             unawaited(_openPrimer(page, data.conceptNodes)),
                       ),
-                    if (recentRereadPages.isNotEmpty &&
-                        recentTodayPages.isNotEmpty)
-                      const SizedBox(height: HsSpace.titleToContent),
                     if (recentTodayPages.isEmpty && recentRereadPages.isEmpty)
                       const Text(
                         'No recent reading yet.',
@@ -385,6 +382,9 @@ class ReadScreenState extends State<ReadScreen> {
                       ),
                     if (recentTodayPages.isNotEmpty)
                       RecallListGroup(
+                        // Below Reread rows the list continues their last
+                        // rule instead of drawing a second one.
+                        top: recentRereadPages.isEmpty,
                         children: [
                           for (final page in recentTodayPages)
                             PrimerRow(
