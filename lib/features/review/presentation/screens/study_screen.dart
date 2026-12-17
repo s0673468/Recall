@@ -239,7 +239,11 @@ class StudyScreen extends StatelessWidget {
           // "Keep going" pulls a bonus batch (cards due in the next 24h +
           // unseen new cards). It hides once a fetch came back empty, and
           // needs a connection — the just-made ratings must sync first.
-          final canKeepGoing = !s.aheadExhausted && !s.offline && !noCards;
+          final canKeepGoing =
+              !controller.finishedCatchUp &&
+              !s.aheadExhausted &&
+              !s.offline &&
+              !noCards;
           return _completed(
             context,
             RecallContentSwap(
@@ -256,9 +260,9 @@ class StudyScreen extends StatelessWidget {
                       subtitle: planLine(),
                       announceSubtitle: true,
                       action: 'Keep going',
-                      onAction: controller.showAll,
+                      onAction: () => controller.continueCatchUp(plan),
                       // Same pair as the web: "Keep going" already loads
-                      // the rest, so no Reload here.
+                      // another batch, so no Reload here.
                       secondaryAction: undoable ? undoLabel : null,
                       onSecondaryAction: undoable ? controller.undo : null,
                     )

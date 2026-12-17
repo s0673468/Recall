@@ -1959,6 +1959,51 @@ class ReviewController extends ChangeNotifier {
     );
   }
 
+  // A finished plan should not immediately offer the ordinary ahead batch.
+  bool get finishedCatchUp =>
+      _catchUpRatingProgress?.loadToken == _loadSequence &&
+      _state.catchUp.dueCount == 0;
+
+  /// Slice the already outbox-filtered source synchronously. Ratings prune
+  /// it before advancing the index, even offline. Never refetch stale rows.
+  void continueCatchUp(CatchUpView plan) {
+    final context = _catchUpViewDays[plan];
+    if (!_state.isDone ||
+        !identical(plan, _state.catchUp) ||
+        !plan.isActive ||
+        _rateInFlight ||
+        _undoInFlight ||
+        _signOutAttempt != null ||
+        context == null ||
+        context.loadToken != _loadSequence ||
+        !_flushStillOwnsSession(api.currentUser?.id, context.ownerScope)) {
+      return;
+    }
+    final waiting = _catchUpSourceQueue
+        .where(
+          (card) =>
+              !_ratedCatchUpCardIds.contains(card.id) &&
+              !_hiddenCardIds.contains(card.id) &&
+              _countsTowardsGlobalDue(card),
+        )
+        .toList();
+    final batch = BacklogCatchUp.takeDueForToday(
+      waiting,
+      engine,
+      now: clock(),
+      completedToday: 0,
+    );
+    _interactionGeneration++;
+    // Undo positions refer to the previous slice, as in keepGoing().
+    _undoHistory.clear();
+    _hideUndo = null;
+    final next = plan.copyWith(dueCount: waiting.length);
+    _catchUpViewDays[next] = context;
+    _set(
+      _state.copyWith(queue: batch, index: 0, showBack: false, catchUp: next),
+    );
+  }
+
   /// "Keep going" after the daily queue: load a bonus batch of cards due
   /// within the next 24 hours (soonest first — which recaptures learning
   /// cards that came due minutes ahead) topped up with unseen new cards.

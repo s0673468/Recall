@@ -445,47 +445,178 @@ void main() {
       },
     );
 
-    testWidgets('Keep going opens the rest locally after today’s cap', (
-      tester,
-    ) async {
+    testWidgets(
+      'Keep going takes another due batch locally after today’s cap',
+      (tester) async {
+        final store = LocalReviewStore();
+        await store.saveCatchUpState(
+          const CatchUpLocalState(
+            mode: CatchUpMode.active,
+            dayKey: '2026-08-05',
+            completedToday: 20,
+          ),
+        );
+        final api = FakeRecallApi([
+          ..._catchUpQueue(61),
+          testCard(id: 99, state: 0),
+        ])..failApplyReview = true;
+        final controller = ReviewController(
+          api: api,
+          engine: FsrsEngine(),
+          store: store,
+          clock: () => DateTime.utc(2026, 8, 5, 12),
+        );
+        addTearDown(controller.dispose);
+        await controller.load();
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: buildHouseTheme(),
+            home: Scaffold(body: StudyScreen(controller: controller)),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          find.text('61 waiting · 20 a day clears it by 9 Aug'),
+          findsOneWidget,
+        );
+        // Same finish actions as the web: no Reload beside "Keep going".
+        expect(find.text('Reload'), findsNothing);
+        await tester.tap(find.text('Keep going'));
+        await tester.pumpAndSettle();
+        expect(
+          controller.state.queue.map((c) => c.id),
+          List.generate(20, (i) => 1060 - i),
+        );
+        expect(controller.state.catchUp.isActive, isTrue);
+        expect(controller.state.catchUp.completedToday, 20);
+        expect((await store.loadCatchUpState()).mode, CatchUpMode.active);
+        for (final left in [41, 21, 1, 0]) {
+          for (final card in controller.state.queue) {
+            expect(card.isNew, isFalse);
+            expect(
+              card.id,
+              1060 - (controller.state.catchUp.completedToday - 20),
+            );
+            controller.flip();
+            await controller.rate(Rating.good);
+          }
+          await tester.pumpAndSettle();
+          expect(controller.state.catchUp.dueCount, left);
+          expect(controller.state.reviewedToday, 61 - left);
+          if (left == 0) break;
+          expect(controller.state.catchUp.completedToday, 81 - left);
+          expect((await store.loadCatchUpState()).completedToday, 81 - left);
+          expect(
+            controller.state.catchUp.daysToClear(controller.clock()),
+            (left / 20).ceil(),
+          );
+          expect(await store.outbox(), isNotEmpty);
+          await tester.tap(find.text('Keep going'));
+          await tester.pumpAndSettle();
+          expect(controller.canUndo, isFalse);
+        }
+        expect(find.text('All caught up'), findsOneWidget);
+        expect(find.text('Keep going'), findsNothing);
+        expect(api.aheadFetches, 0);
+      },
+    );
+
+    test(
+      'reloading an extra batch restores the cap and rejects a stale tap',
+      () async {
+        final store = LocalReviewStore();
+        await store.saveCatchUpState(
+          const CatchUpLocalState(
+            mode: CatchUpMode.active,
+            dayKey: '2026-08-05',
+            completedToday: 20,
+          ),
+        );
+        final api = FakeRecallApi(_catchUpQueue(61))..failApplyReview = true;
+        final controller = ReviewController(
+          api: api,
+          engine: FsrsEngine(),
+          store: store,
+          clock: () => DateTime.utc(2026, 8, 5, 12),
+        );
+        addTearDown(controller.dispose);
+        await controller.load();
+        final old = controller.state.catchUp;
+        controller.continueCatchUp(old);
+        controller.flip();
+        await controller.rate(Rating.good);
+        await controller.refresh();
+        controller.continueCatchUp(old);
+        expect(controller.state.isDone, isTrue);
+        expect(controller.state.catchUp.isActive, isTrue);
+        expect(controller.state.catchUp.completedToday, 21);
+        controller.continueCatchUp(controller.state.catchUp);
+        expect(controller.state.current!.id, 1059);
+      },
+    );
+
+    test('a finished plan tap cannot follow an account switch', () async {
       final store = LocalReviewStore();
-      await store.saveCatchUpState(
-        const CatchUpLocalState(
-          mode: CatchUpMode.active,
-          dayKey: '2026-08-05',
-          completedToday: 20,
-        ),
-      );
-      final api = FakeRecallApi(_catchUpQueue(61));
+      final api = _TwoAccountsApi(_catchUpQueue(61))
+        ..smallOwners.add('owner-b');
       final controller = ReviewController(
         api: api,
         engine: FsrsEngine(),
         store: store,
         clock: () => DateTime.utc(2026, 8, 5, 12),
+        beforeSessionLoad: () async {
+          await store.activateOwner(api.currentUser!.id);
+          if (store.isActiveOwner('owner-a')) {
+            await store.saveCatchUpState(
+              const CatchUpLocalState(
+                mode: CatchUpMode.active,
+                dayKey: '2026-08-05',
+                completedToday: 20,
+              ),
+            );
+          }
+        },
+        afterSignOut: store.releaseOwner,
       );
       addTearDown(controller.dispose);
-      await controller.load();
-      await tester.pumpWidget(
-        MaterialApp(
-          theme: buildHouseTheme(),
-          home: Scaffold(body: StudyScreen(controller: controller)),
-        ),
+      api.signInAs('owner-a');
+      await _until(
+        () => controller.state.isDone && controller.state.catchUp.isActive,
       );
-      await tester.pumpAndSettle();
-      expect(
-        find.text('61 waiting · 20 a day clears it by 9 Aug'),
-        findsOneWidget,
+      final old = controller.state.catchUp;
+      api.signInAs('owner-b');
+      controller.continueCatchUp(old);
+      expect(controller.state.current, isNull);
+      await _until(
+        () => store.isActiveOwner('owner-b') && !controller.state.loading,
       );
-      // Same finish actions as the web: no Reload beside "Keep going".
-      expect(find.text('Reload'), findsNothing);
-      await tester.tap(find.text('Keep going'));
-      await tester.pumpAndSettle();
-      expect(controller.state.queue, hasLength(61));
-      expect(controller.state.catchUp.isDismissed, isTrue);
-      expect(controller.state.catchUp.completedToday, 20);
-      expect((await store.loadCatchUpState()).mode, CatchUpMode.dismissed);
-      expect(api.applied, isEmpty);
+      controller.continueCatchUp(old);
+      expect(controller.state.current, isNull);
     });
+
+    test(
+      'ordinary Keep going still fetches ahead and tops up with new cards',
+      () async {
+        final api = FakeRecallApi([
+          testCard(
+            id: 1,
+            state: 2,
+            due: DateTime.now().toUtc().add(const Duration(hours: 4)),
+          ),
+          testCard(id: 2),
+        ]);
+        final controller = ReviewController(
+          api: api,
+          engine: FsrsEngine(),
+          store: LocalReviewStore(),
+        );
+        addTearDown(controller.dispose);
+        await controller.load();
+        await controller.keepGoing();
+        expect(api.aheadFetches, 1);
+        expect(controller.state.queue.map((card) => card.id), [1, 2]);
+      },
+    );
 
     test('normal mode preserves due/new order below the threshold', () async {
       final due = testCard(
