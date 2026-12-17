@@ -637,6 +637,29 @@ class FakeRecallApi with FakeRecallPrefsMerge {
     return dueDates;
   }
 
+  /// The study screen's catch-up read. Only [scheduledDueDates] carry a deck.
+  int deckDueDateReads = 0;
+  bool Function()? lastDeckDueDatesStopped;
+  Future<void>? deckDueDatesGate;
+  @override
+  Future<List<({int deckId, DateTime due})>> fetchDeckDueDates({
+    required Set<int> includedDeckIds,
+    Set<int> excludeCardIds = const {},
+    bool Function()? stopped,
+  }) async {
+    deckDueDateReads++;
+    lastDeckDueDatesStopped = stopped;
+    final gate = deckDueDatesGate;
+    if (gate != null) await gate;
+    if (failDueDates) throw StateError('cards fetch failed');
+    lastDueDateDeckIds = includedDeckIds;
+    lastDueDateExcludedIds = excludeCardIds;
+    return [
+      for (final row in scheduledDueDates ?? const [])
+        if (includedDeckIds.contains(row.deckId)) row,
+    ];
+  }
+
   @override
   Future<Map<int, ({int due, int neu})>> fetchDeckCounts() async {
     if (failDeckCounts) throw StateError('deck count RPC unavailable');

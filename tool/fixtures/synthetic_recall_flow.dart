@@ -230,6 +230,25 @@ class SyntheticAuthRecallApi extends RecallApi {
     }
   }
 
+  /// The catch-up estimate's due-date read runs beside a load, not inside
+  /// it. Benchmarks join it here so their request counts stay exact.
+  Future<void> deckDueDatesRead = Future.value();
+
+  @override
+  Future<List<({int deckId, DateTime due})>> fetchDeckDueDates({
+    required Set<int> includedDeckIds,
+    Set<int> excludeCardIds = const {},
+    bool Function()? stopped,
+  }) {
+    final read = super.fetchDeckDueDates(
+      includedDeckIds: includedDeckIds,
+      excludeCardIds: excludeCardIds,
+      stopped: stopped,
+    );
+    deckDueDatesRead = read.then((_) {}, onError: (Object _) {});
+    return read;
+  }
+
   @override
   Future<int?> applyReview(Map<String, dynamic> entry) async {
     final watch = Stopwatch()..start();

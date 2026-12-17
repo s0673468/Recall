@@ -604,6 +604,22 @@ class SanitizedRecallApi extends RecallApi with FakeRecallPrefsMerge {
   }
 
   @override
+  Future<List<({int deckId, DateTime due})>> fetchDeckDueDates({
+    required Set<int> includedDeckIds,
+    Set<int> excludeCardIds = const {},
+    bool Function()? stopped,
+  }) async {
+    _requireOnline();
+    return [
+      for (final card in _selected(includedDeckIds: includedDeckIds))
+        if (!card.isNew &&
+            card.due != null &&
+            !excludeCardIds.contains(card.id))
+          (deckId: card.deckId, due: card.due!.toLocal()),
+    ];
+  }
+
+  @override
   Future<Map<int, ({int due, int neu})>> fetchDeckCounts() async {
     _requireOnline();
     if (_empty) return const <int, ({int due, int neu})>{};

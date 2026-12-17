@@ -44,6 +44,60 @@ void main() {
     },
   );
 
+  test(
+    'the catch-up due-date read keeps each deck and stops paging when told',
+    () async {
+      var pages = 0;
+      var stop = false;
+      var stopAtPage = 2;
+      final client = SupabaseClient(
+        'https://example.supabase.co',
+        'anon-key',
+        httpClient: MockClient((request) async {
+          pages++;
+          // A two-row server cap: three full pages, then an empty one.
+          final ids = pages > 3
+              ? const <int>[]
+              : [pages * 2 - 2, pages * 2 - 1];
+          if (pages == stopAtPage) stop = true; // given up mid-page
+          return http.Response(
+            jsonEncode([
+              for (final id in ids)
+                {
+                  ..._dueRow(id),
+                  'notes': {'deck_id': id.isEven ? 1 : 2},
+                },
+            ]),
+            200,
+            request: request,
+            headers: {'content-type': 'application/json'},
+          );
+        }),
+        authOptions: const AuthClientOptions(autoRefreshToken: false),
+      );
+      addTearDown(client.dispose);
+      final api = RecallApi(client);
+
+      await expectLater(
+        api.fetchDeckDueDates(includedDeckIds: {1, 2}, stopped: () => stop),
+        throwsStateError,
+      );
+      expect(pages, 2); // no page after the stop
+
+      pages = 0;
+      stop = false;
+      stopAtPage = 0;
+      final rows = await api.fetchDeckDueDates(
+        includedDeckIds: {1, 2},
+        excludeCardIds: {0},
+        stopped: () => stop,
+      );
+      expect(pages, 4);
+      expect([for (final row in rows) row.deckId], [2, 1, 2, 1, 2]);
+      expect(rows.first.due, DateTime.utc(2026, 9, 1, 0, 1).toLocal());
+    },
+  );
+
   test('production-scale Stats inputs page past the server row cap', () async {
     var reviewPage = 0;
     var notesPage = 0;
