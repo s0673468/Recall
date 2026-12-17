@@ -1625,10 +1625,9 @@ class ReviewController extends ChangeNotifier {
     return count < 0 ? 0 : count;
   }
 
-  /// Widget metadata is useful but optional: an unavailable aggregate RPC
-  /// must never turn a healthy study queue into an offline/error screen.
   /// Best effort: a failure or a slow read leaves the finish date counting
-  /// only the cards already waiting, as before.
+  /// only the cards already waiting, as before. Skipped unless the backlog is
+  /// big enough for the catch-up plan line to show at all.
   Future<void> _refreshUpcomingDue({
     required int loadToken,
     required Future<List<DeckRow>> decks,
@@ -1645,7 +1644,7 @@ class ReviewController extends ChangeNotifier {
         return;
       }
       final due = await globalDue;
-      if (due == null || due.count <= BacklogCatchUp.dailyCap) return;
+      if (due == null || due.count <= BacklogCatchUp.thresholdFloor) return;
       final automaticDeckIds = automaticReviewDeckIds(await decks);
       await hidden;
       if (loadToken != _loadSequence) return;
@@ -1677,6 +1676,8 @@ class ReviewController extends ChangeNotifier {
     ];
   }
 
+  /// Widget metadata is useful but optional: an unavailable aggregate RPC
+  /// must never turn a healthy study queue into an offline/error screen.
   Future<({int count, DateTime updatedAt})?> _fetchGlobalDueSnapshot(
     Set<int> automaticDeckIds,
   ) async {
