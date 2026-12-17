@@ -1224,7 +1224,7 @@ class RecallApi implements ReviewReplayGateway {
       var query = client
           .from('review_log')
           .select(
-            'id,client_event_id,device,card_id,guid,rating_at,rating,state_after,due_after',
+            'id,client_event_id,device,card_id,guid,rating_at,rating,state_after,due_after,elapsed_ms',
           )
           .gte('rating_at', since);
       if (afterRatingAt != null && afterId != null) {
@@ -1266,6 +1266,7 @@ class RecallApi implements ReviewReplayGateway {
           dueAfter: r['due_after'] == null
               ? null
               : DateTime.parse(r['due_after'] as String).toLocal(),
+          elapsedMs: (r['elapsed_ms'] as num?)?.toInt(),
         ),
     ];
   }

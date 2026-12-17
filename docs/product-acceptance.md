@@ -86,7 +86,7 @@ parity; see [the website contract](../WEB_SETUP.md).
 
 | Feature or control | Acceptance criteria | Finite risk cases |
 |---|---|---|
-| Queue strip | Due, New, and Done show the current filtered queue and reviewed-this-session count. | Zero; large backlog; direct deck; automatic stream; offline snapshot. |
+| Queue strip | Due, New, and Done show the current filtered queue and reviewed-this-session count. With at least 20 timed reviews in the last 14 days it adds "about N min" for the cards left: his median time per card, ignoring single cards over two minutes as pauses (same rule as Recall Hub). Too little history shows no estimate. | Zero; large backlog; direct deck; automatic stream; offline snapshot; no timed history; review read failed. |
 | Offline/sync pill | Offline is explicit. Pending review ratings show a bounded syncing count and disappear only after acknowledgement. Flag and preference outboxes have separate delivery rules. | Restart; reconnect; foreground sync; failed acknowledgement. |
 | Question card | Rich text is readable and scrollable. HTML, cloze, code, lists, LaTeX, missing media, and long content do not crash or clip. Meaningful image alt text is exposed once; authored empty alt stays decorative. | 320 px width; 2x text; malformed markup; revised content for the same card id; absent/empty/meaningful alt. |
 | Show answer | Reveals the current card's answer and replaces itself with ratings. Space provides the same action for keyboard review. It cannot rate or advance by tapping card content. | Repeated tap or Space; long answer; content revalidation card. |

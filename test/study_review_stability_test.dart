@@ -32,6 +32,8 @@ class _Controller extends ChangeNotifier implements ReviewController {
   @override
   bool get canUndo => state.index > 0;
   @override
+  Duration? get studyPace => null;
+  @override
   bool get undoInFlight => false;
   @override
   bool get rateInFlight => false;

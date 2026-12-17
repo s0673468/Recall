@@ -26,6 +26,7 @@ import '../data/recall_read_cache.dart';
 import '../domain/concept_attribution.dart';
 import '../domain/stats_models.dart';
 import '../domain/study_day.dart';
+import '../domain/study_pace.dart';
 import '../domain/daily_review_event.dart';
 import 'backlog_catch_up.dart';
 import 'fsrs_engine.dart';
@@ -656,6 +657,7 @@ class ReviewController extends ChangeNotifier {
     _hidesInFlight.clear();
     _hiddenEditsDuringRead = null;
     _aheadSession = false;
+    _studyPace = null;
     _flagNoticeTimer?.cancel();
     _flagNotice = null;
     _upcomingDue = null;
@@ -721,6 +723,11 @@ class ReviewController extends ChangeNotifier {
   /// opt-in/out choice never needs a server round-trip or loses the remainder
   /// behind the daily cap.
   List<ReviewCard> _catchUpSourceQueue = const [];
+
+  /// His middle time per card from the recent review read; null when that
+  /// read failed or holds too few timed reviews to say (see [StudyPace]).
+  Duration? _studyPace;
+  Duration? get studyPace => _studyPace;
 
   /// Again-rated validations stay in the source for future offline sessions.
   /// Local catch-up choices must not present those pre-rating objects again
@@ -1040,6 +1047,9 @@ class ReviewController extends ChangeNotifier {
       final recent = results[4] as _RecentReviews;
       final recentReviews = recent.reviews;
       final fetchedActivity = recent.activity;
+      _studyPace = fetchedActivity.available
+          ? StudyPace.perCard(recentReviews, now: clock())
+          : null;
       // A partial flush is deliberately swallowed by _flushOnce. Re-read the
       // outbox after that attempt and never serve a card whose review remains
       // queued locally, even if the server fetch still returns it.
