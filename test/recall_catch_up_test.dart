@@ -847,6 +847,61 @@ void main() {
       },
     );
 
+    test('failed refresh at the cap retains the next waiting batch', () async {
+      final api = FakeRecallApi(_catchUpQueue(81))..failApplyReview = true;
+      final controller = ReviewController(
+        api: api,
+        store: LocalReviewStore(),
+        engine: FsrsEngine(),
+        clock: () => DateTime.utc(2026, 8, 5, 12),
+      );
+      addTearDown(controller.dispose);
+      await controller.load();
+      for (var i = 0; i < 20; i++) {
+        controller.flip();
+        await controller.rate(Rating.good);
+      }
+      api.beforeQueue = () async => throw StateError('offline');
+      await controller.refresh();
+      expect(controller.state.offline, isTrue);
+      expect(controller.state.catchUp.dueCount, 61);
+      controller.continueCatchUp(controller.state.catchUp);
+      expect(controller.state.current?.id, 1060);
+      expect(controller.state.queue, hasLength(20));
+    });
+
+    testWidgets('a small selected deck retains the active plan exit', (
+      tester,
+    ) async {
+      final store = LocalReviewStore();
+      await store.saveCatchUpState(
+        const CatchUpLocalState(
+          mode: CatchUpMode.active,
+          dayKey: '2026-08-05',
+          deckStream: 'all',
+        ),
+      );
+      final controller = ReviewController(
+        api: FakeRecallApi(_catchUpQueue(21)),
+        store: store,
+        engine: FsrsEngine(),
+        clock: () => DateTime.utc(2026, 8, 5, 12),
+      );
+      addTearDown(controller.dispose);
+      await controller.load(deckId: 1);
+      controller.flip();
+      await controller.rate(Rating.good);
+      expect(controller.state.catchUp.dueCount, 20);
+      expect(controller.state.catchUp.isActive, isTrue);
+      await _pumpStudy(tester, controller);
+      await tester.tap(find.byTooltip('Session options'));
+      await tester.pumpAndSettle();
+      expect(find.text('Review all due cards'), findsOneWidget);
+      await tester.tap(find.text('Review all due cards'));
+      await tester.pumpAndSettle();
+      expect(controller.state.catchUp.isDismissed, isTrue);
+    });
+
     testWidgets('quiet Study session options preserve explicit catch-up', (
       tester,
     ) async {

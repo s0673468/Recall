@@ -1182,7 +1182,17 @@ class ReviewController extends ChangeNotifier {
       // fallback as offline, but is never described as offline.
       final serverError = _isServerError(error);
       if (_state.queue.isNotEmpty) {
-        // Already showing the snapshot (or an active session) — stay on it.
+        // A failed refresh retains this exact queue and plan. Carry the
+        // binding forward without changing its owner or study day.
+        final plan = _state.catchUp;
+        final context = _catchUpViewDays[plan];
+        if (plan.isActive && context != null && !deckChanged) {
+          _catchUpViewDays[plan] = (
+            loadToken: loadToken,
+            ownerScope: context.ownerScope,
+            dayKey: context.dayKey,
+          );
+        }
         _set(
           _state.copyWith(
             loading: false,

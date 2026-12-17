@@ -969,7 +969,7 @@ Future<void> _showSessionOptions(
           label: 'Start catch-up',
           icon: Icons.play_arrow_outlined,
         ),
-      if (plan.capsQueue(state.deckFilter) || plan.isEligible)
+      if (plan.isActive || plan.isEligible)
         (
           value: 'all',
           label: 'Review all due cards',
