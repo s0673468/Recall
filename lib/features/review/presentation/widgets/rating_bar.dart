@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:house_style/house_style.dart';
 import 'package:fsrs/fsrs.dart' show Rating;
 
-/// The four recall ratings and their next intervals, when available.
+/// Rating previews are retained for the grading consistency check only.
 class RatingBar extends StatelessWidget {
   final ValueChanged<Rating> onRate;
   final bool enabled;
@@ -63,15 +63,15 @@ class RatingBar extends StatelessWidget {
     Color color,
   ) {
     final primary = rating == Rating.good;
-    final interval = intervals[rating];
+
     final labelColor = !enabled
         ? HsColors.textDisabled
         : (primary ? HsColors.onAccent : color);
-    final intervalColor = !enabled || primary ? labelColor : HsColors.textMuted;
+
     return FilledButton(
       onPressed: enabled ? () => onRate(rating) : null,
       style: FilledButton.styleFrom(
-        minimumSize: const Size(0, HsLayout.touchTarget),
+        minimumSize: Size(0, HsLayout.touchTarget + HsSpace.relatedLines * 2),
         backgroundColor: primary ? HsColors.accent : Colors.transparent,
         foregroundColor: primary ? HsColors.canvas : color,
         padding: const EdgeInsets.all(HsSpace.relatedLines),
@@ -82,45 +82,11 @@ class RatingBar extends StatelessWidget {
           ),
         ),
       ),
-      child: Semantics(
-        label: interval == null
-            ? label
-            : '$label, next in ${_spoken(interval)}',
-        excludeSemantics: true,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              label,
-              textAlign: TextAlign.center,
-              style: HsType.label.copyWith(color: labelColor),
-            ),
-            // Lay out the same line before and after the interval appears,
-            // including the font's own line metrics at the current text scale.
-            Text(
-              interval == null ? ' ' : HouseFormat.duration(interval),
-              maxLines: 1,
-              softWrap: false,
-              style: HsType.caption.copyWith(color: intervalColor),
-            ),
-          ],
-        ),
+      child: Text(
+        label,
+        textAlign: TextAlign.center,
+        style: HsType.label.copyWith(color: labelColor),
       ),
     );
-  }
-
-  static String _spoken(Duration interval) {
-    String unit(int count, String name) =>
-        '$count $name${count == 1 ? '' : 's'}';
-    final days = interval.inDays;
-    if (days > 0) return unit(days, 'day');
-    final hours = interval.inHours;
-    final minutes = interval.inMinutes.remainder(60);
-    final seconds = interval.inSeconds.remainder(60);
-    return [
-      if (hours > 0) unit(hours, 'hour'),
-      if (minutes > 0) unit(minutes, 'minute'),
-      if (seconds > 0 || interval.inMinutes == 0) unit(seconds, 'second'),
-    ].join(' ');
   }
 }

@@ -26,7 +26,7 @@ void main() {
         ),
       );
       expect(find.text('Recall'), findsNothing);
-      expect(find.text('See your check-ins and study time'), findsOneWidget);
+      expect(find.text('See your check-ins and study time'), findsNothing);
       await tester.tap(find.text('Track'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 250));

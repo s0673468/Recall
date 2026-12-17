@@ -225,7 +225,7 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(find.text('Your core decks · 1 due · 1 new'), findsOneWidget);
+      expect(find.text('2'), findsOneWidget);
       final entry = _entry(
         1,
         41,
@@ -238,11 +238,11 @@ void main() {
         controller.state.copyWith(offline: true, pendingSync: 1),
       );
       await tester.pumpAndSettle();
-      expect(find.text('Your core decks · 0 due · 1 new'), findsOneWidget);
+      expect(find.text('1'), findsOneWidget);
       await store.removeEntry(entry['client_id'] as String);
       controller.publish(controller.state.copyWith(pendingSync: 0));
       await tester.pumpAndSettle();
-      expect(find.text('Your core decks · 1 due · 1 new'), findsOneWidget);
+      expect(find.text('2'), findsOneWidget);
       // Reconnect can drain the outbox before a queue reload clears offline.
       await store.enqueueReview(entry);
       controller.publish(controller.state.copyWith(pendingSync: 1));
@@ -253,7 +253,7 @@ void main() {
         ..deckCounts = {41: (due: 0, neu: 1)};
       controller.publish(controller.state.copyWith(pendingSync: 0));
       await tester.pumpAndSettle();
-      expect(find.text('Your core decks · 0 due · 1 new'), findsOneWidget);
+      expect(find.text('1'), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
   );

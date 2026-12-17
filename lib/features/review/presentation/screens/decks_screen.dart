@@ -293,8 +293,7 @@ class DecksScreenState extends State<DecksScreen> {
                               top: (6 * HsSpace.grid),
                             ),
                             child: Text(
-                              'No decks yet. Decks you make in Anki show up '
-                              'here after they sync.',
+                              'No decks yet.',
                               style: Theme.of(context).textTheme.bodySmall
                                   ?.copyWith(color: HsColors.textMuted),
                             ),
@@ -303,19 +302,7 @@ class DecksScreenState extends State<DecksScreen> {
                     ),
                   ),
                   if (coreDecks.isNotEmpty) ...[
-                    _sliverBox(
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          const SizedBox(height: (6 * HsSpace.grid)),
-                          Text(
-                            'Included in automatic review',
-                            style: Theme.of(context).textTheme.bodySmall,
-                          ),
-                          const SizedBox(height: (3 * HsSpace.grid)),
-                        ],
-                      ),
-                    ),
+                    _sliverBox(const SizedBox(height: 6 * HsSpace.grid)),
                     _deckGroup(coreDecks, counts, bySubject: query.isEmpty),
                   ],
                   if (optionalDecks.isNotEmpty)
@@ -327,7 +314,6 @@ class DecksScreenState extends State<DecksScreen> {
                       searching: query.isNotEmpty,
                       initiallyExpanded:
                           query.isNotEmpty || _optionalExpanded == true,
-                      count: optionalDecks.length,
                       onExpansionChanged: (expanded) {
                         if (query.isEmpty) {
                           unawaited(_rememberOptional(expanded));
@@ -364,8 +350,6 @@ class DecksScreenState extends State<DecksScreen> {
     required int? neu,
     required VoidCallback onTap,
   }) {
-    final dueLabel = HouseFormat.count(due);
-    final newLabel = HouseFormat.count(neu);
     // Known zero counts mean a session would open on "All caught up" at
     // once, so the button rests instead of bouncing back to Study.
     final nothingToReview = due == 0 && neu == 0;
@@ -384,14 +368,6 @@ class DecksScreenState extends State<DecksScreen> {
             Text(
               'Automatic review',
               style: Theme.of(context).textTheme.titleLarge,
-            ),
-            const SizedBox(height: (3 * HsSpace.grid)),
-            Text(
-              'Your core decks · $dueLabel due · $newLabel new',
-              style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                color: HsColors.textMuted,
-                height: 1.5,
-              ),
             ),
             const SizedBox(height: (6 * HsSpace.grid)),
             FilledButton(
@@ -567,63 +543,19 @@ class DecksScreenState extends State<DecksScreen> {
     required int? neu,
     required VoidCallback onTap,
   }) {
-    final labels = [
-      '${HouseFormat.count(due)} due',
-      if (neu == null || neu > 0) '${HouseFormat.count(neu)} new',
-    ];
+    final waiting = due == null || neu == null ? null : due + neu;
     return KeyedSubtree(
       key: ValueKey('recall_deck_row_$label'),
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          final stackCounts =
-              constraints.maxWidth < 300 ||
-              MediaQuery.textScalerOf(context).scale(14) > 18;
-          final caption = Theme.of(
-            context,
-          ).textTheme.bodySmall!.copyWith(color: HsColors.textMuted);
-          return RecallListRow(
-            title: title ?? label,
-            subtitleWidget: stackCounts
-                ? SizedBox(
-                    // Wrapped counts get the same two-line slot before and
-                    // after loading, even when there are no new cards.
-                    height:
-                        MediaQuery.textScalerOf(
-                          context,
-                        ).scale(caption.fontSize!) *
-                        caption.height! *
-                        2,
-                    child: SingleChildScrollView(
-                      child: Text(labels.join(' · '), style: caption),
-                    ),
-                  )
-                : null,
-            trailing: stackCounts
-                ? null
-                : SizedBox(
-                    // Reserve both the caption width and its two lines while
-                    // counts load, including decks with no new cards.
-                    width: MediaQuery.textScalerOf(context).scale(64),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.end,
-                      children: [
-                        for (final label in [
-                          labels.first,
-                          labels.length > 1 ? labels.last : '',
-                        ])
-                          Text(
-                            label,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: caption,
-                          ),
-                      ],
-                    ),
-                  ),
-            onTap: onTap,
-          );
-        },
+      child: RecallListRow(
+        title: title ?? label,
+        trailing: Text(
+          HouseFormat.count(waiting),
+          semanticsLabel: waiting == null
+              ? 'Count unavailable'
+              : '$waiting waiting',
+          style: Theme.of(context).textTheme.bodySmall,
+        ),
+        onTap: onTap,
       ),
     );
   }
@@ -643,14 +575,14 @@ class _OptionalDecks extends StatefulWidget {
     super.key,
     required this.searching,
     required this.initiallyExpanded,
-    required this.count,
+
     required this.onExpansionChanged,
     required this.sliver,
   });
 
   final bool searching;
   final bool initiallyExpanded;
-  final int count;
+
   final ValueChanged<bool> onExpansionChanged;
   final Widget sliver;
 
@@ -691,16 +623,7 @@ class _OptionalDecksState extends State<_OptionalDecks> {
               },
               tilePadding: EdgeInsets.zero,
               childrenPadding: EdgeInsets.zero,
-              title: Row(
-                children: [
-                  const Expanded(child: Text('Optional curricula')),
-                  const SizedBox(width: (3 * HsSpace.grid)),
-                  Text(
-                    '${widget.count}',
-                    style: Theme.of(context).textTheme.bodySmall,
-                  ),
-                ],
-              ),
+              title: const Text('Optional curricula'),
             ),
           ),
         ),

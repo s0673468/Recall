@@ -119,7 +119,7 @@ void main() {
       await pumpDecks(tester, _LibraryApi(), selected.add);
 
       expect(find.text('Opt-in  ›  Portuguese'), findsNothing);
-      expect(find.text('Your core decks · 1234 due · 5 new'), findsOneWidget);
+      expect(find.text('1239'), findsOneWidget);
       await tester.tap(find.text('Start review'));
       expect(selected, [null]);
       await tester.enterText(
@@ -130,7 +130,7 @@ void main() {
 
       expect(find.byKey(const Key('recall_deck_hero')), findsNothing);
       expect(find.text('Opt-in  ›  Portuguese'), findsOneWidget);
-      expect(find.text('83 due'), findsOneWidget);
+      expect(find.text('85'), findsOneWidget);
       await tester.tap(find.text('Opt-in  ›  Portuguese'));
       expect(selected, [null, 22]);
       await tester.enterText(
@@ -174,7 +174,7 @@ void main() {
       await tester.ensureVisible(row);
       await tester.tap(row);
       expect(selected, [11]);
-      expect(find.text('1234 due · 5 new'), findsOneWidget);
+      expect(find.text('1239'), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
   );
@@ -186,17 +186,12 @@ void main() {
     final api = _LibraryApi()..failCounts = true;
     await pumpDecks(tester, api, (_) {});
     expect(find.text('Could not load deck counts.'), findsOneWidget);
-    expect(
-      find.text(
-        'Your core decks · ${HouseFormat.missing} due · ${HouseFormat.missing} new',
-      ),
-      findsOneWidget,
-    );
+    expect(find.text(HouseFormat.missing), findsOneWidget);
     expect(find.textContaining('0 due'), findsNothing);
     api.failCounts = false;
     await tester.tap(find.text('Retry'));
     await tester.pumpAndSettle();
-    expect(find.text('Your core decks · 1234 due · 5 new'), findsOneWidget);
+    expect(find.text('1239'), findsOneWidget);
   });
 
   testWidgets(

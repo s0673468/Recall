@@ -67,8 +67,6 @@ class ConceptRetentionPanel extends StatelessWidget {
             else
               for (final node in ranked.take(_topN))
                 _row(context, node, pagesByNode[node.nodeId]),
-            const SizedBox(height: (3 * HsSpace.grid)),
-            _coverageLine(),
           ],
           if (conceptPages.isNotEmpty) ...[
             const SizedBox(height: HsSpace.titleToContent),
@@ -134,13 +132,9 @@ class ConceptRetentionPanel extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              node.title ?? node.nodeId,
+              node.title ?? 'Untitled concept',
               style: Theme.of(context).textTheme.bodyLarge,
             ),
-            if (node.module?.isNotEmpty == true) ...[
-              const SizedBox(height: HsSpace.relatedLines),
-              Text(node.module!, style: Theme.of(context).textTheme.bodySmall),
-            ],
             const SizedBox(height: HsSpace.relatedLines),
             Text(
               'Missed ${node.againCount} of ${node.reviews} '
@@ -156,15 +150,4 @@ class ConceptRetentionPanel extends StatelessWidget {
       ],
     ],
   );
-
-  Widget _coverageLine() {
-    final total = totalConcepts > 0 ? totalConcepts : coveredNodeCount;
-    final parts = <String>[
-      '$coveredNodeCount of $total concepts have review data this fortnight',
-    ];
-    if (notEnoughData > 0) {
-      parts.add('$notEnoughData with too few reviews to rank');
-    }
-    return Text(parts.join(' · '), style: HsType.caption);
-  }
 }

@@ -16,7 +16,7 @@ import '../../data/local_review_store.dart';
 import '../../data/models.dart';
 import '../../data/recall_api.dart';
 import '../../domain/card_back.dart';
-import '../../domain/study_day.dart';
+
 import '../../domain/concept_attribution.dart';
 import '../widgets/study_reading_action.dart';
 import '../widgets/card_face.dart';
@@ -128,18 +128,6 @@ class StudyScreen extends StatelessWidget {
           ),
         ],
       ),
-      Align(
-        alignment: Alignment.centerLeft,
-        child: Semantics(
-          label:
-              '${controller.state.reviewedToday} ${controller.state.reviewedToday == 1 ? 'card' : 'cards'} reviewed today',
-          excludeSemantics: true,
-          child: Text(
-            '${controller.state.reviewedToday} done',
-            style: Theme.of(context).textTheme.bodySmall,
-          ),
-        ),
-      ),
       if (controller.flagNotice != null)
         Align(
           alignment: Alignment.centerLeft,
@@ -164,17 +152,6 @@ class StudyScreen extends StatelessWidget {
       builder: (context, _) {
         final s = controller.state;
         final plan = s.catchUp;
-        String planLine() {
-          final now = controller.clock();
-          final days = plan.daysToClear(now);
-          if (days == null) {
-            return "${plan.dueCount} waiting · ${plan.dailyCap} a day can't keep up";
-          }
-          final today = StudyDay.start(now);
-          final finish = today.add(Duration(days: days));
-          return '${plan.dueCount} waiting · ${plan.dailyCap} a day clears it by ${HouseFormat.date(finish, now: today)}';
-        }
-
         // Disable Undo while unavailable or completing a restore; the control
         // keeps its place so the study header never moves.
         final undoable = controller.canUndo && !controller.undoInFlight;
@@ -226,14 +203,6 @@ class StudyScreen extends StatelessWidget {
           // it gets a plain empty state instead of a "Keep going" that
           // silently finds nothing.
           final noCards = s.decks.isEmpty && n == 0;
-          final reviewedLine = n > 0
-              ? 'Reviewed $n ${n == 1 ? 'card' : 'cards'} this session.'
-                    '${s.aheadExhausted ? ' Nothing more is due in the next day.' : ''}'
-              : noCards
-              ? 'No cards yet. Cards you add in Anki show up here after they sync.'
-              : (s.aheadExhausted
-                    ? 'Nothing due now or in the next day, and no new cards left.'
-                    : 'Nothing due right now.');
           final paused = s.catchUp.isActive && s.catchUp.dueCount > 0;
           // "Keep going" pulls a bonus batch (cards due in the next 24h +
           // unseen new cards). It hides once a fetch came back empty, and
@@ -256,8 +225,6 @@ class StudyScreen extends StatelessWidget {
                       icon: Icons.check_circle_outline,
                       title: 'Session complete',
                       inList: true,
-                      subtitle: planLine(),
-                      announceSubtitle: true,
                       action: 'Keep going',
                       onAction: () => controller.continueCatchUp(plan),
                       // Same pair as the web: "Keep going" already loads
@@ -268,10 +235,8 @@ class StudyScreen extends StatelessWidget {
                   else
                     _Message(
                       icon: Icons.check_circle_outline,
-                      title: 'All caught up',
+                      title: noCards ? 'No cards yet' : 'All caught up',
                       inList: true,
-                      subtitle: reviewedLine,
-                      announceSubtitle: true,
                       action: canKeepGoing ? 'Keep going' : 'Reload',
                       onAction: canKeepGoing
                           ? controller.keepGoing
@@ -314,7 +279,7 @@ class StudyScreen extends StatelessWidget {
         }
         final header = _Header(
           title: selectedDeck?.replaceAll('::', ' › ') ?? 'Study',
-          session: s.reviewedThisSession,
+
           syncErrors: s.syncErrors,
           onUndo: undoable ? controller.undo : null,
           undoSavedNote: undoSavedNote,
@@ -471,7 +436,7 @@ class StudyScreen extends StatelessWidget {
 
 class _Header extends StatelessWidget {
   final String title;
-  final int session;
+
   final int syncErrors;
   final VoidCallback? onUndo;
 
@@ -487,7 +452,7 @@ class _Header extends StatelessWidget {
   final VoidCallback? onSettings;
   const _Header({
     required this.title,
-    required this.session,
+
     required this.onMore,
     this.onSettings,
     this.syncErrors = 0,
@@ -644,12 +609,6 @@ class _Header extends StatelessWidget {
                   ),
           );
         },
-      ),
-      Semantics(
-        container: true,
-        liveRegion: true,
-        label:
-            '$session ${session == 1 ? 'card' : 'cards'} reviewed this session',
       ),
       // Blank caption lines reserve the slot with the same font metrics as
       // feedback. Large type gets two lines; unusually long feedback remains
@@ -825,10 +784,8 @@ Future<void> _showSessionOptions(
     context,
     nativeIos: nativeIos,
     title: 'Your session',
-    message: plan.capsQueue(state.deckFilter)
-        ? 'Catch-up · ${plan.remainingToday} cards left today.'
-        : '${state.dueRemaining} due cards · ${state.newRemaining} new',
     actions: [
+      (value: 'refresh', label: 'Refresh', icon: Icons.refresh),
       if (plan.isEligible && !plan.isActive)
         (
           value: 'catchup',
@@ -844,6 +801,7 @@ Future<void> _showSessionOptions(
     ],
   );
   if (!context.mounted) return;
+  if (choice == 'refresh') await controller.refresh();
   if (choice == 'catchup') await controller.startCatchUp();
   if (choice == 'all') await controller.showAll();
 }
@@ -1116,8 +1074,8 @@ void _showFlagSheet(
 class _Message extends StatelessWidget {
   final IconData icon;
   final String title;
-  final String subtitle;
-  final bool announceSubtitle;
+  final String? subtitle;
+
   final String? action;
   final VoidCallback? onAction;
   final String? secondaryAction;
@@ -1130,8 +1088,8 @@ class _Message extends StatelessWidget {
     super.key,
     required this.icon,
     required this.title,
-    required this.subtitle,
-    this.announceSubtitle = false,
+    this.subtitle,
+
     this.action,
     this.onAction,
     this.secondaryAction,
@@ -1149,14 +1107,10 @@ class _Message extends StatelessWidget {
           Icon(icon, size: HsHeader.iconSize, color: HsColors.textSecondary),
           const SizedBox(height: HsSpace.titleToContent),
           Text(title, style: Theme.of(context).textTheme.headlineSmall),
-          const SizedBox(height: (3 * HsSpace.grid)),
-          Semantics(
-            liveRegion: announceSubtitle,
-            child: Text(
-              subtitle,
-              style: const TextStyle(color: HsColors.textMuted),
-            ),
-          ),
+          if (subtitle != null) ...[
+            const SizedBox(height: 3 * HsSpace.grid),
+            Text(subtitle!, style: const TextStyle(color: HsColors.textMuted)),
+          ],
           if (action != null) ...[
             const SizedBox(height: (6 * HsSpace.grid)),
             FilledButton(onPressed: onAction, child: Text(action!)),

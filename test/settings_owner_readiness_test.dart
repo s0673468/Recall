@@ -62,6 +62,10 @@ void main() {
     await activate;
     await tester.pumpAndSettle();
     expect(find.byType(Slider), findsOneWidget);
+    expect(find.text('90%: about 10 a day'), findsNothing);
+    await tester.ensureVisible(find.text('Scheduler details'));
+    await tester.tap(find.text('Scheduler details'));
+    await tester.pumpAndSettle();
     expect(find.text('90%: about 10 a day'), findsOneWidget);
     tester.widget<Slider>(find.byType(Slider)).onChanged!(.95);
     await tester.pumpAndSettle();

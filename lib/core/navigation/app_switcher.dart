@@ -128,9 +128,6 @@ class AppSwitcher extends StatelessWidget {
     final other = HealthWebApp.all.firstWhere((app) => app != current);
     return HouseRuledRow(
       title: other.name,
-      supporting: other == HealthWebApp.track
-          ? 'See your check-ins and study time'
-          : 'Review your cards',
       chevron: true,
       onTap: () => _openApp(context, other),
     );

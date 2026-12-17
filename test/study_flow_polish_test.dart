@@ -193,7 +193,7 @@ void main() {
 
   for (final scale in [1.0, 2.0]) {
     testWidgets(
-      'completion keeps daily count and last dislike feedback at ${scale}x',
+      'completion keeps last dislike feedback without daily count at ${scale}x',
       (tester) async {
         final semantics = tester.ensureSemantics();
         final (:controller, api: _) = await pumpStudy(
@@ -216,9 +216,9 @@ void main() {
         await tester.pumpAndSettle();
         expect(controller.state.isDone, isTrue);
         expect(controller.state.reviewedToday, 1);
-        expect(find.text('1 done'), findsOneWidget);
+        expect(find.text('1 done'), findsNothing);
         expect(find.text('Hidden until Sunday review'), findsOneWidget);
-        expect(find.bySemanticsLabel('1 card reviewed today'), findsOneWidget);
+        expect(find.bySemanticsLabel('1 card reviewed today'), findsNothing);
         expect(
           tester
               .getSemantics(find.text('Hidden until Sunday review'))
@@ -230,7 +230,7 @@ void main() {
         await tester.pump(const Duration(seconds: 4));
         await tester.pumpAndSettle();
         expect(find.text('Hidden until Sunday review'), findsNothing);
-        expect(find.text('1 done'), findsOneWidget);
+        expect(find.text('1 done'), findsNothing);
         expect(tester.takeException(), isNull);
         await tester.pumpWidget(const SizedBox());
         semantics.dispose();
@@ -247,7 +247,7 @@ void main() {
     await tester.tap(find.text('Good'));
     await tester.pumpAndSettle();
     expect(controller.state.isDone, isTrue);
-    expect(find.text('1 done'), findsOneWidget);
+    expect(find.text('1 done'), findsNothing);
     await tester.tap(find.text('Undo last rating'));
     await tester.pumpAndSettle();
     expect(controller.state.current?.id, 1);

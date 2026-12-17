@@ -78,29 +78,25 @@ Future<_CountsApi> _pumpDecks(
 }
 
 void main() {
-  testWidgets('counts remain unknown until retry and refresh uses one request', (
-    tester,
-  ) async {
-    const decks = [DeckRow(deckId: 11, name: 'Invented core::Only deck')];
-    final api = _CountsApi(decks)..fail = true;
-    await _pumpDecks(tester, decks, api: api);
-    expect(api.calls, 1);
-    expect(
-      find.text(
-        'Your core decks · ${HouseFormat.missing} due · ${HouseFormat.missing} new',
-      ),
-      findsOneWidget,
-    );
-    expect(find.text('Could not load deck counts.'), findsOneWidget);
+  testWidgets(
+    'counts remain unknown until retry and refresh uses one request',
+    (tester) async {
+      const decks = [DeckRow(deckId: 11, name: 'Invented core::Only deck')];
+      final api = _CountsApi(decks)..fail = true;
+      await _pumpDecks(tester, decks, api: api);
+      expect(api.calls, 1);
+      expect(find.text(HouseFormat.missing), findsOneWidget);
+      expect(find.text('Could not load deck counts.'), findsOneWidget);
 
-    api.fail = false;
-    await tester.tap(find.text('Retry'));
-    await tester.pumpAndSettle();
-    expect(api.calls, 2);
-    expect(find.text('Your core decks · 1 due · 2 new'), findsOneWidget);
-    await tester.drag(find.byType(Scrollable).first, const Offset(0, 600));
-    await tester.pumpAndSettle();
-    expect(api.calls, 3);
-    expect(tester.takeException(), isNull);
-  });
+      api.fail = false;
+      await tester.tap(find.text('Retry'));
+      await tester.pumpAndSettle();
+      expect(api.calls, 2);
+      expect(find.text('3'), findsOneWidget);
+      await tester.drag(find.byType(Scrollable).first, const Offset(0, 600));
+      await tester.pumpAndSettle();
+      expect(api.calls, 3);
+      expect(tester.takeException(), isNull);
+    },
+  );
 }

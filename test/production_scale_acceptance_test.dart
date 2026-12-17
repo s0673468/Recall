@@ -233,7 +233,7 @@ void main() {
       await tester.pumpWidget(RecallApp(dependencies: empty));
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('study_done')), findsOneWidget);
-      expect(find.text('All caught up'), findsOneWidget);
+      expect(find.text('No cards yet'), findsOneWidget);
 
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pumpAndSettle();

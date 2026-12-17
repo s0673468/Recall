@@ -47,14 +47,14 @@ class RetentionPanel extends StatelessWidget {
           const SizedBox(height: HsSpace.titleToContent),
           ...[
             _overall(context),
-            const SizedBox(height: (3 * HsSpace.grid)),
-            _placeholder(
-              Text(
-                'After short and long gaps',
-                style: Theme.of(context).textTheme.bodySmall,
+            if (summary.hasCohorts) ...[
+              const SizedBox(height: (3 * HsSpace.grid)),
+              _placeholder(
+                Text(
+                  'After short and long gaps',
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
               ),
-            ),
-            if (summary.hasCohorts)
               LayoutBuilder(
                 builder: (context, constraints) {
                   final narrow =
@@ -87,15 +87,8 @@ class RetentionPanel extends StatelessWidget {
                     ],
                   );
                 },
-              )
-            else
-              const Padding(
-                padding: EdgeInsets.only(bottom: (3 * HsSpace.grid)),
-                child: Text(
-                  'No reviews in this window yet.',
-                  style: TextStyle(color: HsColors.textMuted),
-                ),
               ),
+            ],
           ],
         ],
       ),

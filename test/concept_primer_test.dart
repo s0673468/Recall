@@ -173,7 +173,7 @@ void main() {
 
       expect(find.byType(PrimerScreen), findsOneWidget);
       expect(find.text('Vector geometry primer'), findsOneWidget);
-      expect(find.text('M00'), findsOneWidget);
+      expect(find.text('M00'), findsNothing);
       expect(find.byType(Math), findsOneWidget);
       expect(find.byType(SvgPicture), findsOneWidget);
 

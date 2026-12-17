@@ -366,37 +366,35 @@ class ReadScreenState extends State<ReadScreen> {
                       ),
                       const SizedBox(height: HsSpace.betweenSections),
                     ],
-                    const HouseSectionLabel('Recent reading'),
-                    const SizedBox(height: HsSpace.titleToContent),
-                    if (recentRereadPages.isNotEmpty)
-                      RemediationRows(
-                        pages: recentRereadPages,
-                        feedbackByNode: _feedbackByNode,
-                        onTap: (page) =>
-                            unawaited(_openPrimer(page, data.conceptNodes)),
-                      ),
-                    if (recentTodayPages.isEmpty && recentRereadPages.isEmpty)
-                      const Text(
-                        'No recent reading yet.',
-                        style: TextStyle(color: HsColors.textMuted),
-                      ),
-                    if (recentTodayPages.isNotEmpty)
-                      RecallListGroup(
-                        // Below Reread rows the list continues their last
-                        // rule instead of drawing a second one.
-                        top: recentRereadPages.isEmpty,
-                        children: [
-                          for (final page in recentTodayPages)
-                            PrimerRow(
-                              page: page,
-                              feedback: _feedbackByNode[page.nodeId],
-                              onTap: () => unawaited(
-                                _openPrimer(page, data.conceptNodes),
+                    if (recentTodayPages.isNotEmpty ||
+                        recentRereadPages.isNotEmpty) ...[
+                      const HouseSectionLabel('Recent reading'),
+                      const SizedBox(height: HsSpace.titleToContent),
+                      if (recentRereadPages.isNotEmpty)
+                        RemediationRows(
+                          pages: recentRereadPages,
+                          feedbackByNode: _feedbackByNode,
+                          onTap: (page) =>
+                              unawaited(_openPrimer(page, data.conceptNodes)),
+                        ),
+                      if (recentTodayPages.isNotEmpty)
+                        RecallListGroup(
+                          // Below Reread rows the list continues their last
+                          // rule instead of drawing a second one.
+                          top: recentRereadPages.isEmpty,
+                          children: [
+                            for (final page in recentTodayPages)
+                              PrimerRow(
+                                page: page,
+                                feedback: _feedbackByNode[page.nodeId],
+                                onTap: () => unawaited(
+                                  _openPrimer(page, data.conceptNodes),
+                                ),
                               ),
-                            ),
-                        ],
-                      ),
-                    const SizedBox(height: HsSpace.betweenSections),
+                          ],
+                        ),
+                      const SizedBox(height: HsSpace.betweenSections),
+                    ],
                   ],
                 ),
               ),

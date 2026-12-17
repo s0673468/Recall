@@ -241,7 +241,7 @@ void main() {
     expect(find.text('Recent reading'), findsNothing);
     await tester.tap(find.byTooltip('Clear search'));
     await tester.pumpAndSettle();
-    expect(find.text('Recent reading'), findsOneWidget);
+    expect(find.text('Recent reading'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 
@@ -290,7 +290,7 @@ void main() {
       await tester.ensureVisible(browse);
       await tester.pumpAndSettle();
       expect(browse.hitTestable(), findsOneWidget);
-      expect(find.bySemanticsLabel('Browse all 40 concepts'), findsOneWidget);
+      expect(find.bySemanticsLabel('Browse all'), findsOneWidget);
       expect(tester.getSize(browse).height, greaterThanOrEqualTo(48));
       expect(tester.getSize(browse).width, greaterThanOrEqualTo(48));
       expect(

@@ -143,7 +143,7 @@ class _CardSearchScreenState extends State<CardSearchScreen> {
 
   Widget _results(AsyncSnapshot<CardSearchIndex> snapshot) {
     if (_input.text.trim().isEmpty) {
-      return const _SearchStatus('Search the cards saved on this device.');
+      return const SizedBox.shrink();
     }
     if (snapshot.hasError) {
       return const _SearchStatus('Saved cards are unavailable.');
@@ -169,14 +169,9 @@ class _CardSearchScreenState extends State<CardSearchScreen> {
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
           ),
-          subtitle: Text(
-            [
-              if (hit.match != hit.front) hit.match,
-              if (hit.deck.isNotEmpty) hit.deck,
-            ].join('\n'),
-            maxLines: 3,
-            overflow: TextOverflow.ellipsis,
-          ),
+          subtitle: hit.match == hit.front
+              ? null
+              : Text(hit.match, maxLines: 3, overflow: TextOverflow.ellipsis),
           trailing: const Icon(Icons.chevron_right),
           onTap: () => _open(hit),
         );
@@ -219,15 +214,11 @@ class _CardPreview extends StatelessWidget {
           child: ListView(
             padding: EdgeInsets.all(recallPageMargin(context)),
             children: [
-              if (hit.deck.isNotEmpty) ...[
-                Text(hit.deck, style: HsType.caption),
-                const SizedBox(height: HsSpace.betweenSections),
-              ],
-              _face('Front', hit.card.front),
+              _face(hit.card.front),
               const SizedBox(height: HsSpace.betweenSections),
               const Divider(),
               const SizedBox(height: HsSpace.titleToContent),
-              _face('Back', hit.card.back, reveal: true),
+              _face(hit.card.back, reveal: true),
             ],
           ),
         ),
@@ -235,11 +226,9 @@ class _CardPreview extends StatelessWidget {
     ),
   );
 
-  Widget _face(String label, String html, {bool reveal = false}) => Column(
+  Widget _face(String html, {bool reveal = false}) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
-      Text(label, style: HsType.section),
-      const SizedBox(height: HsSpace.titleToContent),
       CardFace(
         html: html,
         hasLatex: hit.card.hasLatex,

@@ -245,11 +245,7 @@ class _PrimerLibraryContentState extends State<PrimerLibraryContent> {
                 alignment: AlignmentDirectional.centerStart,
               ),
               onPressed: onBrowseAll,
-              child: Text(
-                widget.pages.length == 1
-                    ? 'Browse 1 concept'
-                    : 'Browse all ${widget.pages.length} concepts',
-              ),
+              child: const Text('Browse all'),
             ),
           ),
         ],

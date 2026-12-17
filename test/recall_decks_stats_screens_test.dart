@@ -99,7 +99,7 @@ void main() {
           findsOneWidget,
         );
         expect(find.byKey(const Key('recall_deck_hero')), findsOneWidget);
-        expect(find.text('Included in automatic review'), findsOneWidget);
+        expect(find.text('Included in automatic review'), findsNothing);
         expect(find.text('Optional curricula'), findsOneWidget);
         expect(
           find.byKey(const Key('recall_deck_row_Portuguese')),
@@ -111,8 +111,8 @@ void main() {
           find.byKey(const Key('recall_deck_row_Portuguese')),
           findsOneWidget,
         );
-        expect(find.textContaining('3 due'), findsOneWidget);
-        expect(find.textContaining('2 new'), findsOneWidget);
+        expect(find.text('5'), findsNWidgets(2));
+        expect(find.textContaining('2 new'), findsNothing);
         expect(find.text('Open manually'), findsNothing);
         expect(tester.takeException(), isNull);
       },
@@ -151,7 +151,7 @@ void main() {
       expect(tester.takeException(), isNull);
       await tester.tap(find.text('Optional curricula'));
       await tester.pumpAndSettle();
-      expect(find.textContaining('3 due'), findsOneWidget);
+      expect(find.text('5'), findsOneWidget);
     });
   });
 

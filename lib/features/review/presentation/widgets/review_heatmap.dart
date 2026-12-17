@@ -262,7 +262,7 @@ class _ReviewHeatmapState extends State<ReviewHeatmap> {
               Expanded(
                 child: StatsChartReadout(
                   key: const Key('heatmap_readout'),
-                  placeholder: 'Tap the grid or use the arrows to pick a day.',
+                  placeholder: '',
                   reservedValue: '2000-00-00 · 0000000000 reviews',
                   value: selected == null
                       ? null

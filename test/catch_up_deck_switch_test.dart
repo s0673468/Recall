@@ -200,7 +200,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Session options'));
       await tester.pumpAndSettle();
-      expect(find.textContaining('2 due cards'), findsOneWidget);
+      expect(find.textContaining('2 due cards'), findsNothing);
     });
 
     for (final count in [

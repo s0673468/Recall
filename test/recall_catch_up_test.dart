@@ -469,7 +469,7 @@ void main() {
         await tester.pumpAndSettle();
         expect(
           find.text('61 waiting · 20 a day clears it by 9 Aug'),
-          findsOneWidget,
+          findsNothing,
         );
         // Same finish actions as the web: no Reload beside "Keep going".
         expect(find.text('Reload'), findsNothing);

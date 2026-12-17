@@ -44,13 +44,6 @@ class PrimerContent extends StatelessWidget {
     required this.conceptNodes,
   });
 
-  String? get _module {
-    for (final node in conceptNodes) {
-      if (node.nodeId == page.nodeId) return node.module;
-    }
-    return null;
-  }
-
   // Parser caches validate the body text as well as this stable identity, so
   // an in-session refresh can never reuse an older primer revision.
   /// One text block, drawn paragraph by paragraph so the blank line between
@@ -94,7 +87,6 @@ class PrimerContent extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final module = _module;
     final blocks = layoutPrimerBody(
       page.bodyHtml,
       page.extraFigures,
@@ -127,15 +119,6 @@ class PrimerContent extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     Text(page.title, style: HsType.pushedTitle),
-                    if (module != null && module.isNotEmpty) ...[
-                      const SizedBox(height: (3 * HsSpace.grid)),
-                      Text(
-                        module,
-                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                          color: HsColors.textMuted,
-                        ),
-                      ),
-                    ],
                     if (sections.isNotEmpty) ...[
                       const SizedBox(height: HsSpace.titleToContent),
                       Wrap(

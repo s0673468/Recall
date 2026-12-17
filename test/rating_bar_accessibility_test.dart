@@ -41,9 +41,7 @@ void main() {
       );
 
       for (final (rating, label) in _ratings) {
-        final announced = rating == Rating.good
-            ? 'Good, next in 3 days'
-            : label;
+        final announced = label;
         final node = tester.getSemantics(find.bySemanticsLabel(announced));
         final data = node.getSemanticsData();
         expect(data.label, announced);
@@ -60,7 +58,7 @@ void main() {
         expect(events, [rating]);
         events.clear();
       }
-      expect(find.text('3d'), findsOneWidget);
+      expect(find.text('3d'), findsNothing);
       expect(find.text(HouseFormat.missing), findsNothing);
     } finally {
       semantics.dispose();
@@ -80,10 +78,8 @@ void main() {
         intervals: const {Rating.again: Duration(minutes: 1)},
       );
 
-      for (final (rating, label) in _ratings) {
-        final announced = rating == Rating.again
-            ? 'Again, next in 1 minute'
-            : label;
+      for (final (_, label) in _ratings) {
+        final announced = label;
         final node = tester.getSemantics(find.bySemanticsLabel(announced));
         final data = node.getSemanticsData();
         expect(data.flagsCollection.isButton, isTrue);
@@ -100,7 +96,7 @@ void main() {
   });
 
   testWidgets(
-    'rating labels and intervals fit at 320 dp and double text size',
+    'rating labels fit without intervals at 320 dp and double text size',
     (tester) async {
       tester.view.physicalSize = const Size(320, 740);
       tester.view.devicePixelRatio = 1;
@@ -126,12 +122,10 @@ void main() {
         final button = tester.getRect(find.widgetWithText(FilledButton, label));
         expect(button.width, greaterThanOrEqualTo(48));
         expect(button.height, greaterThanOrEqualTo(48));
-        for (final caption in [label, interval]) {
-          final text = tester.getRect(find.text(caption));
-          expect(button.contains(text.topLeft), isTrue, reason: caption);
-          expect(button.contains(text.bottomRight), isTrue, reason: caption);
-        }
-        expect(tester.getSize(find.text(interval)).height, lessThan(40));
+        final text = tester.getRect(find.text(label));
+        expect(button.contains(text.topLeft), isTrue);
+        expect(button.contains(text.bottomRight), isTrue);
+        expect(find.text(interval), findsNothing);
       }
       expect(tester.takeException(), isNull);
     },
@@ -374,7 +368,7 @@ void main() {
               of: button,
               matching: find.text(HouseFormat.duration(shown)),
             ),
-            findsOneWidget,
+            findsNothing,
           );
           expect(controller.state.current, same(card));
           expect(controller.state.current!.toJson(), cardData);

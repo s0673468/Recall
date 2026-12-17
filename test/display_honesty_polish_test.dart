@@ -105,7 +105,8 @@ void main() {
       host(DecksScreen(controller: controller, api: api, onStudyDeck: (_) {})),
     );
     await tester.pumpAndSettle();
-    expect(find.text('Your core decks · 2 due · 1 new'), findsOneWidget);
+    expect(find.text('Start review'), findsOneWidget);
+    expect(find.textContaining('Your core decks'), findsNothing);
   });
 
   testWidgets('without a live session new counts never pass the daily limit', (
@@ -120,9 +121,9 @@ void main() {
       host(DecksScreen(controller: controller, api: api, onStudyDeck: (_) {})),
     );
     await tester.pumpAndSettle();
-    expect(find.text('Your core decks · 7 due · 20 new'), findsOneWidget);
+    expect(find.text('27'), findsOneWidget);
     expect(find.text('300 new'), findsNothing);
-    expect(find.text('20 new'), findsOneWidget);
+    expect(find.text('20 new'), findsNothing);
   });
 
   testWidgets('an empty account offers no dead Keep going or Start review', (
@@ -134,8 +135,7 @@ void main() {
     final controller = await controllerFor(api);
     await tester.pumpWidget(host(StudyScreen(controller: controller)));
     await tester.pumpAndSettle();
-    expect(find.text('All caught up'), findsOneWidget);
-    expect(find.textContaining('No cards yet.'), findsOneWidget);
+    expect(find.text('No cards yet'), findsOneWidget);
     expect(find.text('Keep going'), findsNothing);
     expect(find.text('Reload'), findsOneWidget);
 
@@ -146,7 +146,7 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.text('Your core decks · 0 due · 0 new'), findsOneWidget);
+    expect(find.text('No decks yet.'), findsOneWidget);
     final button = find.widgetWithText(
       FilledButton,
       'Nothing to review right now',

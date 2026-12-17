@@ -201,7 +201,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final retention = _dragRetention ?? _prefs.desiredRetention;
     return _section(
       title: 'Scheduling',
-      subtitle: 'Choose how often you want to remember a card during review.',
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -239,41 +238,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
               setState(() => _dragRetention = null);
             },
           ),
-          if (_currentSession)
-            FutureBuilder<List<double>>(
-              key: ValueKey((widget.ownerId, widget.controller)),
-              future: _stabilities ??= _loadStabilities(),
-              builder: (context, snapshot) {
-                final cards = snapshot.data;
-                if (cards == null || cards.isEmpty) {
-                  return const SizedBox.shrink();
-                }
-                String estimate(double target) {
-                  final daily = widget.controller.engine.reviewsPerDay(
-                    cards,
-                    target,
-                  );
-                  final count = daily < .5 ? '<1' : daily.round().toString();
-                  return '${(target * 100).round()}%: about $count';
-                }
-
-                return Text(
-                  (retention * 100).round() == 90
-                      ? '${estimate(.9)} a day'
-                      : '${estimate(retention)} a day · ${estimate(.9)}',
-                  style: Theme.of(context).textTheme.bodySmall,
-                );
-              },
-            ),
           const Divider(color: HsColors.rule, height: HsSpace.betweenSections),
           _stepperRow(
             label: 'New cards / day',
             value: _prefs.newLimitDefault,
             onChanged: (v) => _apply(_prefs.copyWith(newLimitDefault: v)),
-          ),
-          Text(
-            StudyDay.resetDescription,
-            style: Theme.of(context).textTheme.bodySmall,
           ),
           const SizedBox(height: HsSpace.titleToContent),
           const Text(
@@ -298,6 +267,38 @@ class _SettingsScreenState extends State<SettingsScreen> {
             tilePadding: EdgeInsets.zero,
             title: const Text('Scheduler details'),
             children: [
+              if (_currentSession)
+                FutureBuilder<List<double>>(
+                  key: ValueKey((widget.ownerId, widget.controller)),
+                  future: _stabilities ??= _loadStabilities(),
+                  builder: (context, snapshot) {
+                    final cards = snapshot.data;
+                    if (cards == null || cards.isEmpty) {
+                      return const SizedBox.shrink();
+                    }
+                    String estimate(double target) {
+                      final daily = widget.controller.engine.reviewsPerDay(
+                        cards,
+                        target,
+                      );
+                      final count = daily < .5
+                          ? '<1'
+                          : daily.round().toString();
+                      return '${(target * 100).round()}%: about $count';
+                    }
+
+                    return Text(
+                      (retention * 100).round() == 90
+                          ? '${estimate(.9)} a day'
+                          : '${estimate(retention)} a day · ${estimate(.9)}',
+                      style: Theme.of(context).textTheme.bodySmall,
+                    );
+                  },
+                ),
+              Text(
+                StudyDay.resetDescription,
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
               FsrsOptimizerStatusLine(
                 engine: widget.controller.engine,
                 changes: widget.controller,
@@ -318,7 +319,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
         final settings = reminder.value;
         return _section(
           title: 'Study reminder',
-          subtitle: 'A daily notification on this device.',
           child: Column(
             children: [
               SwitchListTile.adaptive(
@@ -442,18 +442,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
       listenable: widget.controller,
       builder: (context, _) {
         final decks = widget.controller.state.decks;
-        final customLimits = _prefs.perDeck.length;
         return ExpansionTile(
           tilePadding: EdgeInsets.zero,
           expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
           title: const Text('Per-deck new-card limits'),
-          subtitle: Text(
-            decks.isEmpty
-                ? 'Your decks will appear here after they sync.'
-                : '${_prefs.newLimitDefault} new cards a day by default'
-                      '${customLimits == 0 ? '' : ' · $customLimits with their own limit'}',
-            style: Theme.of(context).textTheme.bodySmall,
-          ),
           children: [
             for (var i = 0; i < decks.length; i++) ...[
               if (i > 0) const Divider(height: (6 * HsSpace.grid)),
@@ -519,7 +511,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
   Widget _accountCard(BuildContext context) {
     return _section(
       title: 'Account',
-      subtitle: widget.controller.currentUser?.email,
       child: Align(
         alignment: Alignment.centerLeft,
         child: HouseSignOutButton(

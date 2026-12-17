@@ -500,31 +500,32 @@ void main() {
         ),
       ),
     );
+    expect(find.text(StudyDay.resetDescription), findsNothing);
+    await tester.ensureVisible(find.text('Scheduler details'));
+    await tester.tap(find.text('Scheduler details'));
+    await tester.pumpAndSettle();
     expect(find.text(StudyDay.resetDescription), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
   });
 
-  testWidgets(
-    'Study announces session progress without displaying daily totals',
-    (tester) async {
-      final api = _HistoryApi([testCard()]);
-      api.server.appendLog(_pending('stored'), clientEventId: 'stored');
-      final controller = build(api);
-      await controller.load();
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(body: StudyScreen(controller: controller)),
-        ),
-      );
-      expect(controller.state.reviewedToday, 1);
-      final semantics = tester.ensureSemantics();
-      expect(find.text('1 done'), findsNothing);
-      expect(
-        find.bySemanticsLabel('0 cards reviewed this session'),
-        findsOneWidget,
-      );
-      semantics.dispose();
-      expect(controller.state.reviewedThisSession, 0);
-    },
-  );
+  testWidgets('Study keeps session and daily totals quiet', (tester) async {
+    final api = _HistoryApi([testCard()]);
+    api.server.appendLog(_pending('stored'), clientEventId: 'stored');
+    final controller = build(api);
+    await controller.load();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(body: StudyScreen(controller: controller)),
+      ),
+    );
+    expect(controller.state.reviewedToday, 1);
+    final semantics = tester.ensureSemantics();
+    expect(find.text('1 done'), findsNothing);
+    expect(
+      find.bySemanticsLabel('0 cards reviewed this session'),
+      findsNothing,
+    );
+    semantics.dispose();
+    expect(controller.state.reviewedThisSession, 0);
+  });
 }

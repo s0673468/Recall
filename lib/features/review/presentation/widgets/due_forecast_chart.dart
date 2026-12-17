@@ -47,15 +47,8 @@ class _DueForecastChartState extends State<DueForecastChart> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             StatsChartReadout(
-              placeholder:
-                  'Now includes overdue cards. Daily scale: 0-0000000000 cards.',
-              value:
-                  'Now includes overdue cards. Daily scale: 0-$maximum cards.',
-            ),
-            const SizedBox(height: HsSpace.relatedLines),
-            StatsChartReadout(
               key: const Key('forecast_readout'),
-              placeholder: 'Choose a day to see its due count.',
+              placeholder: '',
               reservedValue: '00 Sep 0000 · 0,000,000,000 cards due',
               value: selected == null
                   ? null
@@ -73,7 +66,6 @@ class _DueForecastChartState extends State<DueForecastChart> {
                       HouseFormat.count(now?.count),
                       style: StatsChartStyles.value,
                     ),
-                    const Text('due now', style: StatsChartStyles.caption),
                   ],
                 );
                 if (constraints.maxWidth > 600 &&

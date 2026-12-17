@@ -76,7 +76,7 @@ void main() {
     expect(api.requests, hasLength(3));
     api.requests.last.complete({41: (due: 2, neu: 0)});
     await tester.pumpAndSettle();
-    expect(find.text('Your core decks · 2 due · 0 new'), findsOneWidget);
+    expect(find.text('2'), findsOneWidget);
   });
 
   testWidgets('outbox sync refreshes counts without replacing the deck list', (
@@ -95,7 +95,7 @@ void main() {
     expect(api.requests, hasLength(2));
     api.requests.last.complete({41: (due: 7, neu: 2)});
     await tester.pumpAndSettle();
-    expect(find.text('Your core decks · 7 due · 2 new'), findsOneWidget);
+    expect(find.text('9'), findsOneWidget);
   });
 
   testWidgets('overlapping refreshes cannot publish an older response', (
@@ -114,8 +114,8 @@ void main() {
     await tester.pumpAndSettle();
     api.requests.first.complete({41: (due: 8, neu: 2)});
     await tester.pumpAndSettle();
-    expect(find.text('Your core decks · 3 due · 0 new'), findsOneWidget);
-    expect(find.text('8 due'), findsNothing);
+    expect(find.text('3'), findsOneWidget);
+    expect(find.text('10'), findsNothing);
 
     await tester.pumpWidget(const SizedBox.shrink());
     controller.publish(
@@ -141,7 +141,7 @@ void main() {
     api.requests.last.completeError(StateError('Synthetic refresh failure'));
     await tester.pumpAndSettle();
     expect(find.text('Could not load deck counts.'), findsOneWidget);
-    expect(find.text('0 due'), findsNothing);
+    expect(find.text('0'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 
@@ -154,7 +154,7 @@ void main() {
     await _mount(tester, controller, api);
     api.requests.single.complete({41: (due: 8, neu: 2)});
     await tester.pumpAndSettle();
-    expect(find.text('Your core decks · 8 due · 2 new'), findsOneWidget);
+    expect(find.text('10'), findsOneWidget);
 
     // Metadata/answer ticks must not create additional queries.
     controller.publish(controller.state.copyWith(showBack: true));
@@ -173,8 +173,7 @@ void main() {
     expect(api.requests, hasLength(2));
     api.requests.last.complete({41: (due: 3, neu: 0)});
     await tester.pumpAndSettle();
-    expect(find.text('Your core decks · 3 due · 0 new'), findsOneWidget);
-    expect(find.text('3 due'), findsOneWidget);
+    expect(find.text('3'), findsOneWidget);
   });
 
   testWidgets('a successful empty count result shows zero for an empty deck', (
@@ -184,11 +183,11 @@ void main() {
     final api = _Api();
     addTearDown(controller.dispose);
     await _mount(tester, controller, api);
-    expect(find.text('0 due'), findsNothing);
+    expect(find.text('0'), findsNothing);
     api.requests.single.complete({});
     await tester.pumpAndSettle();
-    expect(find.text('0 due'), findsOneWidget);
-    expect(find.text('Your core decks · 0 due · 0 new'), findsOneWidget);
+    expect(find.text('0'), findsOneWidget);
+    expect(find.textContaining('Your core decks'), findsNothing);
   });
 
   testWidgets('a failed refresh removes previous authoritative count labels', (
@@ -209,7 +208,7 @@ void main() {
     await failure;
     await tester.pumpAndSettle();
     expect(find.text('Could not load deck counts.'), findsOneWidget);
-    expect(find.text('8 due'), findsNothing);
+    expect(find.text('10'), findsNothing);
     expect(find.textContaining('8 due ·'), findsNothing);
   });
 }

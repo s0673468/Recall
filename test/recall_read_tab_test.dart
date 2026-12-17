@@ -233,7 +233,7 @@ void main() {
 
       await pumpShell(tester, api);
 
-      expect(inReadTab(find.text('No recent reading yet.')), findsOneWidget);
+      expect(inReadTab(find.text('No recent reading yet.')), findsNothing);
       expect(inReadTab(find.text('Vector geometry primer')), findsNothing);
       await tester.enterText(
         inReadTab(find.byKey(const Key('recall_primer_search'))),
