@@ -752,6 +752,11 @@ class ReviewController extends ChangeNotifier {
     return view;
   }
 
+  /// Due times of scheduled automatic-deck cards, read once per owner and
+  /// study day so the catch-up finish date can count cards that come due
+  /// meanwhile. Memory only; never persisted or sent anywhere.
+  ({String? ownerScope, String dayKey, List<DateTime> due})? _upcomingDue;
+
   /// Decks admitted to the normal all-decks stream by the latest deck read.
   /// A direct deck selection bypasses this set so optional curricula remain
   /// fully reviewable when the learner opens them explicitly.
@@ -1011,6 +1016,12 @@ class ReviewController extends ChangeNotifier {
         _fetchRecentReviews(),
         hiddenFuture,
         refetchFuture,
+        _refreshUpcomingDue(
+          loadToken: loadToken,
+          decks: decksFuture,
+          globalDue: globalDueFuture,
+          hidden: hiddenFuture,
+        ),
       ]);
       if (loadToken != _loadSequence) return; // superseded by a newer load
       final decks = results[1] as List<DeckRow>;
@@ -1445,6 +1456,7 @@ class ReviewController extends ChangeNotifier {
         threshold: threshold,
         recentDailyAverage: recentAverage,
         completedToday: local.completedToday,
+        upcomingDue: _upcomingDueAfter(now),
       ),
       now,
     );
@@ -1615,6 +1627,56 @@ class ReviewController extends ChangeNotifier {
 
   /// Widget metadata is useful but optional: an unavailable aggregate RPC
   /// must never turn a healthy study queue into an offline/error screen.
+  /// Best effort: a failure or a slow read leaves the finish date counting
+  /// only the cards already waiting, as before.
+  Future<void> _refreshUpcomingDue({
+    required int loadToken,
+    required Future<List<DeckRow>> decks,
+    required Future<({int count, DateTime updatedAt})?> globalDue,
+    required Future<void> hidden,
+  }) async {
+    try {
+      final ownerScope = store.activeOwnerScope;
+      final dayKey = BacklogCatchUp.dayKey(clock());
+      final cached = _upcomingDue;
+      if (cached != null &&
+          cached.ownerScope == ownerScope &&
+          cached.dayKey == dayKey) {
+        return;
+      }
+      final due = await globalDue;
+      if (due == null || due.count <= BacklogCatchUp.dailyCap) return;
+      final automaticDeckIds = automaticReviewDeckIds(await decks);
+      await hidden;
+      if (loadToken != _loadSequence) return;
+      final dates = await api
+          .fetchDueDates(
+            includedDeckIds: automaticDeckIds,
+            excludeCardIds: _hiddenCardIds,
+          )
+          .timeout(const Duration(seconds: 4));
+      if (store.activeOwnerScope != ownerScope) return;
+      _upcomingDue = (
+        ownerScope: ownerScope,
+        dayKey: dayKey,
+        due: List.unmodifiable(dates),
+      );
+    } catch (_) {
+      debugPrint('Recall: upcoming due dates unavailable (non-fatal)');
+    }
+  }
+
+  List<DateTime> _upcomingDueAfter(DateTime now) {
+    final cached = _upcomingDue;
+    if (cached == null || cached.ownerScope != store.activeOwnerScope) {
+      return const [];
+    }
+    return [
+      for (final due in cached.due)
+        if (due.isAfter(now)) due,
+    ];
+  }
+
   Future<({int count, DateTime updatedAt})?> _fetchGlobalDueSnapshot(
     Set<int> automaticDeckIds,
   ) async {

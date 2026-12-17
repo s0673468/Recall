@@ -24,6 +24,71 @@ void main() {
   group('ReviewController catch-up', () {
     setUp(() => SharedPreferences.setMockInitialValues({}));
 
+    testWidgets('the finish date counts cards already scheduled to come due', (
+      tester,
+    ) async {
+      final api = FakeRecallApi(_catchUpQueue(61))
+        ..deckCounts = {1: (due: 61, neu: 0)}
+        ..dueDates = [
+          DateTime.utc(2026, 8, 5, 6),
+          for (var day = 1; day <= 30; day++)
+            for (var i = 0; i < 10; i++) DateTime.utc(2026, 8, 5 + day, 12),
+        ];
+      final controller = ReviewController(
+        api: api,
+        engine: FsrsEngine(),
+        store: LocalReviewStore(),
+        clock: () => DateTime.utc(2026, 8, 5, 12),
+      );
+      addTearDown(controller.dispose);
+      await controller.load();
+      expect(api.lastDueDateDeckIds, {1});
+      // The card already due this morning is in the pile, not counted again.
+      expect(controller.state.catchUp.upcomingDue, hasLength(300));
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildHouseTheme(),
+          home: Scaffold(body: StudyScreen(controller: controller)),
+        ),
+      );
+      await tester.pumpAndSettle();
+      // 61 waiting, 20 today, then 10 more come due each day: 10 Aug, not
+      // the 8 Aug a plain 61 / 20 would promise.
+      expect(
+        find.text('61 waiting · 20 a day clears it by 10 Aug'),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('without due dates the finish date counts only the pile', (
+      tester,
+    ) async {
+      final api = FakeRecallApi(_catchUpQueue(61))
+        ..deckCounts = {1: (due: 61, neu: 0)}
+        ..failDueDates = true;
+      final controller = ReviewController(
+        api: api,
+        engine: FsrsEngine(),
+        store: LocalReviewStore(),
+        clock: () => DateTime.utc(2026, 8, 5, 12),
+      );
+      addTearDown(controller.dispose);
+      await controller.load();
+      expect(controller.state.catchUp.isActive, isTrue);
+      expect(controller.state.catchUp.upcomingDue, isEmpty);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildHouseTheme(),
+          home: Scaffold(body: StudyScreen(controller: controller)),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.text('61 waiting · 20 a day clears it by 8 Aug'),
+        findsOneWidget,
+      );
+    });
+
     test(
       'starts automatically and allows opt-out without scheduling writes',
       () async {
