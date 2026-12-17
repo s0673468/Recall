@@ -196,7 +196,9 @@ void main() {
       );
       expect(find.text('Show answer'), findsOneWidget);
       expect(find.textContaining('clears it by'), findsNothing);
-      await tester.tap(find.byTooltip('Session options'));
+      await tester.tap(find.byTooltip('More options'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Session options'));
       await tester.pumpAndSettle();
       expect(find.textContaining('2 due cards'), findsOneWidget);
     });

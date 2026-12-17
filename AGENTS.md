@@ -111,3 +111,9 @@ number must exceed the installed build. Web review ships from Recall Hub.
 - `docs/design-language.md`, `docs/content-revalidation.md`,
   `docs/bot-guide-study.md`, `docs/card-golden-standard.md`.
 - `tools/recall_sync/README.md`: the Mac-local Anki autosync runtime.
+
+## Calm screens
+
+Show only what German can act on right now. Hide counters, sync states,
+forecasts, metadata labels and captions by default. Numbers belong on Stats.
+Show a problem in one short line only when German needs to act.

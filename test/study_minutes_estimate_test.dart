@@ -223,7 +223,7 @@ void main() {
       return controller;
     }
 
-    testWidgets('adds about N min from his own recent pace', (tester) async {
+    testWidgets('keeps the minutes estimate off the active card', (tester) async {
       final recent = DateTime.now().subtract(const Duration(hours: 2));
       final controller = await pump(tester, [
         for (var i = 0; i < 30; i++)
@@ -242,7 +242,7 @@ void main() {
         const Duration(seconds: 18),
       );
       expect(left, isNotNull);
-      expect(find.text('$due due · $fresh new · $left'), findsOneWidget);
+      expect(find.text('$due due · $fresh new · $left'), findsNothing);
       expect(tester.takeException(), isNull);
     });
 
@@ -262,7 +262,7 @@ void main() {
       ]);
       final due = controller.state.dueRemaining;
       final fresh = controller.state.newRemaining;
-      expect(find.text('$due due · $fresh new'), findsOneWidget);
+      expect(find.text('$due due · $fresh new'), findsNothing);
       expect(find.textContaining(' · about '), findsNothing);
     });
 
@@ -338,7 +338,7 @@ void main() {
       await tester.pump();
       final due = controller.state.dueRemaining;
       final fresh = controller.state.newRemaining;
-      expect(find.text('$due due · $fresh new'), findsOneWidget);
+      expect(find.text('$due due · $fresh new'), findsNothing);
       expect(find.textContaining(' · about '), findsNothing);
     });
   });

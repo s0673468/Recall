@@ -17,7 +17,6 @@ import '../../data/models.dart';
 import '../../data/recall_api.dart';
 import '../../domain/card_back.dart';
 import '../../domain/study_day.dart';
-import '../../domain/study_pace.dart';
 import '../../domain/concept_attribution.dart';
 import '../widgets/study_reading_action.dart';
 import '../widgets/card_face.dart';
@@ -310,24 +309,12 @@ class StudyScreen extends StatelessWidget {
         const style = HsType.reading;
 
         String? selectedDeck;
-        String? cardDeck;
         for (final deck in s.decks) {
           if (deck.deckId == s.deckFilter) selectedDeck = deck.name;
-          if (deck.deckId == card.deckId) cardDeck = deck.name;
         }
         final header = _Header(
           title: selectedDeck?.replaceAll('::', ' › ') ?? 'Study',
-          due: s.dueRemaining,
-          neu: s.newRemaining,
-          minutesLeft: StudyPace.minutesLeft(
-            s.dueRemaining + s.newRemaining,
-            controller.studyPace,
-          ),
           session: s.reviewedThisSession,
-          today: s.reviewedToday,
-          offline: s.offline,
-          serverError: s.serverError,
-          pendingSync: s.pendingSync,
           syncErrors: s.syncErrors,
           onUndo: undoable ? controller.undo : null,
           undoSavedNote: undoSavedNote,
@@ -349,15 +336,9 @@ class StudyScreen extends StatelessWidget {
             nativeIos: nativeIos ?? recallRunsAsNativeIos(),
             onOpenSettings: onOpenSettings,
           ),
-          onSession: () => _showSessionOptions(
-            context,
-            controller,
-            nativeIos: nativeIos ?? recallRunsAsNativeIos(),
-          ),
         );
         final cardPanel = _CardPanel(
           card: card,
-          deckName: cardDeck?.replaceAll('::', ' › ') ?? 'Deck',
           showBack: s.showBack,
           style: style,
           readingAction:
@@ -439,23 +420,9 @@ class StudyScreen extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         header,
-                        if (plan.capsQueue(s.deckFilter) && plan.dueCount > 0)
-                          Text(
-                            planLine(),
-                            style: Theme.of(context).textTheme.bodySmall,
-                          ),
                         const SizedBox(height: (3 * HsSpace.grid)),
-                        // Preserve the original reading viewport as the footer
-                        // grows with accessible type.
                         SizedBox(
-                          height:
-                              260 +
-                              MediaQuery.textScalerOf(
-                                    context,
-                                  ).scale(HsType.caption.fontSize!) *
-                                  HsType.caption.height! +
-                              HsSpace.panelPadding * 2 +
-                              HsStroke.rule,
+                          height: 260 + HsSpace.panelPadding * 2,
                           child: cardPanel,
                         ),
                         const SizedBox(height: HsSpace.titleToContent),
@@ -468,11 +435,6 @@ class StudyScreen extends StatelessWidget {
                     key: ValueKey('study_card_${card.id}'),
                     children: [
                       header,
-                      if (plan.capsQueue(s.deckFilter) && plan.dueCount > 0)
-                        Text(
-                          planLine(),
-                          style: Theme.of(context).textTheme.bodySmall,
-                        ),
                       const SizedBox(height: (3 * HsSpace.grid)),
                       Expanded(child: cardPanel),
                       const SizedBox(height: HsSpace.titleToContent),
@@ -509,19 +471,7 @@ class StudyScreen extends StatelessWidget {
 
 class _Header extends StatelessWidget {
   final String title;
-  final int due;
-  final int neu;
-
-  /// "about 6 min" from his own recent pace; null shows nothing.
-  final String? minutesLeft;
   final int session;
-  final int today;
-  final bool offline;
-
-  /// With [offline]: the server answered with an error, so the saved queue is
-  /// labelled as such rather than as offline.
-  final bool serverError;
-  final int pendingSync;
   final int syncErrors;
   final VoidCallback? onUndo;
 
@@ -535,21 +485,12 @@ class _Header extends StatelessWidget {
   final String? notice;
   final VoidCallback onMore;
   final VoidCallback? onSettings;
-  final VoidCallback onSession;
   const _Header({
     required this.title,
-    required this.due,
-    required this.neu,
-    this.minutesLeft,
     required this.session,
-    required this.today,
-    required this.offline,
-    required this.pendingSync,
     required this.onMore,
     this.onSettings,
     this.syncErrors = 0,
-    this.serverError = false,
-    required this.onSession,
     required this.showBack,
     this.onUndo,
     this.undoSavedNote,
@@ -558,18 +499,6 @@ class _Header extends StatelessWidget {
     this.liked = false,
     this.notice,
   });
-
-  /// Permanently refused reviews stay queued, so they are split out instead of
-  /// claiming to sync forever.
-  String get _onlineSyncLine {
-    final syncing = pendingSync - syncErrors;
-    return [
-      if (syncing > 0) '$syncing syncing',
-      if (syncErrors > 0) '$syncErrors couldn’t sync',
-    ].join(' · ');
-  }
-
-  String get offlineLabel => serverError ? 'Server error' : 'Offline';
 
   @override
   Widget build(BuildContext context) => Column(
@@ -716,70 +645,11 @@ class _Header extends StatelessWidget {
           );
         },
       ),
-      Row(
-        key: const Key('recall_queue_strip'),
-        children: [
-          Expanded(
-            flex: 2,
-            child: Align(
-              alignment: Alignment.centerLeft,
-              child: Tooltip(
-                message: 'Session options',
-                child: TextButton.icon(
-                  onPressed: onSession,
-                  icon: const Icon(
-                    Icons.keyboard_arrow_down,
-                    size: HsHeader.iconSize,
-                  ),
-                  iconAlignment: IconAlignment.end,
-                  label: Text(
-                    HouseFormat.facts([
-                      HouseFormat.count(due, unit: 'due'),
-                      HouseFormat.count(neu, unit: 'new'),
-                      ?minutesLeft,
-                    ]),
-                    style: HsType.caption.copyWith(
-                      color: HsColors.textSecondary,
-                    ),
-                  ),
-                  style: TextButton.styleFrom(
-                    foregroundColor: HsColors.textSecondary,
-                    minimumSize: const Size(0, HsLayout.touchTarget),
-                    padding: const EdgeInsets.symmetric(
-                      vertical: HsSpace.relatedLines,
-                      horizontal: 0,
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ),
-          const SizedBox(width: HsSpace.relatedLines),
-          Flexible(
-            child: Align(
-              alignment: Alignment.centerRight,
-              child: Semantics(
-                // Preserve session feedback for ratings/Undo; expose the
-                // durable daily total as its own accessible metric below.
-                liveRegion: true,
-                label:
-                    '$session ${session == 1 ? 'card' : 'cards'} reviewed this session',
-                container: true,
-                explicitChildNodes: true,
-                child: Semantics(
-                  label:
-                      '$today ${today == 1 ? 'card' : 'cards'} reviewed today',
-                  excludeSemantics: true,
-                  child: Text(
-                    '$today done',
-                    textAlign: TextAlign.end,
-                    style: HsType.caption,
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ],
+      Semantics(
+        container: true,
+        liveRegion: true,
+        label:
+            '$session ${session == 1 ? 'card' : 'cards'} reviewed this session',
       ),
       // Blank caption lines reserve the slot with the same font metrics as
       // feedback. Large type gets two lines; unusually long feedback remains
@@ -800,11 +670,7 @@ class _Header extends StatelessWidget {
                   liveRegion: true,
                   child: Text(
                     notice ??
-                        (offline
-                            ? (pendingSync > 0
-                                  ? '$offlineLabel · $pendingSync waiting to sync'
-                                  : offlineLabel)
-                            : (pendingSync > 0 ? _onlineSyncLine : '')),
+                        (syncErrors > 0 ? 'Some reviews couldn’t sync' : ''),
                     style: Theme.of(context).textTheme.bodySmall?.copyWith(
                       color: HsColors.textSecondary,
                     ),
@@ -984,13 +850,11 @@ Future<void> _showSessionOptions(
 
 class _CardPanel extends StatelessWidget {
   final ReviewCard card;
-  final String deckName;
   final bool showBack;
   final TextStyle style;
   final Widget? readingAction;
   const _CardPanel({
     required this.card,
-    required this.deckName,
     required this.showBack,
     required this.style,
     this.readingAction,
@@ -1074,28 +938,6 @@ class _CardPanel extends StatelessWidget {
                   const SizedBox(height: (3 * HsSpace.grid)),
                 ],
               ),
-            ),
-          ),
-          const Padding(
-            padding: EdgeInsets.symmetric(vertical: (3 * HsSpace.grid)),
-            child: Divider(color: HsColors.rule, height: 1),
-          ),
-          DefaultTextStyle(
-            style: Theme.of(
-              context,
-            ).textTheme.bodySmall!.copyWith(color: HsColors.textMuted),
-            child: Row(
-              key: const Key('recall_study_card_footer'),
-              children: [
-                Expanded(
-                  child: SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    child: Text(deckName, maxLines: 1),
-                  ),
-                ),
-                const SizedBox(width: HsSpace.titleToContent),
-                Text(card.isNew ? 'New' : 'Review'),
-              ],
             ),
           ),
         ],

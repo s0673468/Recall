@@ -1,7 +1,7 @@
 name: health_anki_flutter
 description: "Recall — cross-device spaced-repetition review for German's Anki collection."
 publish_to: 'none'
-version: 1.2.2+2032
+version: 1.2.3+2033
 
 environment:
   sdk: ^3.11.0

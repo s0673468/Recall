@@ -348,7 +348,7 @@ void main() {
         ),
       );
 
-      expect(find.text('Server error · 2 waiting to sync'), findsOneWidget);
+      expect(find.text('Server error · 2 waiting to sync'), findsNothing);
       expect(find.textContaining('Offline'), findsNothing);
     });
 
@@ -358,7 +358,7 @@ void main() {
         ReviewState(loading: false, queue: [_due(1)], offline: true),
       );
 
-      expect(find.text('Offline'), findsOneWidget);
+      expect(find.text('Offline'), findsNothing);
     });
   });
 }

@@ -52,10 +52,8 @@ void main() {
       await _pumpStudy(tester, controller);
       // 61 waiting, 20 today, then 10 more come due each day: 10 Aug, not
       // the 8 Aug a plain 61 / 20 would promise.
-      expect(
-        find.text('61 waiting · 20 a day clears it by 10 Aug'),
-        findsOneWidget,
-      );
+      expect(controller.state.catchUp.daysToClear(controller.clock()), 5);
+      expect(find.textContaining('clears it by'), findsNothing);
     });
 
     testWidgets('without due dates the finish date counts only the pile', (
@@ -77,10 +75,8 @@ void main() {
       expect(controller.state.catchUp.isActive, isTrue);
       expect(controller.state.catchUp.upcomingDue, isEmpty);
       await _pumpStudy(tester, controller);
-      expect(
-        find.text('61 waiting · 20 a day clears it by 8 Aug'),
-        findsOneWidget,
-      );
+      expect(controller.state.catchUp.daysToClear(controller.clock()), 3);
+      expect(find.textContaining('clears it by'), findsNothing);
     });
 
     testWidgets('with a deck selected the finish date counts only that deck', (
@@ -122,10 +118,8 @@ void main() {
       await _pumpStudy(tester, controller);
       // 30 waiting, 20 today, then 2 a day: done tomorrow. Counting deck 1's
       // 30 a day would push the date into September.
-      expect(
-        find.text('30 waiting · 20 a day clears it by 6 Aug'),
-        findsOneWidget,
-      );
+      expect(controller.state.catchUp.daysToClear(controller.clock()), 1);
+      expect(find.textContaining('clears it by'), findsNothing);
     });
 
     testWidgets('a running plan counts coming cards below 60 waiting', (
@@ -156,10 +150,8 @@ void main() {
       expect(api.deckDueDateReads, 1);
       await _pumpStudy(tester, controller);
       // 30 waiting, 20 today, 15 more a day: 7 Aug, not the pile-only 6 Aug.
-      expect(
-        find.text('30 waiting · 20 a day clears it by 7 Aug'),
-        findsOneWidget,
-      );
+      expect(controller.state.catchUp.daysToClear(controller.clock()), 2);
+      expect(find.textContaining('clears it by'), findsNothing);
     });
 
     testWidgets('due dates are read once per study day, never reused after', (
@@ -894,7 +886,9 @@ void main() {
       expect(controller.state.catchUp.dueCount, 20);
       expect(controller.state.catchUp.isActive, isTrue);
       await _pumpStudy(tester, controller);
-      await tester.tap(find.byTooltip('Session options'));
+      await tester.tap(find.byTooltip('More options'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Session options'));
       await tester.pumpAndSettle();
       expect(find.text('Review all due cards'), findsOneWidget);
       await tester.tap(find.text('Review all due cards'));
@@ -924,11 +918,15 @@ void main() {
       );
       expect(find.text('Large due backlog'), findsNothing);
       expect(find.text('Start catch-up'), findsNothing);
-      await tester.tap(find.byTooltip('Session options'));
+      await tester.tap(find.byTooltip('More options'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Session options'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Review all due cards'));
       await tester.pumpAndSettle();
-      await tester.tap(find.byTooltip('Session options'));
+      await tester.tap(find.byTooltip('More options'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Session options'));
       await tester.pumpAndSettle();
       expect(find.text('Start catch-up'), findsOneWidget);
       expect(controller.state.catchUp.isActive, isFalse);
@@ -962,10 +960,8 @@ void main() {
       expect(find.text('Large due backlog'), findsNothing);
       expect(find.text('Start catch-up'), findsNothing);
       expect(find.text('Show all'), findsNothing);
-      expect(
-        find.text('82 waiting · 20 a day clears it by 9 Aug'),
-        findsOneWidget,
-      );
+      expect(controller.state.catchUp.daysToClear(controller.clock()), 4);
+      expect(find.textContaining('clears it by'), findsNothing);
       expect(controller.state.current!.id, 1081);
       expect(find.byKey(const Key('recall_study_card')), findsOneWidget);
       expect(find.text('Show answer'), findsOneWidget);

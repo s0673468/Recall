@@ -115,7 +115,7 @@ void main() {
       expect(controller.state.current?.id, 2);
       expect(controller.state.showBack, isFalse);
       expect(find.text('Show answer'), findsOneWidget);
-      expect(find.text('1 done'), findsOneWidget);
+      expect(find.text('1 done'), findsNothing);
       expect(api.applied, isEmpty);
       await tester.pumpWidget(const SizedBox.shrink());
     });
@@ -146,7 +146,7 @@ void main() {
           expect(pending.single['card_id'], 1);
           expect(controller.state.current?.id, 2);
           expect(controller.state.showBack, isFalse);
-          expect(find.text('1 done'), findsOneWidget);
+          expect(find.text('1 done'), findsNothing);
           await tester.pumpWidget(const SizedBox.shrink());
         },
       );
@@ -205,7 +205,7 @@ void main() {
         expect(await tester.runAsync(controller.store.flagOutbox), isEmpty);
         expect(await tester.runAsync(controller.store.hiddenCardIds), isEmpty);
         expect(await tester.runAsync(controller.store.outbox), isEmpty);
-        expect(find.text('0 done'), findsOneWidget);
+        expect(find.text('0 done'), findsNothing);
         await tester.pumpWidget(const SizedBox.shrink());
       },
     );
@@ -263,7 +263,7 @@ void main() {
               isEmpty,
             );
             expect(await tester.runAsync(controller.store.flagOutbox), isEmpty);
-            expect(find.text('0 done'), findsOneWidget);
+            expect(find.text('0 done'), findsNothing);
             await tester.pumpWidget(const SizedBox.shrink());
           },
         );
@@ -297,7 +297,7 @@ void main() {
             () => tester.tap(find.text('Undo last rating')),
           );
           expect(controller.state.current?.id, 1);
-          expect(find.text('0 done'), findsOneWidget);
+          expect(find.text('0 done'), findsNothing);
           expect(await tester.runAsync(controller.store.outbox), isEmpty);
           expect(tester.takeException(), isNull);
           await tester.pumpWidget(const SizedBox.shrink());

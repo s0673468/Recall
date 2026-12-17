@@ -245,9 +245,7 @@ void main() {
       server.responses['ev-d'] = (r) => _json(r, 200, 103);
       await controller.syncPending();
       expect(server.requests, ['ev-orphan', 'ev-b', 'ev-c', 'ev-d']);
-      expect((await store.outbox()).map((e) => e['client_id']), [
-        'ev-orphan',
-      ]);
+      expect((await store.outbox()).map((e) => e['client_id']), ['ev-orphan']);
       expect(controller.state.pendingSync, 1);
       expect(controller.state.syncErrors, 1);
     });
@@ -560,14 +558,20 @@ void main() {
     }
 
     await pump(3, 1);
-    expect(find.text('2 syncing · 1 couldn’t sync'), findsOneWidget);
+    expect(find.text('Some reviews couldn’t sync'), findsOneWidget);
     await pump(1, 1);
-    expect(find.text('1 couldn’t sync'), findsOneWidget);
+    expect(find.text('Some reviews couldn’t sync'), findsOneWidget);
     await pump(2, 0);
-    expect(find.text('2 syncing'), findsOneWidget);
+    expect(find.text('Show answer'), findsOneWidget);
+    expect(
+      find.textContaining(RegExp(r'due ·| done|sync|waiting|Review|New')),
+      findsNothing,
+    );
+    expect(find.byIcon(Icons.keyboard_arrow_down), findsNothing);
+    expect(find.byType(Divider), findsNothing);
   });
 
-  testWidgets('the study header keeps the server-error label with refusals', (
+  testWidgets('the study header shows refusals even when offline', (
     tester,
   ) async {
     final card = ReviewCard(
@@ -607,8 +611,8 @@ void main() {
     }
 
     await pump(serverError: true);
-    expect(find.text('Server error · 3 waiting to sync'), findsOneWidget);
+    expect(find.text('Some reviews couldn’t sync'), findsOneWidget);
     await pump(serverError: false);
-    expect(find.text('Offline · 3 waiting to sync'), findsOneWidget);
+    expect(find.text('Some reviews couldn’t sync'), findsOneWidget);
   });
 }

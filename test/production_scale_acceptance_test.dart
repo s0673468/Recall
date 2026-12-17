@@ -244,7 +244,7 @@ void main() {
       );
       await tester.pumpWidget(RecallApp(dependencies: offline));
       await tester.pumpAndSettle();
-      expect(find.text('Offline'), findsOneWidget);
+      expect(find.text('Offline'), findsNothing);
       expect(find.byKey(const Key('recall_study_card')), findsOneWidget);
 
       await tester.pumpWidget(const SizedBox.shrink());

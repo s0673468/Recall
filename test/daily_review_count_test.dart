@@ -476,10 +476,10 @@ void main() {
           home: Scaffold(body: StudyScreen(controller: controller)),
         ),
       );
-      expect(find.text('1 done'), findsOneWidget);
+      expect(controller.state.reviewedToday, 1);
       now = now.add(const Duration(seconds: 1));
       await tester.pump(const Duration(seconds: 1));
-      expect(find.text('0 done'), findsOneWidget);
+      expect(controller.state.reviewedToday, 0);
       await tester.pumpWidget(const SizedBox());
     },
   );
@@ -505,7 +505,7 @@ void main() {
   });
 
   testWidgets(
-    'Study header renders saved daily total instead of session total',
+    'Study announces session progress without displaying daily totals',
     (tester) async {
       final api = _HistoryApi([testCard()]);
       api.server.appendLog(_pending('stored'), clientEventId: 'stored');
@@ -516,9 +516,9 @@ void main() {
           home: Scaffold(body: StudyScreen(controller: controller)),
         ),
       );
-      expect(find.text('1 done'), findsOneWidget);
+      expect(controller.state.reviewedToday, 1);
       final semantics = tester.ensureSemantics();
-      expect(find.bySemanticsLabel('1 card reviewed today'), findsOneWidget);
+      expect(find.text('1 done'), findsNothing);
       expect(
         find.bySemanticsLabel('0 cards reviewed this session'),
         findsOneWidget,

@@ -70,7 +70,7 @@ Future<void> exerciseRecallMainPaths(WidgetTester tester) async {
   expect(find.text('Synced reviews cannot be undone'), findsNothing);
   expect(
     find.text('${dependencies.reviewController.state.reviewedToday} done'),
-    findsOneWidget,
+    findsNothing,
   );
   await dependencies.reviewController.undo();
   expect(dependencies.reviewController.state.reviewedThisSession, 1);

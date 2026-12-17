@@ -87,7 +87,7 @@ void main() {
     expect(pending.single['card_id'], 1);
     expect(controller.state.current?.id, 2);
     expect(controller.state.showBack, isFalse);
-    expect(find.text('1 done'), findsOneWidget);
+    expect(find.text('1 done'), findsNothing);
     expect(api.applied, isEmpty);
     await tester.pumpWidget(const SizedBox());
   });
@@ -252,7 +252,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(controller.state.current?.id, 1);
     expect(controller.state.showBack, isFalse);
-    expect(find.text('0 done'), findsOneWidget);
+    expect(find.text('0 done'), findsNothing);
     expect(await controller.store.outbox(), isEmpty);
     await tester.pumpWidget(const SizedBox());
   });

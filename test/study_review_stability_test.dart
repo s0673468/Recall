@@ -267,7 +267,7 @@ void main() {
         await tester.tap(like);
         await tester.pump();
         expect(find.byIcon(Icons.thumb_up), findsOneWidget);
-        expect(find.text('0 done'), findsOneWidget);
+        expect(find.text('0 done'), findsNothing);
         expect(find.text('Liked · saved for Sunday review'), findsOneWidget);
         expect(tester.getRect(card), frame);
         await _capture(tester, '${size.width.toInt()}-${scale}x-liked');
@@ -275,7 +275,7 @@ void main() {
         controller.showNotice('Synced reviews cannot be undone');
         for (final elapsed in [0, 16, 50, 120, 250]) {
           await tester.pump(Duration(milliseconds: elapsed));
-          expect(find.text('0 done'), findsOneWidget);
+          expect(find.text('0 done'), findsNothing);
           expect(tester.getRect(card), frame);
         }
         controller.showNotice(null);
@@ -291,7 +291,7 @@ void main() {
             find.text('A longer second question that wraps on a phone.'),
             findsOneWidget,
           );
-          expect(find.text('1 done'), findsOneWidget);
+          expect(find.text('1 done'), findsNothing);
           expect(tester.getRect(card), frame);
         }
         expect(tester.widget<IconButton>(undo).onPressed, isNotNull);

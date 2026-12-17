@@ -63,7 +63,7 @@ void main() {
         ),
       );
 
-      expect(find.byKey(const Key('recall_queue_strip')), findsOneWidget);
+      expect(find.byKey(const Key('recall_queue_strip')), findsNothing);
       expect(find.byKey(const Key('recall_study_card')), findsOneWidget);
       expect(find.text('Question'), findsNothing);
       expect(find.text('Answer'), findsNothing);
@@ -81,7 +81,7 @@ void main() {
       );
       await tester.pump();
       expect(find.textContaining('eramos'), findsNothing);
-      await tester.tap(find.byKey(const Key('recall_study_card_footer')));
+      expect(find.byKey(const Key('recall_study_card_footer')), findsNothing);
       await tester.pump();
       expect(find.textContaining('eramos'), findsNothing);
 

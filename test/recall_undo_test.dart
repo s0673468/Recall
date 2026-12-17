@@ -351,7 +351,7 @@ void main() {
     await controller.syncPending();
     await tester.pumpAndSettle();
     expect(find.text('Synced reviews cannot be undone'), findsNothing);
-    expect(find.text('1 done'), findsOneWidget);
+    expect(find.text('1 done'), findsNothing);
     expect(
       tester
           .widget<IconButton>(find.byKey(const Key('recall_study_undo')))
