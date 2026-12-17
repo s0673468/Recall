@@ -226,6 +226,45 @@ void main() {
       expect(controller.state.reviewedThisSession, 1);
     });
 
+    testWidgets(
+      'a slow due-date read updates the date in place when it lands',
+      (tester) async {
+        final gate = Completer<void>();
+        final api = FakeRecallApi(_catchUpQueue(61))
+          ..deckCounts = {1: (due: 61, neu: 0)}
+          ..scheduledDueDates = _daily(1, perDay: 10)
+          ..deckDueDatesGate = gate.future;
+        final controller = ReviewController(
+          api: api,
+          engine: FsrsEngine(),
+          store: LocalReviewStore(),
+          clock: () => DateTime.utc(2026, 8, 5, 12),
+        );
+        addTearDown(controller.dispose);
+        await controller.load();
+        await tester.pump();
+        // The session is up with the pile-only estimate while the read is held.
+        expect(api.deckDueDateReads, 1);
+        expect(controller.state.catchUp.isActive, isTrue);
+        expect(controller.state.catchUp.upcomingDue, isEmpty);
+        final queue = controller.state.queue;
+        final current = controller.state.current;
+        final index = controller.state.index;
+        expect(current, isNotNull);
+
+        gate.complete();
+        await tester.pump();
+        await tester.pump();
+
+        // Only the estimate changes: same queue, same card, same place.
+        expect(controller.state.catchUp.upcomingDue, hasLength(300));
+        expect(controller.state.queue, same(queue));
+        expect(controller.state.current?.id, current!.id);
+        expect(controller.state.index, index);
+        expect(api.deckDueDateReads, 1);
+      },
+    );
+
     test('a read that spans an account switch is not kept', () async {
       final now = DateTime.utc(2026, 8, 5, 12);
       final api = _TwoAccountsApi(_catchUpQueue(61))
