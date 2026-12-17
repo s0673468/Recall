@@ -238,15 +238,9 @@ class StatsScreenState extends State<StatsScreen> {
                 future: _reviewLog,
                 label: 'heatmap',
                 builder: (log) {
-                  final t = tiles(log);
                   return Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      StatsChartReadout(
-                        placeholder: 'Recall over the last 30 days: 100%',
-                        value: 'Recall over the last 30 days: ${t.recall}',
-                      ),
-                      const SizedBox(height: HsSpace.titleToContent),
                       ReviewHeatmap(
                         days: _derive(
                           'heatmap',
@@ -389,11 +383,6 @@ class StatsScreenState extends State<StatsScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const StatsChartReadout(
-                placeholder: 'Recall over the last 30 days: 100%',
-                value: 'Recall over the last 30 days: —',
-              ),
-              const SizedBox(height: HsSpace.titleToContent),
               ReviewHeatmap(days: StatsService.buildHeatmap([], today: today)),
             ],
           ),

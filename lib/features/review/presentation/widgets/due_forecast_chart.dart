@@ -59,7 +59,7 @@ class _DueForecastChartState extends State<DueForecastChart> {
               reservedValue: '00 Sep 0000 · 0,000,000,000 cards due',
               value: selected == null
                   ? null
-                  : '${HouseFormat.date(selected.date, now: DateTime.now())} · ${selected.count} cards due',
+                  : '${HouseFormat.date(selected.date, now: DateTime.now())} · ${selected.count} ${selected.count == 1 ? 'card' : 'cards'} due',
             ),
             const SizedBox(height: HsSpace.titleToContent),
             LayoutBuilder(

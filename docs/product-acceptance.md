@@ -58,7 +58,7 @@ the normal website never imports that fixture or displays its banner.
 | Read | Bottom tab, iOS tab, or Android rail | Selecting Read from another tab refreshes primers/remediation. Reselecting active Read is a no-op that preserves search and scroll. | Empty library; load failure; long list; active-tab reselection. |
 | Settings | Study header gear | Pushes Settings; platform back returns to the same Study session. | Back during an update; long deck list; large text. |
 | Primer | Read row, remediation row, or Stats concept action | Pushes one primer; back returns to its source without changing review state. | Missing SVG; long title/body; unsupported markup. |
-| Concept primers | Stats Browse concept primers | Pushes the standalone searchable primer library grouped by module; selecting a row pushes Primer; back returns through both pages without changing review state. | Empty library; 72-row eager list; long search; nested back. |
+| Library | Stats Browse the library | Pushes the standalone searchable primer library grouped by module; selecting a row pushes Primer; back returns through both pages without changing review state. | Empty library; 72-row eager list; long search; nested back. |
 | System back | Android/back gesture | From Decks, Stats, or Read, first back selects Study. From a pushed page, back pops that page. | Back during tab animation; repeated back. |
 
 Platform equivalence is finite: Material bottom navigation covers narrow web
@@ -130,7 +130,7 @@ is not claimed.
 | Activity heatmap | Shows the last 26 weeks without overflow or silent row truncation. | 12,000 rows; empty history; dense day. |
 | Work ahead | Shows the automatic-deck two-week forecast. Manual curricula are excluded. | More than 500 cards; null due; partial query failure. |
 | Concepts | Ranks weak concepts using review/tag/node inputs and shows coverage. | Missing tags; missing metadata; fewer samples; 72 concepts. |
-| Browse concept primers | Opens the primer library from the concept panel. | No primers; long primer list. |
+| Browse the library | Opens the primer library from the concept panel. | No primers; long primer list. |
 | Independent loading/error states | Retention/history/heatmap, forecast, and concepts resolve independently. One failure cannot blank another. | Forecast-only failure; concept-only failure; retry. |
 | App switcher | Appears on configured web hosts and native iOS/Android. Recall is visibly current and disabled; Track opens the installed native app or an explicitly configured HTTPS fallback. Public web hides the switcher when no sibling is configured. | Missing Track app; rejected non-HTTPS fallback; narrow wrap; desktop native target. |
 

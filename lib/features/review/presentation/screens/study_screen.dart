@@ -165,12 +165,13 @@ class StudyScreen extends StatelessWidget {
         final s = controller.state;
         final plan = s.catchUp;
         String planLine() {
-          final today = StudyDay.start(controller.clock());
-          final finish = today.add(
-            Duration(
-              days: plan.estimatedDays - (plan.remainingToday > 0 ? 1 : 0),
-            ),
-          );
+          final now = controller.clock();
+          final days = plan.daysToClear(now);
+          if (days == null) {
+            return "${plan.dueCount} waiting · ${plan.dailyCap} a day can't keep up";
+          }
+          final today = StudyDay.start(now);
+          final finish = today.add(Duration(days: days));
           return '${plan.dueCount} waiting · ${plan.dailyCap} a day clears it by ${HouseFormat.date(finish, now: today)}';
         }
 
@@ -248,8 +249,9 @@ class StudyScreen extends StatelessWidget {
                 children: [
                   if (paused)
                     _Message(
-                      icon: Icons.pause_circle_outline,
+                      icon: Icons.check_circle_outline,
                       title: 'Session complete',
+                      inList: true,
                       subtitle: planLine(),
                       announceSubtitle: true,
                       action: 'Keep going',
@@ -263,6 +265,7 @@ class StudyScreen extends StatelessWidget {
                     _Message(
                       icon: Icons.check_circle_outline,
                       title: 'All caught up',
+                      inList: true,
                       subtitle: reviewedLine,
                       announceSubtitle: true,
                       action: canKeepGoing ? 'Keep going' : 'Reload',
@@ -561,10 +564,23 @@ class _Header extends StatelessWidget {
     children: [
       LayoutBuilder(
         builder: (context, constraints) {
+          // One row when the title fits beside the five action slots; a
+          // long deck title or large text moves the actions under it.
+          final textScaler = MediaQuery.textScalerOf(context);
+          final titlePainter = TextPainter(
+            text: TextSpan(text: title, style: HsType.pageTitle),
+            textDirection: Directionality.of(context),
+            textScaler: textScaler,
+            maxLines: 1,
+          )..layout();
+          final titleWidth = titlePainter.width;
+          titlePainter.dispose();
+          final actionsWidth =
+              HsLayout.touchTarget * (onSettings == null ? 4 : 5);
           final stackActions =
-              constraints.maxWidth <
-                  340 + (onSettings == null ? 0 : HsLayout.touchTarget) ||
-              MediaQuery.textScalerOf(context).scale(1) > 1.3;
+              titleWidth + (2 * HsSpace.grid) + actionsWidth >
+                  constraints.maxWidth ||
+              textScaler.scale(1) > 1.3;
           final heading = Text(
             key: const Key('recall_study_title'),
             title,
@@ -1247,6 +1263,10 @@ class _Message extends StatelessWidget {
   final VoidCallback? onAction;
   final String? secondaryAction;
   final VoidCallback? onSecondaryAction;
+
+  /// Inside the finished-session list the panel takes the list's width, so it
+  /// lines up with the Reread and practice rows below it.
+  final bool inList;
   const _Message({
     super.key,
     required this.icon,
@@ -1257,60 +1277,59 @@ class _Message extends StatelessWidget {
     this.onAction,
     this.secondaryAction,
     this.onSecondaryAction,
+    this.inList = false,
   });
 
   @override
   Widget build(BuildContext context) {
+    final panel = HousePanel(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(icon, size: HsHeader.iconSize, color: HsColors.textSecondary),
+          const SizedBox(height: HsSpace.titleToContent),
+          Text(title, style: Theme.of(context).textTheme.headlineSmall),
+          const SizedBox(height: (3 * HsSpace.grid)),
+          Semantics(
+            liveRegion: announceSubtitle,
+            child: Text(
+              subtitle,
+              style: const TextStyle(color: HsColors.textMuted),
+            ),
+          ),
+          if (action != null) ...[
+            const SizedBox(height: (6 * HsSpace.grid)),
+            FilledButton(onPressed: onAction, child: Text(action!)),
+          ],
+          if (secondaryAction != null) ...[
+            const SizedBox(height: (3 * HsSpace.grid)),
+            if (secondaryAction == 'Reload')
+              OutlinedButton.icon(
+                onPressed: onSecondaryAction,
+                icon: const Icon(Icons.refresh),
+                label: Text(secondaryAction!),
+              )
+            else
+              TextButton(
+                onPressed: onSecondaryAction,
+                child: Text(
+                  secondaryAction!,
+                  style: const TextStyle(color: HsColors.textMuted),
+                ),
+              ),
+          ],
+        ],
+      ),
+    );
+    if (inList) return panel;
     return Center(
       child: SingleChildScrollView(
         child: Padding(
           padding: const EdgeInsets.all((6 * HsSpace.grid)),
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 560),
-            child: HousePanel(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Icon(
-                    icon,
-                    size: HsHeader.iconSize,
-                    color: HsColors.textSecondary,
-                  ),
-                  const SizedBox(height: HsSpace.titleToContent),
-                  Text(title, style: Theme.of(context).textTheme.headlineSmall),
-                  const SizedBox(height: (3 * HsSpace.grid)),
-                  Semantics(
-                    liveRegion: announceSubtitle,
-                    child: Text(
-                      subtitle,
-                      style: const TextStyle(color: HsColors.textMuted),
-                    ),
-                  ),
-                  if (action != null) ...[
-                    const SizedBox(height: (6 * HsSpace.grid)),
-                    FilledButton(onPressed: onAction, child: Text(action!)),
-                  ],
-                  if (secondaryAction != null) ...[
-                    const SizedBox(height: (3 * HsSpace.grid)),
-                    if (secondaryAction == 'Reload')
-                      OutlinedButton.icon(
-                        onPressed: onSecondaryAction,
-                        icon: const Icon(Icons.refresh),
-                        label: Text(secondaryAction!),
-                      )
-                    else
-                      TextButton(
-                        onPressed: onSecondaryAction,
-                        child: Text(
-                          secondaryAction!,
-                          style: const TextStyle(color: HsColors.textMuted),
-                        ),
-                      ),
-                  ],
-                ],
-              ),
-            ),
+            child: panel,
           ),
         ),
       ),

@@ -106,30 +106,27 @@ void main() {
           DateTime.utc(2026, 11, 14),
         ],
       ]) {
-        test(
-          'recent window is 14 calendar days in ${zone.name} on '
-          '${today.toIso8601String().substring(0, 10)}',
-          () {
-            // One review per wall-clock day from 15 days back through today.
-            // UTC values carry the zone's wall-clock fields for the seam.
-            final reviews = [
-              for (var i = 0; i <= BacklogCatchUp.recentDays; i++)
-                ReviewLogEntry(
-                  at: DateTime.utc(today.year, today.month, today.day - i, 9),
-                  rating: 3,
-                ),
-            ];
-
-            expect(
-              BacklogCatchUp.recentDailyAverage(
-                reviews,
-                now: today.add(const Duration(hours: 12)),
-                localDate: zone.midnight,
+        test('recent window is 14 calendar days in ${zone.name} on '
+            '${today.toIso8601String().substring(0, 10)}', () {
+          // One review per wall-clock day from 15 days back through today.
+          // UTC values carry the zone's wall-clock fields for the seam.
+          final reviews = [
+            for (var i = 0; i <= BacklogCatchUp.recentDays; i++)
+              ReviewLogEntry(
+                at: DateTime.utc(today.year, today.month, today.day - i, 9),
+                rating: 3,
               ),
-              closeTo(1, 1e-9),
-            );
-          },
-        );
+          ];
+
+          expect(
+            BacklogCatchUp.recentDailyAverage(
+              reviews,
+              now: today.add(const Duration(hours: 12)),
+              localDate: zone.midnight,
+            ),
+            closeTo(1, 1e-9),
+          );
+        });
       }
     }
 
@@ -195,28 +192,65 @@ void main() {
       final originalIds = cards.map((card) => card.id).toList();
 
       final first = BacklogCatchUp.takeForToday(cards, completedToday: 0);
-      final resumed = BacklogCatchUp.takeForToday(
-        cards,
-        completedToday: 5,
-      );
+      final resumed = BacklogCatchUp.takeForToday(cards, completedToday: 5);
 
       expect(first, hasLength(BacklogCatchUp.dailyCap));
       expect(resumed, hasLength(BacklogCatchUp.dailyCap - 5));
       expect(cards.map((card) => card.id), originalIds);
-      expect(BacklogCatchUp.estimatedDays(25), 2);
-      expect(BacklogCatchUp.estimatedDays(0), 0);
     });
 
-    test('estimated days accounts for capacity already used today', () {
-      expect(BacklogCatchUp.estimatedDays(80, completedToday: 2), 5);
-      expect(BacklogCatchUp.estimatedDays(20, completedToday: 19), 2);
+    test('days to clear uses only what is left of today', () {
+      final now = DateTime.utc(2026, 12, 16, 15);
+      expect(BacklogCatchUp.daysToClear(0, now: now), 0);
+      expect(BacklogCatchUp.daysToClear(15, now: now), 0);
+      expect(BacklogCatchUp.daysToClear(25, now: now), 1);
+      expect(BacklogCatchUp.daysToClear(80, now: now, completedToday: 2), 4);
+      expect(BacklogCatchUp.daysToClear(20, now: now, completedToday: 19), 1);
       expect(
         const CatchUpView(
           mode: CatchUpMode.active,
           dueCount: 80,
           completedToday: 2,
-        ).estimatedDays,
-        5,
+        ).daysToClear(now),
+        4,
+      );
+    });
+
+    test('days to clear counts cards already scheduled to come due', () {
+      final now = DateTime.utc(2026, 12, 16, 15);
+      DateTime day(double n) =>
+          now.add(Duration(minutes: (n * Duration.minutesPerDay).round()));
+      expect(
+        BacklogCatchUp.daysToClear(
+          15,
+          now: now,
+          upcomingDue: [for (var i = 0; i < 6; i++) day(0.2)],
+        ),
+        1,
+        reason: 'cards due later today join the pile',
+      );
+      final tenADay = [
+        for (var d = 1; d <= 30; d++)
+          for (var i = 0; i < 10; i++) day(d.toDouble()),
+      ];
+      expect(BacklogCatchUp.daysToClear(100, now: now), 4);
+      expect(
+        BacklogCatchUp.daysToClear(100, now: now, upcomingDue: tenADay),
+        8,
+      );
+      final twentyADay = [
+        for (var d = 1; d <= 400; d++)
+          for (var i = 0; i < 20; i++) day(d.toDouble()),
+      ];
+      expect(
+        BacklogCatchUp.daysToClear(
+          100,
+          now: now,
+          completedToday: 20,
+          upcomingDue: twentyADay,
+        ),
+        isNull,
+        reason: 'never cleared at this pace',
       );
     });
 

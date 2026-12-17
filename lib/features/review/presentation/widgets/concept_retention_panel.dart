@@ -89,7 +89,7 @@ class ConceptRetentionPanel extends StatelessWidget {
                   ),
                 ),
                 icon: const Icon(Icons.menu_book_outlined, size: 18),
-                label: const Text('Browse concept primers'),
+                label: const Text('Browse the library'),
               ),
             ),
           ],
@@ -143,7 +143,8 @@ class ConceptRetentionPanel extends StatelessWidget {
             ],
             const SizedBox(height: HsSpace.relatedLines),
             Text(
-              '${(node.againRate * 100).round()}% again · ${node.reviews} reviews',
+              'Missed ${node.againCount} of ${node.reviews} '
+              '${node.reviews == 1 ? 'review' : 'reviews'}',
               style: Theme.of(context).textTheme.bodySmall,
             ),
           ],
@@ -162,7 +163,7 @@ class ConceptRetentionPanel extends StatelessWidget {
       '$coveredNodeCount of $total concepts have review data this fortnight',
     ];
     if (notEnoughData > 0) {
-      parts.add('$notEnoughData below the ranking floor');
+      parts.add('$notEnoughData with too few reviews to rank');
     }
     return Text(parts.join(' · '), style: HsType.caption);
   }

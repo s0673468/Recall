@@ -123,7 +123,7 @@ void main() {
     await pumpStats(tester, api);
     expect(find.text('75%'), findsOneWidget);
     expect(find.text('Remembered'), findsOneWidget);
-    expect(find.text('Young and mature cards'), findsOneWidget);
+    expect(find.text('After short and long gaps'), findsOneWidget);
     expect(find.text('3 of 4 scheduled reviews remembered.'), findsOneWidget);
     expect(find.text('2-minute practice'), findsNothing);
     expect(find.text('Next topic'), findsNothing);
@@ -178,16 +178,16 @@ void main() {
       await pumpStats(tester, api, width: 320, textScale: 2);
       expect(find.byType(ReviewHeatmap), findsOneWidget);
       for (final title in [
-        'Young and mature cards',
+        'After short and long gaps',
         'Work ahead',
         'Concepts to reinforce',
       ]) {
         await tester.ensureVisible(find.text(title));
         expect(tester.takeException(), isNull, reason: title);
       }
-      expect(find.text('Young'), findsOneWidget);
-      expect(find.text('Mature'), findsOneWidget);
-      expect(find.text('25% again · 4 reviews'), findsOneWidget);
+      expect(find.text('Under 3 weeks'), findsOneWidget);
+      expect(find.text('3 weeks or more'), findsOneWidget);
+      expect(find.text('Missed 1 of 4 reviews'), findsOneWidget);
       for (var day = 1; day <= 14; day++) {
         expect(find.byKey(ValueKey('forecast_date_$day')), findsOneWidget);
       }

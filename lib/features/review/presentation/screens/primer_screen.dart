@@ -53,15 +53,34 @@ class PrimerContent extends StatelessWidget {
 
   // Parser caches validate the body text as well as this stable identity, so
   // an in-session refresh can never reuse an older primer revision.
-  Widget _body(String html, String cacheKey, TextStyle style) => CardFace(
-    html: html,
-    hasLatex: true,
-    revealCloze: true,
-    selectable: false,
-    textAlign: TextAlign.start,
-    cacheKey: cacheKey,
-    style: style,
-  );
+  /// One text block, drawn paragraph by paragraph so the blank line between
+  /// paragraphs shows as a gap (the card renderer folds it into one line
+  /// break). Display only: the page text is unchanged.
+  Widget _body(String html, String cacheKey, TextStyle style) {
+    final paragraphs = [
+      for (final paragraph in splitTopLevelParagraphs(html))
+        if (paragraph.trim().isNotEmpty) paragraph,
+    ];
+    Widget face(String text, String key) => CardFace(
+      html: text,
+      hasLatex: true,
+      revealCloze: true,
+      selectable: false,
+      textAlign: TextAlign.start,
+      cacheKey: key,
+      style: style,
+    );
+    if (paragraphs.length < 2) return face(html, cacheKey);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (final (index, paragraph) in paragraphs.indexed) ...[
+          if (index > 0) const SizedBox(height: (4 * HsSpace.grid)),
+          face(paragraph, '$cacheKey:p$index'),
+        ],
+      ],
+    );
+  }
 
   Widget _figure(PrimerFigureBlock block) => Padding(
     padding: const EdgeInsets.symmetric(vertical: (6 * HsSpace.grid)),

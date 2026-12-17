@@ -79,7 +79,7 @@ class _PrimerLibraryScreenState extends State<PrimerLibraryScreen> {
   @override
   Widget build(BuildContext context) => Scaffold(
     backgroundColor: HsColors.canvas,
-    appBar: AppBar(title: const Text('Concept primers')),
+    appBar: AppBar(title: const Text('Library')),
     body: SafeArea(
       child: Align(
         alignment: Alignment.topCenter,

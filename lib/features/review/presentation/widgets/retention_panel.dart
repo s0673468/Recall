@@ -50,7 +50,7 @@ class RetentionPanel extends StatelessWidget {
             const SizedBox(height: (3 * HsSpace.grid)),
             _placeholder(
               Text(
-                'Young and mature cards',
+                'After short and long gaps',
                 style: Theme.of(context).textTheme.bodySmall,
               ),
             ),
@@ -63,13 +63,13 @@ class RetentionPanel extends StatelessWidget {
                   final cohorts = [
                     _cohort(
                       context,
-                      'Young',
+                      'Under 3 weeks',
                       summary.youngPassed,
                       summary.youngTotal,
                     ),
                     _cohort(
                       context,
-                      'Mature',
+                      '3 weeks or more',
                       summary.maturePassed,
                       summary.matureTotal,
                     ),
@@ -92,7 +92,7 @@ class RetentionPanel extends StatelessWidget {
               const Padding(
                 padding: EdgeInsets.only(bottom: (3 * HsSpace.grid)),
                 child: Text(
-                  'Young/mature split needs more interval history.',
+                  'No reviews in this window yet.',
                   style: TextStyle(color: HsColors.textMuted),
                 ),
               ),
@@ -172,7 +172,7 @@ class RetentionPanel extends StatelessWidget {
               style: StatsChartStyles.value,
             ),
             Text(
-              '$total reviews',
+              '$total ${total == 1 ? 'review' : 'reviews'}',
               style: Theme.of(context).textTheme.bodySmall,
             ),
           ],

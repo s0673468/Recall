@@ -1,5 +1,7 @@
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show listEquals;
+
 import '../data/catch_up_state.dart';
 import '../data/models.dart';
 import '../domain/stats_models.dart';
@@ -127,24 +129,38 @@ class BacklogCatchUp {
     return orderedDue.take(remaining).toList();
   }
 
-  /// Calendar days needed from now, using only the unused part of today's
-  /// allowance before counting full future days.
-  static int estimatedDays(
+  /// Study days from today (0 = today) until [dueCount] cards are cleared at
+  /// [dailyLimit] a day, using only the unused part of today's allowance and
+  /// counting the cards already scheduled to come due meanwhile
+  /// ([upcomingDue]). Cards rated along the way come back later too; that is
+  /// not known yet and not counted. Null when that pace does not clear the
+  /// pile within [horizonDays]. Same rule as Recall Hub's `daysToClear`.
+  static int? daysToClear(
     int dueCount, {
+    required DateTime now,
     int completedToday = 0,
     int dailyLimit = dailyCap,
+    Iterable<DateTime> upcomingDue = const [],
+    int horizonDays = 365,
   }) {
     if (dueCount <= 0) return 0;
-    if (dailyLimit <= 0) {
-      throw ArgumentError.value(dailyLimit, 'dailyLimit', 'must be positive');
+    if (dailyLimit <= 0) return null;
+    final today = StudyDay.start(now);
+    final arrivals = <int, int>{};
+    for (final due in upcomingDue) {
+      final offset = StudyDay.start(due).difference(today).inDays;
+      if (offset >= 0) arrivals[offset] = (arrivals[offset] ?? 0) + 1;
     }
     final remainingToday = math.max(
       0,
       dailyLimit - math.max(0, completedToday),
     );
-    final afterToday = math.max(0, dueCount - remainingToday);
-    final futureDays = (afterToday + dailyLimit - 1) ~/ dailyLimit;
-    return (remainingToday > 0 ? 1 : 0) + futureDays;
+    var left = dueCount + (arrivals[0] ?? 0) - remainingToday;
+    for (var offset = 0; ; offset++) {
+      if (left <= 0) return offset;
+      if (offset >= horizonDays) return null;
+      left += (arrivals[offset + 1] ?? 0) - dailyLimit;
+    }
   }
 
   static String dayKey(DateTime instant) {
@@ -183,6 +199,10 @@ class CatchUpView {
   final int completedToday;
   final int dailyCap;
 
+  /// Due times of cards not due yet that will join this backlog. Empty when
+  /// unknown; the finish date then counts only the cards already waiting.
+  final List<DateTime> upcomingDue;
+
   const CatchUpView({
     this.mode = CatchUpMode.none,
     this.dueCount = 0,
@@ -190,6 +210,7 @@ class CatchUpView {
     this.recentDailyAverage = 0,
     this.completedToday = 0,
     this.dailyCap = BacklogCatchUp.dailyCap,
+    this.upcomingDue = const [],
   });
 
   bool get isNone => mode == CatchUpMode.none;
@@ -200,15 +221,16 @@ class CatchUpView {
   bool capsQueue(int? deckFilter) =>
       isActive && (deckFilter == null || dueCount > dailyCap);
   int get remainingToday => math.max(0, dailyCap - completedToday);
-  int get estimatedDays => BacklogCatchUp.estimatedDays(
+
+  /// Study days from [now] until the backlog is cleared, or null when
+  /// [dailyCap] a day cannot keep up with the cards coming due.
+  int? daysToClear(DateTime now) => BacklogCatchUp.daysToClear(
     dueCount,
+    now: now,
     completedToday: completedToday,
     dailyLimit: dailyCap,
+    upcomingDue: upcomingDue,
   );
-
-  String get planLine =>
-      '$dailyCap cards/day · about $estimatedDays '
-      '${estimatedDays == 1 ? 'day' : 'days'}';
 
   CatchUpView copyWith({
     CatchUpMode? mode,
@@ -217,6 +239,7 @@ class CatchUpView {
     double? recentDailyAverage,
     int? completedToday,
     int? dailyCap,
+    List<DateTime>? upcomingDue,
   }) => CatchUpView(
     mode: mode ?? this.mode,
     dueCount: dueCount ?? this.dueCount,
@@ -224,6 +247,7 @@ class CatchUpView {
     recentDailyAverage: recentDailyAverage ?? this.recentDailyAverage,
     completedToday: completedToday ?? this.completedToday,
     dailyCap: dailyCap ?? this.dailyCap,
+    upcomingDue: upcomingDue ?? this.upcomingDue,
   );
 
   @override
@@ -234,7 +258,8 @@ class CatchUpView {
       other.threshold == threshold &&
       other.recentDailyAverage == recentDailyAverage &&
       other.completedToday == completedToday &&
-      other.dailyCap == dailyCap;
+      other.dailyCap == dailyCap &&
+      listEquals(other.upcomingDue, upcomingDue);
 
   @override
   int get hashCode => Object.hash(
@@ -244,5 +269,6 @@ class CatchUpView {
     recentDailyAverage,
     completedToday,
     dailyCap,
+    upcomingDue.length,
   );
 }

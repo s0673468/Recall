@@ -113,7 +113,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Concepts to reinforce'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Browse concept primers'));
+      await tester.tap(find.text('Browse the library'));
       await tester.pumpAndSettle();
 
       final row = find.byKey(

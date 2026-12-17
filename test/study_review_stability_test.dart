@@ -339,4 +339,49 @@ void main() {
       },
     );
   }
+
+  for (final (width, scale, stacked) in [
+    (412.0, 1.0, false),
+    (320.0, 1.0, true),
+    (412.0, 2.0, true),
+  ]) {
+    testWidgets(
+      'the study title shares its row with the actions only when it fits at '
+      '${width}dp ${scale}x',
+      (tester) async {
+        tester.view.physicalSize = Size(width, 780);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        final controller = _Controller();
+        addTearDown(controller.dispose);
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: buildHouseTheme(),
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(
+                context,
+              ).copyWith(textScaler: TextScaler.linear(scale)),
+              child: child!,
+            ),
+            home: Scaffold(
+              body: StudyScreen(
+                controller: controller,
+                nativeIos: false,
+                onOpenSettings: () {},
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        final title = tester.getRect(
+          find.byKey(const Key('recall_study_title')),
+        );
+        final menu = tester.getRect(find.byTooltip('More options'));
+        expect(menu.top >= title.bottom, stacked);
+        expect(tester.takeException(), isNull);
+        await tester.pumpWidget(const SizedBox());
+      },
+    );
+  }
 }

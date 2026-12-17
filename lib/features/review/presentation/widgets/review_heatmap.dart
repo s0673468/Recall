@@ -266,7 +266,7 @@ class _ReviewHeatmapState extends State<ReviewHeatmap> {
                   reservedValue: '2000-00-00 · 0000000000 reviews',
                   value: selected == null
                       ? null
-                      : '${HouseFormat.date(selected.date, now: DateTime.now())} · ${selected.count} reviews',
+                      : '${HouseFormat.date(selected.date, now: DateTime.now())} · ${selected.count} ${selected.count == 1 ? 'review' : 'reviews'}',
                 ),
               ),
               IconButton(

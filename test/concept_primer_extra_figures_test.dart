@@ -283,7 +283,7 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('without extra figures the body is one unchanged CardFace', (
+    testWidgets('without extra figures each paragraph keeps a visible gap', (
       tester,
     ) async {
       await pump(
@@ -297,8 +297,25 @@ void main() {
         ),
       );
 
-      expect(cacheKeys(tester), ['primer:${node.nodeId}']);
-      expect(tester.widget<CardFace>(find.byType(CardFace)).html, bodyHtml);
+      // The card renderer folds a blank line into one break, so the page
+      // draws each paragraph separately; the text itself is unchanged.
+      expect(cacheKeys(tester), [
+        'primer:${node.nodeId}:p0',
+        'primer:${node.nodeId}:p1',
+        'primer:${node.nodeId}:p2',
+      ]);
+      expect(
+        [
+          for (final face in tester.widgetList<CardFace>(find.byType(CardFace)))
+            face.html,
+        ].join('<br><br>'),
+        bodyHtml,
+      );
+      final alphaBottom = tester.getBottomLeft(find.textContaining('Alpha')).dy;
+      expect(
+        top(tester, find.textContaining('Beta')) - alphaBottom,
+        greaterThanOrEqualTo(16),
+      );
       expect(find.byType(SvgPicture), findsOneWidget);
       expect(extra(0), findsNothing);
       expect(tester.takeException(), isNull);
