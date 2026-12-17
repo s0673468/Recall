@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -11,10 +12,12 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:health_anki_flutter/features/review/application/fsrs_engine.dart';
 import 'package:health_anki_flutter/features/review/application/review_controller.dart';
 import 'package:health_anki_flutter/features/review/data/local_review_store.dart';
+import 'package:health_anki_flutter/features/review/data/models.dart';
 import 'package:health_anki_flutter/features/review/data/recall_api.dart';
 import 'package:health_anki_flutter/features/review/domain/stats_models.dart';
 import 'package:health_anki_flutter/features/review/domain/study_pace.dart';
 import 'package:health_anki_flutter/features/review/presentation/screens/study_screen.dart';
+import 'package:health_anki_flutter/features/settings/domain/recall_prefs.dart';
 
 import 'support/recall_test_harness.dart';
 
@@ -82,6 +85,67 @@ void main() {
       expect(StudyPace.minutesLeft(230, pace), 'about 1 h 10 min');
       expect(StudyPace.minutesLeft(0, pace), isNull);
       expect(StudyPace.minutesLeft(20, null), isNull);
+    });
+
+    test('zero and missing times are left out, not counted as fast cards', () {
+      List<ReviewLogEntry> untimed(int count) => [
+        for (var i = 0; i < count; i++)
+          ReviewLogEntry(at: now, rating: 3, elapsedMs: null),
+      ];
+      expect(
+        StudyPace.perCard([
+          ...timed(List.filled(20, 8000)),
+          ...timed(List.filled(30, 0)),
+          ...untimed(30),
+        ], now: now),
+        const Duration(seconds: 8),
+      );
+      expect(
+        StudyPace.perCard([
+          ...timed(List.filled(19, 8000)),
+          ...timed(List.filled(10, 0)),
+          ...untimed(10),
+        ], now: now),
+        isNull,
+      );
+    });
+
+    test('a card of exactly two minutes counts and one just over is a '
+        'pause', () {
+      expect(
+        StudyPace.perCard(timed(List.filled(20, 120000)), now: now),
+        const Duration(minutes: 2),
+      );
+      expect(
+        StudyPace.perCard(timed(List.filled(20, 120001)), now: now),
+        isNull,
+      );
+      expect(
+        StudyPace.perCard(
+          timed([...List.filled(10, 120000), ...List.filled(10, 120001)]),
+          now: now,
+        ),
+        isNull,
+      );
+    });
+
+    test('the label switches from minutes to hours at 59.5 minutes', () {
+      expect(
+        StudyPace.minutesLeft(1, const Duration(milliseconds: 3564000)),
+        'about 59 min',
+      );
+      expect(
+        StudyPace.minutesLeft(1, const Duration(milliseconds: 3569400)),
+        'about 59 min',
+      );
+      expect(
+        StudyPace.minutesLeft(1, const Duration(milliseconds: 3570000)),
+        'about 1 h',
+      );
+      expect(
+        StudyPace.minutesLeft(119, const Duration(seconds: 30)),
+        'about 1 h',
+      );
     });
   });
 
@@ -201,5 +265,133 @@ void main() {
       expect(find.text('$due due · $fresh new'), findsOneWidget);
       expect(find.textContaining(' · about '), findsNothing);
     });
+
+    testWidgets("one account's pace never shows for the next account", (
+      tester,
+    ) async {
+      SharedPreferences.setMockInitialValues({});
+      phone(tester);
+      final recent = DateTime.now().subtract(const Duration(hours: 2));
+      final api =
+          _TwoAccountsApi([for (var id = 1; id <= 20; id++) testCard(id: id)])
+            ..historyByOwner['owner-a'] = [
+              for (var i = 0; i < 30; i++)
+                ReviewLogEntry(
+                  id: i + 1,
+                  cardId: 100 + i,
+                  at: recent,
+                  rating: 3,
+                  elapsedMs: 18000,
+                ),
+            ];
+      final store = LocalReviewStore();
+      // Built outside the test clock so its auth listener runs in real time.
+      final controller = (await tester.runAsync(
+        () async => ReviewController(
+          api: api,
+          engine: FsrsEngine(),
+          store: store,
+          beforeSessionLoad: () => store.activateOwner(api.currentUser!.id),
+          afterSignOut: store.releaseOwner,
+        ),
+      ))!;
+      addTearDown(controller.dispose);
+
+      await tester.runAsync(() async {
+        // B studies once online, so the phone keeps B's queue for later.
+        api.signInAs('owner-b');
+        await _until(
+          () =>
+              store.isActiveOwner('owner-b') &&
+              !controller.state.loading &&
+              controller.state.current != null,
+        );
+        expect(controller.studyPace, isNull);
+        // A has plenty of timed history: A gets an estimate.
+        api.signInAs('owner-a');
+        await _until(
+          () =>
+              store.isActiveOwner('owner-a') &&
+              !controller.state.loading &&
+              controller.studyPace != null,
+        );
+        expect(controller.studyPace, const Duration(seconds: 18));
+        // Back to B with no connection: B's saved queue shows, A's pace not.
+        api.offline.add('owner-b');
+        api.signInAs('owner-b');
+        await _until(
+          () =>
+              store.isActiveOwner('owner-b') &&
+              !controller.state.loading &&
+              controller.state.offline &&
+              controller.state.current != null,
+        );
+      });
+      expect(controller.studyPace, isNull);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildHouseTheme(),
+          home: Scaffold(body: StudyScreen(controller: controller)),
+        ),
+      );
+      await tester.pump();
+      final due = controller.state.dueRemaining;
+      final fresh = controller.state.newRemaining;
+      expect(find.text('$due due · $fresh new'), findsOneWidget);
+      expect(find.textContaining(' · about '), findsNothing);
+    });
   });
+}
+
+Future<void> _until(bool Function() ready) async {
+  for (var i = 0; i < 500; i++) {
+    if (ready()) return;
+    await Future<void>.delayed(const Duration(milliseconds: 10));
+  }
+  fail('Invented account switch did not settle');
+}
+
+/// Two invented accounts on one fake server, each with its own review
+/// history. An account in [offline] cannot reach the server at all.
+class _TwoAccountsApi extends FakeRecallApi {
+  _TwoAccountsApi(super.queue);
+
+  final _authStates = StreamController<AuthState>.broadcast();
+  final Map<String, List<ReviewLogEntry>> historyByOwner = {};
+  final Set<String> offline = {};
+
+  @override
+  Stream<AuthState> get onAuthStateChange => _authStates.stream;
+
+  void signInAs(String ownerId) {
+    user = testUser(ownerId);
+    _authStates.add(const AuthState(AuthChangeEvent.signedIn, null));
+  }
+
+  bool get _offline => offline.contains(user?.id);
+
+  @override
+  Future<List<ReviewCard>> fetchQueue({
+    int? deckId,
+    Set<int>? includedDeckIds,
+    int newLimit = 20,
+    NewOrder order = NewOrder.oldestFirst,
+    Set<int> excludeCardIds = const {},
+  }) async {
+    if (_offline) throw StateError('offline');
+    return super.fetchQueue(
+      deckId: deckId,
+      includedDeckIds: includedDeckIds,
+      newLimit: newLimit,
+      order: order,
+      excludeCardIds: excludeCardIds,
+    );
+  }
+
+  @override
+  Future<List<ReviewLogEntry>> fetchReviewLog({int days = 190}) async {
+    if (_offline) throw StateError('offline');
+    return historyByOwner[user?.id] ?? const [];
+  }
 }
