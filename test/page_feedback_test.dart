@@ -319,6 +319,40 @@ void main() {
     controls(tester, true, flag: 'Too long');
   });
 
+  testWidgets('feedback follows the last paragraph, not the title', (
+    tester,
+  ) async {
+    service = PageFeedbackService(
+      api: server,
+      currentOwner: () => owner,
+      owners: auth.stream,
+      connectivity: network.stream,
+    );
+    network.add(true);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildHouseTheme(),
+        home: PrimerFeedbackScope(
+          service: service,
+          child: PrimerScreen(
+            page: ConceptPage(
+              nodeId: 'a',
+              title: 'Invented topic',
+              bodyHtml:
+                  'Invented first paragraph.<br><br>Invented last paragraph.',
+              updatedAt: DateTime.utc(2026),
+            ),
+            conceptNodes: const [],
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final last = tester.getBottomLeft(find.textContaining('last paragraph')).dy;
+    expect(tester.getTopLeft(find.text('Helpful')).dy, greaterThan(last));
+    expect(tester.getTopLeft(find.text('Flag')).dy, greaterThan(last));
+  });
+
   for (final scale in [1.0, 2.0]) {
     testWidgets('explainer choices toggle and wrap at $scale', (tester) async {
       await show(tester, scale: scale);
