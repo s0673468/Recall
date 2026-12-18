@@ -100,7 +100,7 @@ MUTATIONS = [
     Mutation('Q01', 'queue_cutoff_edges', API, ".lte('due', nowIso);", ".lt('due', nowIso);"),
     Mutation('Q02', 'queue_edges', API, 'final nowIso = now.toUtc().toIso8601String();', 'final nowIso = now.toUtc().add(const Duration(days: 1)).toIso8601String();'),
     Mutation('Q03', 'queue_edges', API, 'now.toUtc().add(horizon)', 'now.toUtc().subtract(horizon)'),
-    Mutation('Q04', 'queue_cutoff_edges', API, ".lte('due', horizonIso);", ".lt('due', horizonIso);"),
+    Mutation('Q04', 'queue_cutoff_edges', API, ".lte('due', horizonIso)", ".lt('due', horizonIso)"),
     Mutation('Q05', 'queue_edges', API, 'now.toUtc().add(horizon)', 'now.toUtc().add(const Duration(hours: 24))'),
     Mutation('Q06', 'queue_edges', API, 'now: now,\n          deckId: deckId,', 'now: _localNow(),\n          deckId: deckId,'),
     Mutation('Q07', 'queue_edges', API, 'newOrderDaySeed(now, deckId));\n    }\n\n    final ordinary', 'newOrderDaySeed(_localNow(), deckId));\n    }\n\n    final ordinary'),
