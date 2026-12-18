@@ -12,6 +12,8 @@ import '../../data/card_image_cache.dart';
 import '../../domain/cloze.dart';
 import '../../domain/inline_html.dart';
 import 'card_image_scope.dart';
+import 'greek_glosses.dart';
+import 'package:flutter/foundation.dart' show listEquals;
 
 /// Renders a note field. Anki content is light HTML, optionally with cloze
 /// deletions and inline LaTeX delimited by `\( … \)`. The pipeline is:
@@ -40,6 +42,9 @@ import 'card_image_scope.dart';
 /// not re-parsed and the paragraph is not laid out again.
 class CardFace extends StatefulWidget {
   final String html;
+
+  /// Earlier fields in reading order. Null for articles and search results.
+  final List<String>? previousCardFields;
   final bool hasLatex;
   final TextStyle style;
 
@@ -66,6 +71,7 @@ class CardFace extends StatefulWidget {
   const CardFace({
     super.key,
     required this.html,
+    this.previousCardFields,
     required this.hasLatex,
     required this.style,
     this.latexSvg,
@@ -96,7 +102,8 @@ class CardFace extends StatefulWidget {
   /// not rebuild its front.
   bool _rendersSameAs(CardFace other) {
     if (identical(this, other)) return true;
-    if (html != other.html ||
+    if (!listEquals(previousCardFields, other.previousCardFields) ||
+        html != other.html ||
         hasLatex != other.hasLatex ||
         latexSvg != other.latexSvg ||
         cacheKey != other.cacheKey ||
@@ -120,20 +127,47 @@ class CardFace extends StatefulWidget {
   }
 
   Widget _buildRichText(double maxWidth) {
-    // Cloze first (only when present), then HTML, then math. A face with no
-    // cloze markup takes the exact HTML+math path unchanged.
-    final spans = isCloze(html)
-        ? _buildClozeSpans(maxWidth)
-        : _buildHtmlSpans(html, maxWidth, cacheKey: cacheKey);
-
+    final previous = previousCardFields;
+    final builder = _FaceSpans(
+      style,
+      revealCloze,
+      previous == null ? null : GreekGlosses(),
+    );
+    // Use the same cloze and HTML parsing for earlier fields. Rebuilds and
+    // memo hits on sibling faces must never affect which letters are new.
+    if (previous != null) {
+      for (final field in previous) {
+        builder.build(field, maxWidth);
+      }
+    }
     final textSpan = TextSpan(
       style: _readingStyle,
-      children: _trimSpans(spans),
+      children: builder.build(html, maxWidth, cacheKey: cacheKey),
     );
     return selectable
         ? SelectableText.rich(textSpan, textAlign: textAlign)
         : Text.rich(textSpan, textAlign: textAlign);
   }
+}
+
+class _FaceSpans {
+  final TextStyle style;
+  final bool revealCloze;
+  final GreekGlosses? greek;
+  _FaceSpans(this.style, this.revealCloze, this.greek);
+
+  List<InlineSpan> build(String html, double maxWidth, {String? cacheKey}) =>
+      _trimSpans(
+        isCloze(html)
+            ? _buildClozeSpans(html, maxWidth, cacheKey)
+            : _buildHtmlSpans(html, maxWidth, cacheKey: cacheKey),
+      );
+
+  TextSpan _gloss(String name) => TextSpan(
+    text: ' ($name)',
+    semanticsLabel: '',
+    style: const TextStyle(color: HsColors.textSecondary),
+  );
 
   /// Build spans for a plain (non-cloze) HTML string — the Spec-8 pipeline,
   /// reused for each cloze plain segment too.
@@ -165,7 +199,7 @@ class CardFace extends StatefulWidget {
     // entities alone so HTML-encoded math still decodes exactly once.
     final protectedHtml = html.contains('<')
         ? html.replaceAllMapped(
-            _mathRe,
+            CardFace._mathRe,
             (match) =>
                 match.group(0)!.replaceAll('<', '&lt;').replaceAll('>', '&gt;'),
           )
@@ -212,7 +246,11 @@ class CardFace extends StatefulWidget {
   /// *straddles* a deletion (e.g. `<b>before {{c1::x}} after</b>`) does not
   /// carry its styling across the boundary. Real cards don't wrap formatting
   /// around a deletion, so this is an accepted limitation of the composition.
-  List<InlineSpan> _buildClozeSpans(double maxWidth) {
+  List<InlineSpan> _buildClozeSpans(
+    String html,
+    double maxWidth,
+    String? cacheKey,
+  ) {
     final nodes = parseClozeCached(html, cacheKey: cacheKey);
     final spans = <InlineSpan>[];
     var prevMath = false;
@@ -238,7 +276,7 @@ class CardFace extends StatefulWidget {
 
   /// A single cloze deletion as an accent pill.
   InlineSpan _clozePillSpan(ClozeDeletion d, double maxWidth) {
-    final pillStyle = _readingStyle.copyWith(color: HsColors.accent);
+    final pillStyle = style.copyWith(color: HsColors.accent);
 
     if (revealCloze) {
       final content = <InlineSpan>[];
@@ -313,24 +351,39 @@ class CardFace extends StatefulWidget {
     TextStyle? baseStyle,
   }) {
     final resolved = _resolveStyle(nodeStyle);
-    final mathBase = baseStyle ?? _readingStyle;
+    final mathBase = baseStyle ?? style;
     var last = 0;
     var prevMath = previousWasMath;
 
     void addText(String piece) {
       final cleaned = prevMath ? _keepLeadingPunctuationWithMath(piece) : piece;
-      if (cleaned.isNotEmpty) {
-        spans.add(TextSpan(text: cleaned, style: resolved));
+      var start = 0;
+      final glosses = greek;
+      if (glosses != null) {
+        for (final letter in glosses.text(cleaned)) {
+          spans.add(
+            TextSpan(
+              text: cleaned.substring(start, letter.end),
+              style: resolved,
+            ),
+          );
+          spans.add(_gloss(letter.name));
+          start = letter.end;
+        }
+      }
+      if (start < cleaned.length) {
+        spans.add(TextSpan(text: cleaned.substring(start), style: resolved));
       }
       prevMath = false;
     }
 
-    for (final m in _mathRe.allMatches(text)) {
+    for (final m in CardFace._mathRe.allMatches(text)) {
       if (m.start > last) addText(text.substring(last, m.start));
       // group 1 = inline `\( … \)`; groups 2/3 = display (`\[ … \]` / `$$ … $$`).
       final inline = m.group(1);
       final isDisplay = inline == null;
       final expression = inline ?? m.group(2) ?? m.group(3)!;
+      final names = greek?.formula(expression) ?? '';
       if (isDisplay) {
         // Block math sits alone on its line so the parent's TextAlign.center
         // centers it: a `\n` before (unless already at line start) and after.
@@ -347,6 +400,7 @@ class CardFace extends StatefulWidget {
             ),
           ),
         );
+        if (names.isNotEmpty) spans.add(_gloss(names));
         spans.add(const TextSpan(text: '\n'));
         prevMath = false; // ended on a newline — no punctuation gluing
       } else {
@@ -362,7 +416,8 @@ class CardFace extends StatefulWidget {
             ),
           ),
         );
-        prevMath = true;
+        if (names.isNotEmpty) spans.add(_gloss(names));
+        prevMath = names.isEmpty;
       }
       last = m.end;
     }

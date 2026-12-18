@@ -824,12 +824,15 @@ class _CardPanel extends StatelessWidget {
       height: 1.6,
       fontWeight: FontWeight.w400,
     );
+    final parts = splitCardBack(card.back);
     Widget face(
       String html,
       String suffix,
       TextStyle textStyle, {
       bool svg = false,
+      String? priorAnswer,
     }) => CardFace(
+      previousCardFields: [card.front, ?priorAnswer],
       html: html,
       hasLatex: card.hasLatex,
       latexSvg: svg ? card.latexSvg : null,
@@ -839,14 +842,13 @@ class _CardPanel extends StatelessWidget {
       style: textStyle,
       revealCloze: true,
     );
-    final parts = splitCardBack(card.back);
     if (parts == null) return face(card.back, '', secondary, svg: true);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         face(parts.answer, ':answer', style),
         const SizedBox(height: HsSpace.titleToContent),
-        face(parts.anchor, ':anchor', secondary),
+        face(parts.anchor, ':anchor', secondary, priorAnswer: parts.answer),
       ],
     );
   }
@@ -867,6 +869,7 @@ class _CardPanel extends StatelessWidget {
                 children: [
                   CardFace(
                     html: card.front,
+                    previousCardFields: const [],
                     textAlign: TextAlign.start,
                     hasLatex: card.hasLatex,
                     latexSvg: card.latexSvg,
