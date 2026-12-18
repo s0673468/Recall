@@ -154,10 +154,14 @@ void main() {
         // After delivery and an offline restart, a failed validation remains
         // available and a passed one does not return from stale scheduling.
         c.flip();
-        await c.rate(Rating.good);
+        await c.rate(Rating.easy);
         await c.syncPending();
         SharedPreferences.resetStatic();
-        final restarted = controller(api, LocalReviewStore());
+        final restarted = controller(
+          api,
+          LocalReviewStore(),
+          clock: () => _now.add(const Duration(minutes: 10)),
+        );
         await restarted.initialize();
         expect(restarted.state.offline, isTrue);
         expect(
@@ -238,7 +242,10 @@ void main() {
     expect(api.server.cards[1]!.reps, 1);
     expect(c.state.lastReviewedAt, _now);
     expect(c.state.reviewedThisSession, 1);
-    expect(c.state.current?.id, 2);
+    // A full day passed. The saved learning step is due before card 2.
+    expect(c.state.current?.id, 1);
+    expect(c.state.current?.due, api.server.cards[1]!.due);
+    expect(c.state.queue[c.state.index + 1].id, 2);
     expect(await store.outbox(), isEmpty);
   });
 

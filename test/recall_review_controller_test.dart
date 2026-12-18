@@ -473,6 +473,19 @@ void main() {
         await controller.syncPending();
         expect(controller.state.globalDueCount, 6);
 
+        api.queue.add(
+          testCard(
+            id: 2,
+            state: 2,
+            reps: 4,
+            stability: 10,
+            difficulty: 5,
+            due: DateTime.now().toUtc().add(const Duration(hours: 2)),
+            lastReview: DateTime.now().toUtc().subtract(
+              const Duration(days: 5),
+            ),
+          ),
+        );
         await controller.keepGoing();
         expect(controller.state.current, isNotNull);
         expect(controller.state.current!.due, isNotNull);
@@ -487,47 +500,42 @@ void main() {
       },
     );
 
-    test(
-      'keepGoing loads a bonus batch and recaptures near-due learning cards',
-      () async {
-        SharedPreferences.setMockInitialValues({});
-        final api = FakeRecallApi([
-          testCard(
-            state: 2,
-            stability: 10,
-            difficulty: 5,
-            reps: 3,
-            due: DateTime.now().toUtc().subtract(const Duration(hours: 1)),
-            lastReview: DateTime.now().toUtc().subtract(
-              const Duration(days: 10),
-            ),
-          ),
-        ]);
-        final controller = ReviewController(
-          api: api,
-          engine: FsrsEngine(),
-          store: LocalReviewStore(),
-        );
-        addTearDown(controller.dispose);
+    test('keepGoing leaves future learning cards alone', () async {
+      SharedPreferences.setMockInitialValues({});
+      final api = FakeRecallApi([
+        testCard(
+          state: 2,
+          stability: 10,
+          difficulty: 5,
+          reps: 3,
+          due: DateTime.now().toUtc().subtract(const Duration(hours: 1)),
+          lastReview: DateTime.now().toUtc().subtract(const Duration(days: 10)),
+        ),
+      ]);
+      final controller = ReviewController(
+        api: api,
+        engine: FsrsEngine(),
+        store: LocalReviewStore(),
+      );
+      addTearDown(controller.dispose);
 
-        await controller.load();
-        controller.flip();
-        // Again → relearning, due ~10 minutes ahead: exactly the card a
-        // bonus batch must recapture so it can graduate the same day.
-        await controller.rate(Rating.again);
-        expect(controller.state.isDone, isTrue);
+      await controller.load();
+      controller.flip();
+      // Again → relearning, due ~10 minutes ahead: exactly the card a
+      // bonus batch must leave until the learning step is due.
+      await controller.rate(Rating.again);
+      expect(controller.state.isDone, isTrue);
 
-        await controller.keepGoing();
+      await controller.keepGoing();
 
-        expect(api.aheadFetches, 1);
-        expect(controller.state.queue, hasLength(1));
-        expect(controller.state.current?.state, 3);
-        expect(controller.state.aheadExhausted, isFalse);
-        // The session keeps counting and the old rating is no longer undoable.
-        expect(controller.state.reviewedThisSession, 1);
-        expect(controller.canUndo, isFalse);
-      },
-    );
+      expect(api.aheadFetches, 1);
+      expect(controller.state.queue, isEmpty);
+      expect(controller.state.isDone, isTrue);
+      expect(controller.state.aheadExhausted, isTrue);
+      // The session keeps counting and the old rating is no longer undoable.
+      expect(controller.state.reviewedThisSession, 1);
+      expect(controller.canUndo, isFalse);
+    });
 
     test(
       'keepGoing with nothing left marks exhausted until the next load',
@@ -1339,6 +1347,7 @@ class _GatedSnapshotStore extends LocalReviewStore {
 
   @override
   Future<void> saveSnapshot({
+    Set<int>? changedCardIds,
     required List<DeckRow> decks,
     required List<ReviewCard> queue,
     int? deckId,
@@ -1350,6 +1359,7 @@ class _GatedSnapshotStore extends LocalReviewStore {
     await releaseSave.future;
     try {
       await super.saveSnapshot(
+        changedCardIds: changedCardIds,
         decks: decks,
         queue: queue,
         deckId: deckId,

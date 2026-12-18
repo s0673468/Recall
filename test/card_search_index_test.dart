@@ -24,7 +24,10 @@ void main() {
     () async {
       SharedPreferences.setMockInitialValues({});
       final store = LocalReviewStore(androidLocks: false);
-      const decks = [DeckRow(deckId: 5, name: 'Sample::Vocabulary')];
+      const decks = [
+        DeckRow(deckId: 5, name: 'Sample::Vocabulary'),
+        DeckRow(deckId: 6, name: 'Sample::Other'),
+      ];
       final random = Random(77);
       const owners = ['sample-a', 'sample-b'];
       final cards = {
@@ -35,6 +38,7 @@ void main() {
               i,
               i.isEven ? '<b>$word</b>' : 'Sample $i',
               i.isOdd ? '{{c1::$word}}' : 'Sample $i',
+              deckId: i < 48 ? 6 : 5,
             );
           }),
       };
@@ -77,7 +81,10 @@ void main() {
             expect(hit.card.front, mine[hit.card.id].front);
             expect(hit.card.back, mine[hit.card.id].back);
             expect(foldCardSearchText(hit.match), contains(folded));
-            expect(hit.deck, 'Sample › Vocabulary');
+            expect(
+              hit.deck,
+              hit.card.id < 48 ? 'Sample › Other' : 'Sample › Vocabulary',
+            );
           }
         }
       }

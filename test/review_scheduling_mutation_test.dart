@@ -66,7 +66,7 @@ class _QueueTransport {
           );
         }
         // These fixtures fit in one due page; the continuation proves exhaustion.
-        if (q['or'] != null) rows = [];
+        if (q['or']?.startsWith('(due.gt.') == true) rows = [];
       } else if (request.url.path.endsWith('/review_log')) {
         rows = logs.where((row) {
           final at = DateTime.parse(row['rating_at'] as String);

@@ -54,7 +54,9 @@ class _Transport {
       requests.add(request.url);
       onRequest?.call();
       final q = request.url.queryParameters;
-      final rows = request.url.path.endsWith('/cards') && q['or'] == null
+      final rows =
+          request.url.path.endsWith('/cards') &&
+              (q['or'] == null || q['or']!.startsWith('(state.eq.2,'))
           ? cards.where((row) {
               if (q['state'] == 'eq.0') return row['state'] == 0;
               if (q['state'] != 'neq.0' || row['due'] == null) return false;
@@ -109,7 +111,7 @@ void main() {
     test('ahead horizon uses fixed $label', () async {
       final horizon = now.toUtc().add(const Duration(hours: 24));
       final transport = _Transport([
-        _row(1, horizon),
+        _row(1, horizon)..['state'] = 2,
         _row(2, horizon.add(const Duration(microseconds: 1))),
       ]);
       addTearDown(transport.client.dispose);

@@ -162,6 +162,7 @@ class _Store extends LocalReviewStore {
 
   @override
   Future<void> saveSnapshot({
+    Set<int>? changedCardIds,
     required List<DeckRow> decks,
     required List<ReviewCard> queue,
     int? deckId,
@@ -171,6 +172,7 @@ class _Store extends LocalReviewStore {
   }) async {
     snapshots++;
     await super.saveSnapshot(
+      changedCardIds: changedCardIds,
       decks: decks,
       queue: queue,
       deckId: deckId,

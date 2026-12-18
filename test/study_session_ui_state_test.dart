@@ -32,11 +32,13 @@ void main() {
         await controller.load();
         expect(controller.state.isDone, isTrue);
 
-        // A learning card due soon is offered only in the bonus batch.
+        // A review card due soon is offered only in the bonus batch.
         api.queue.add(
           testCard(
             id: 901,
-            state: 1,
+            state: 2,
+            stability: 5,
+            difficulty: 4,
             reps: 1,
             due: now.add(const Duration(minutes: 1)),
             lastReview: now.subtract(const Duration(minutes: 5)),

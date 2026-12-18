@@ -18,6 +18,7 @@ void main() {
     required bool active,
     bool offline = false,
     bool validationDue = false,
+    DateTime Function()? clock,
   }) async {
     final api = FakeRecallApi([
       testCard(
@@ -50,7 +51,7 @@ void main() {
       api: api,
       engine: FsrsEngine(),
       store: store,
-      clock: () => now,
+      clock: clock ?? () => now,
     );
     addTearDown(controller.dispose);
     await controller.load();
@@ -180,7 +181,11 @@ void main() {
   test(
     'a fresh load can present the still-pending validation with updated scheduling',
     () async {
-      final (controller, api, store) = await session(active: false);
+      var current = now;
+      final (controller, api, store) = await session(
+        active: false,
+        clock: () => current,
+      );
       controller.flip();
       await controller.rate(Rating.again);
       await controller.syncPending();
@@ -190,6 +195,12 @@ void main() {
         isNot(contains(validationId)),
       );
 
+      await controller.load();
+      expect(
+        controller.state.queue.map((c) => c.id),
+        isNot(contains(validationId)),
+      );
+      current = api.server.cards[validationId]!.due!;
       await controller.load();
       expect(controller.state.current!.id, validationId);
       expect(controller.state.current!.lapses, 3);

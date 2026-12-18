@@ -315,6 +315,16 @@ void main() {
         var producerDelayChangedAnInterval = false;
         var crossedNearbyBoundaryDuringProducer = false;
         for (var i = 0; i < cards.length; i++) {
+          // The artificial multi-day jumps can bring an earlier step back
+          // ahead of the next fixture. Graduate it before testing the next tap.
+          while (ratedCards.contains(controller.state.current?.id)) {
+            final step = controller.state.current!;
+            expect(step.isTimedStep, isTrue);
+            expect(step.due!.isAfter(wallClock), isFalse);
+            controller.flip();
+            await controller.rate(Rating.easy);
+            await tester.pumpAndSettle();
+          }
           final card = controller.state.current!;
           ratedCards.add(card.id);
           final reviews = await store.outbox();
@@ -511,7 +521,20 @@ void main() {
           expect(producerDelayChangedAnInterval, isTrue);
         }
         expect(ratedCards, unorderedEquals(cards.map((card) => card.id)));
-        expect(controller.state.isDone, isTrue);
+        // The simulated multi-day producer delays can make timed steps due again.
+        final retries = controller.state.queue.skip(controller.state.index);
+        final latest = {
+          for (final entry in await store.outbox()) entry['card_id']: entry,
+        };
+        final expectedRetries = latest.values.where(
+          (entry) =>
+              (entry['state'] == 1 || entry['state'] == 3) &&
+              !DateTime.parse(entry['due'] as String).isAfter(wallClock),
+        );
+        expect(
+          retries.map((card) => card.id),
+          unorderedEquals(expectedRetries.map((entry) => entry['card_id'])),
+        );
         await tester.pumpWidget(const SizedBox.shrink());
       },
     );

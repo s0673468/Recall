@@ -60,8 +60,8 @@ void main() {
         final cards = cardRequests();
         expect(
           cards,
-          hasLength(3),
-          reason: 'one revalidation, one due, and one new query',
+          hasLength(4),
+          reason: 'one revalidation, one due, one timed step and one new query',
         );
         for (final u in cards) {
           expect(
@@ -89,7 +89,7 @@ void main() {
         await api.fetchQueue(deckId: 7, newLimit: 5);
 
         final cards = cardRequests();
-        expect(cards, hasLength(3));
+        expect(cards, hasLength(4));
         for (final u in cards) {
           // Deck restriction and suspension filter coexist on every queue lane.
           expect(u.query, contains('notes.deck_id=eq.7'));
