@@ -1,259 +1,152 @@
 # Recall learning-material golden standard
 
-Version: 2026-12-02 (v4: graded use over recitation, the app's exact shapes, figures with a job).
-Applies to every flashcard, concept primer (reading page) and figure in Recall.
+Version: 2026-12-18 (v5: plain-English voice, low cognitive friction, real punchline up front, breathable explainers).
+Applies to every flashcard, concept primer (reading page), and figure in Recall.
+
+## Core voice and philosophy
+
+Write like a smart friend explaining an idea across a coffee table, not like a compressed textbook or a dense lecture slide. Clarity beats cleverness. Everyday words come first; technical terms appear only when they earn their keep and are introduced gently.
+
+A short card that packs four math symbols and three clauses into one line is *not* simple — it is dense. Remove algebraic disguises, stacked qualifiers, and jargon piles so the learner spends their mental energy on the real concept, not decoding the prompt.
 
 ## Division of labour
 
-The card is one question and one short answer the learner can say out loud; it is what gets graded.
-The reading page for the card's concept holds everything else: the derivation, the formula
-breakdown, the graph, the comparison with neighbours, more examples. The figure shows the one thing
-words do badly: a shape, a flow, a quantity to scale. When in doubt, move it off the card and onto
-the page.
+The card is one question and one short, spoken-English answer you can say out loud; it is what gets graded.
+The reading page for the card's concept holds everything else: the full intuition, the step-by-step worked example, the formula breakdown, the comparison with neighbours, and the edge cases. The figure shows the one thing words do badly: a shape, a flow, or a quantity to scale. When in doubt, move detail off the card and onto the reading page.
 
-## What the learner's own record says (2,713 reviews on 546 cards, to 2026-12-02)
+## What the learner's own record says
 
-| Finding | Number | Rule it drives |
+Evidence from German's review log (2,713 reviews on 546 cards through 2026-12-02, plus the 2026-12-18 session audit):
+
+| Finding | Signal | Rule it drives |
 | --- | --- | --- |
-| A bare formula as the answer fails most | 14.5% Again, against 3.1% for a worded answer | Formula ladder (rule 5) |
-| Long formulas fail whatever surrounds them | over about 25 LaTeX characters: 15-17% Again; shorter: 6% | A long formula is never the graded answer |
-| "State the rule" fails; "compute this" does not | 21.0% against 8.4% | Graded use (rule 6) |
-| Scenario and why/how fronts are the most durable | 2.2% and 6.5% Again, against 10.6% for "what is" | Every cluster has a why card and a use card |
-| Length costs time, not recall | +0.44 s per back word, +0.74 s per front word; 40+ word backs take 50 s against 23 s | Budgets (rule 4) |
-| Look-alike siblings interfere | Again rises from 3.3% to 14.8% as the nearest sibling's front gets more similar | Interference (rule 10) |
-| Rewording cards he already knew hurt while it lasted | the same 90 cards went 7.3% to 18.8% Again during the August rewrite | Continuity (rule 11) |
-| A fix that only adds words to the back does not work | seven cards were flagged again after such a fix | A repair changes the cue or the target |
-| First sight is the hard moment | 16.1% Again on a first review, 31% for formulas | New cards start with the worded meaning |
-| The app shows the answer line only for an exact shape | 792 of 1,715 backs qualified; the rest drew as one grey block | Shape (rule 3) |
-
-Only about 520 cards have ever been reviewed, so these are pointers with wide error bars, not laws.
-The earlier table that tied failures to back length did not reproduce: for worded answers the Again
-rate is flat at about 3% from 5 to 40 words.
+| A bare formula as the answer fails most | 14.5% Again, against 3.1% for a worded answer | Intuition and knobs before formulas (rule 5) |
+| Long formulas fail whatever surrounds them | Over ~25 LaTeX chars: 15–17% Again; shorter: 6% | Never grade a long formula from scratch |
+| "State the rule" fails; "use it" sticks | 21.0% Again vs 8.4% | Graded use with clean round numbers (rule 6) |
+| Scenario and why/how fronts are most durable | 2.2% and 6.5% Again vs 10.6% for "what is" | Lead with concrete scenes, why, and how |
+| Symbol-heavy mental algebra stalls reviews | Dense math prompts took 90–300 s and lapsed | Plain English + round numbers (rule 4) |
+| Look-alike twins cause heavy interference | Again jumps 3.3% → 14.8% (up to 47% on exact-number twins) | Break twin collisions hard (rule 10) |
+| Rewording smooth, well-known cards hurts | 90 reliable cards jumped 7.3% → 18.8% Again after rewrites | Protect smooth cards; fix struggling or dense ones (rule 11) |
+| Adding words to a weak back never fixes it | Seven cards were re-flagged after back-only padding | Repair the cue or the target, not the word count |
+| First sight is the hardest moment | 16.1% Again on first review, 31% for formulas | Start with plain-English meaning |
+| The app draws big answer + small anchor only for an exact shape | Non-conforming backs draw as one grey block | Exact card shape (rule 3) |
 
 ## What belongs in Recall
 
-Keep knowledge that is useful across future decisions, frequently applied, a prerequisite for
-other learning, easily confused, or expensive to reconstruct. Prefer durable mechanisms and
-decision rules over trivia. A volatile fact belongs only when its current value is itself useful;
-otherwise turn it into the stable principle behind the fact.
+Keep knowledge that is useful across future decisions, frequently applied, a prerequisite for other learning, easily confused, or expensive to reconstruct. Prefer durable mechanisms, mental models, and decision rules over trivia or arbitrary sign conventions. A volatile fact belongs only when its current value is itself useful; otherwise turn it into the stable principle behind the fact.
 
-Understand before memorizing. A card must make sense from its answer and its concept primer. Do
-not preserve a polished sentence whose meaning is unclear, false, or unsupported.
+Understand before memorizing. A card must make sense from its answer and its reading page alone. Never preserve a dense or polished sentence whose meaning is unclear, circular, incomplete, or unsupported.
 
-Pitch at two levels. Machine-learning theory assumes a reader who knows model internals: never
-start at "what is an embedding". Systems basics (processes, networking, storage, permissions,
-databases) assume a capable beginner: start from zero and build with programming analogies.
+Pitch at two levels:
+- **Machine learning and maths:** assume a sharp reader who knows the big picture of neural nets and transformers, but explain each mechanism in plain human language without unnecessary formality.
+- **Systems basics** (processes, networking, storage, permissions, databases): assume a capable beginner; start from zero and build with concrete programming and real-world analogies.
 
 ## Review streams
 
-Machine learning, mathematics, and the other core technical decks belong to the normal automatic
-review stream. Optional curricula belong under the `Opt-in::` deck root and enter a session only
-when the learner opens that deck explicitly. Use names such as `Opt-in::Portuguese` and
-`Opt-in::Russian Revolution`; do not suspend these cards or alter their FSRS history. The existing
-top-level `Portuguese` and `Experimental::` decks are treated as opt-in for compatibility until
-they are renamed.
+Machine learning, mathematics, and core technical decks belong to the normal automatic review stream. Optional curricula belong under `Opt-in::` and enter a session only when the learner opens that deck explicitly (e.g. `Opt-in::Portuguese`, `Opt-in::Russian Revolution`). Never suspend opt-in cards or alter their FSRS history. Existing top-level `Portuguese` and `Experimental::` decks are treated as opt-in for compatibility.
 
 ## Flashcard rules
 
-1. **One gradeable retrieval target.** The learner must know what a correct answer contains. A
-   multi-step calculation may remain one card when the steps form one skill; a bundle of
-   independent facts must split. No "which three" enumerations and no slogan with a blank in it.
-2. **A cue that points at one answer.** The front names the topic first and asks for exactly one
-   thing. State the domain, convention, units, direction or paper when the answer depends on it.
-   Do not leak the answer through a synonym or a formula fragment, and do not narrow the question
-   into a corner case to make it unique.
-3. **Shape: answer line, one anchor line, stop.** The back is exactly `<b>ANSWER</b><br>ANCHOR`,
-   or one formula alone on the first line, then `<br>`, then the anchor. Nothing before the `<b>`,
-   nothing between `</b>` and `<br>` (a full stop goes inside the bold), one bold pair, no bold in
-   the anchor, no list. The app draws the answer line large and the anchor small only for this
-   exact shape; anything else is drawn as one grey block.
-4. **Budget and voice.** Front: about 15 words (a scenario may take 30). Answer line: at most
-   about 12 words. Whole back: 15-25 words, ceiling 35, hard limit 45, not counting formula
-   symbols. Write spoken English, the way one explains at a whiteboard: no em-dash chains, bracket
-   stacks, telegraphic noun piles or hedge stacks. A condition appears only when it changes what
-   counts as correct.
-5. **Formula ladder.** A formula is learned in this order, one card per rung, and only the rungs
-   that earn their place: (a) what it says in words; (b) compute it once with small numbers;
-   (c) what happens when one term changes, or which piece does what; (d) write it out, only when it
-   is short (about 25 LaTeX characters, six symbols) and worth knowing by heart. A longer formula
-   is never the graded answer: ask for one term, a limit case or the effect of a change, and leave
-   the full form to the page. A formula answer always carries an anchor that says what it means.
-6. **Graded use over recitation.** Prefer a front that makes the learner use the idea (a small
-   computation, a diagnosis, a choice between two options, a "what breaks if") over one that asks
-   him to state it. A cluster of four or more cards holds at least one why card and one use card;
-   aim for a third of the cluster. A ladder of same-shape drills stops at three.
-7. **The anchor earns its line.** One line of at most about 20 words that adds a number, a concrete
-   instance, a cause or a picture. It opens with one of four labels in italics: `<i>Why:</i>` (the
-   cause chain), `<i>e.g.</i>` (one instance, ideally with a real number), `<i>Check:</i>` (a tiny
-   sanity check or limit case), `<i>Picture:</i>` (a vivid image). Two more for special cases:
-   `<i>Also:</i>` (an accepted alternative on a language card) and `<i>Hook:</i>` (a mnemonic, only
-   for an arbitrary fact that has no reason). Never restate the answer, never print a sibling
-   card's answer, never the same anchor on two siblings.
-8. **Truth with scope.** Label definitions, theorems, heuristics, empirical findings, and design
-   conventions accurately. Preserve qualifications. Mathematical cards state dimensions,
-   assumptions, signs, and domains whenever omitting them changes the result.
-9. **Currentness and provenance.** Classify each claim as durable, time-bound, or disputed.
-   Fact-check time-bound and disputed claims against current primary sources. Keep source URLs and
-   access dates in the review manifest. A time-bound claim says "(as of YYYY)" on the study face
-   and carries the `volatile` tag.
-10. **Control interference.** Confusable twins (F1 and F-beta, eigenvalue and eigenvector, Type I
-    and Type II) get fronts whose first words already differ, different anchors, and one contrast
-    card that asks for the difference. Mirror pairs that test the same thing from two sides merge
-    into one. Never keep half of a pair. Two cards that can be answered with the same sentence are
-    one card.
-11. **Preserve learning continuity.** A card the learner has studied and answers reliably (three
-    or more reviews, no recent Again, not slow) keeps its words: front and answer stay; only the
-    markup may change to reach the shape in rule 3, and an anchor may be added. A studied card in
-    trouble (a fifth or more of its reviews Again, two or more lapses, a median of 45 seconds or
-    more, or an open flag) is diagnosed and repaired: change the cue or the target, never just add
-    words. An unseen card may be reworked freely. Edit before deleting. Delete only an exact
-    semantic duplicate, a false or obsolete low-value claim, or an orphan whose useful target is
-    covered elsewhere. Record the reason and the replacement coverage.
-12. **Cluster size.** A concept holds four to twelve cards: what it is, why it works or matters,
-    its main number or formula in use, its nearest neighbour, how it fails. More than twelve is a
-    reason to trim duplicates and drills or to split the concept. Every card has exactly one home
-    concept, and every concept with cards has a reading page.
-13. **Language cards.** Use English except for the Portuguese being produced or analysed. The
-    decision is the target: the front sets a small scene and the learner chooses the tense, mood
-    or word; do not name the form when choosing it is the skill. At least half of a cluster is
-    whole-sentence production. At most two form drills per paradigm. Answers are speech-first
-    Brazilian Portuguese (`a gente`, `tem` for "there is"), with the written form or an accepted
-    alternative on the `Also:` line.
-14. **Formatting the app can draw.** Tags on a card: `<b>`, `<i>`, `<br>`, `<code>`, plain, no
-    attributes. Maths in `\( ... \)` or `\[ ... \]`, never `$`. Use `aligned` (not `align`),
-    `\big(` (not `\left(`), `\mid` (not `\middle`), `\text{}`. Type symbols as characters (→ ≤ ≈ −
-    ×) or in maths; of the named entities only `&lt; &gt; &amp; &nbsp; &times; &divide;` and the
-    quote and dash set are decoded. No `<sub>`/`<sup>`, no lists, no tables, no comments.
-15. **Self-contained grading.** The back must let the learner decide whether the attempted answer
-    was correct. Do not rely on an unstated external diagram, prior card order, or an answer such
-    as "it depends" without the controlling condition.
+1. **One clear, gradeable target — no yes/no coin flips.** The learner must know immediately what counts as right. Split bundles of independent facts; avoid "which three" enumerations and slogans with blanks. Never frame a front as a yes/no question ("Can X do Y?") when the back grades *why* — ask "Why can't X do Y?" directly.
+2. **Open the right mental drawer on word one.** Start the front with the exact topic or lens that points straight to the answer (e.g. `Token surprisal:` instead of `Supervised learning:` when asking for `−log₂ p`). Ask for one specific thing, state any needed convention or scope, and never make the learner guess which optional symbols (`γ`, `β`, `ε`) the back expects. Never leak the answer via a synonym or formula fragment.
+3. **Exact app shape: answer line, one anchor line, stop.** The back must be `<b>ANSWER</b><br>ANCHOR`, or one short formula alone on line 1, then `<br>`, then the anchor. Nothing before `<b>`, nothing between `</b>` and `<br>` (punctuation goes inside `<b>...</b>`), one bold pair, no bold in the anchor, no lists. Both the Android app and Recall Hub render the big primary answer and smaller anchor *only* for this exact shape.
+4. **Low density, plain voice, clean numbers.**
+   - **Budgets:** Front ~12–18 words (up to 30 for a concrete scene). Bold answer line: ~6–14 words. Whole back: 15–30 words (ceiling 38, hard limit 45, excluding formula symbols).
+   - **Voice:** Natural spoken English — the way you'd explain it aloud to a smart friend. No stacked em-dashes, nested parentheticals, telegraphic noun piles, or hedge chains.
+   - **Put the real punchline in the bold answer:** never leave the defining condition (like "from its original starting weights" in the Lottery Ticket Hypothesis) hidden down in the anchor.
+   - **No circular answers:** state the real mechanism ("independent rounding errors cancel, growing like √N"), not a restatement of the prompt ("networks are noise-tolerant").
+   - **Clean round numbers over algebra disguises:** use mental-math-friendly numbers (`2.0` and `3.0`, `10` and `100`) and plain words ("halves the reducible gap") instead of burying the setup inside `100^α = 2` and awkward decimals (`1.8` and `3.4`).
+5. **Intuition and knobs over bare formula recall.** Learn a formula only through the rungs that earn their place:
+   - (a) what it means in plain words;
+   - (b) what each knob/term does or what breaks if you remove it;
+   - (c) a quick clean-number check;
+   - (d) writing the formula itself *only* when it is short (≤ ~25 LaTeX characters, ≤ 6 symbols) and genuinely worth knowing by heart.
+   Never grade a long formula from scratch. Whenever a formula appears on the back, the anchor must explain what it means in plain English.
+6. **Graded use over recitation.** Prefer fronts that make the learner *use* the idea (a tiny clean calculation, a diagnosis, a choice between two options, or a "what breaks if") over reciting a textbook definition. A cluster of four or more cards holds at least one *why* card and one *use* card. Cap same-shape drills at three.
+7. **The anchor earns its line.** One clear line (at most ~22 words) that makes the answer click with a cause, a concrete number, a sanity check, or a vivid image. Open with one italic label:
+   - `<i>Why:</i>` (the cause or mechanism)
+   - `<i>e.g.</i>` (one concrete instance, ideally with clean numbers)
+   - `<i>Check:</i>` (a quick sanity check or limit case)
+   - `<i>Picture:</i>` (a memorable visual image)
+   - Special cases: `<i>Also:</i>` (accepted alternative on a language card) and `<i>Hook:</i>` (mnemonic only for an arbitrary fact with no underlying reason).
+   Never restate the bold answer, never spoil a sibling card's answer, and never paste the same anchor onto two siblings.
+8. **Truth with honest scope.** Label definitions, theorems, heuristics, empirical findings, and conventions accurately. Cut fragile convention trivia (such as which corner holds a minus sign when row vs column layout flips it) — either delete it or test the 3-second sanity check that derives it.
+9. **Currentness and provenance.** Classify claims as durable, time-bound, or disputed. Fact-check time-bound claims against current primary sources; mark them `(as of YYYY)` on the front and tag them `volatile`.
+10. **Break look-alike twin interference.** Confusable twins (good vs bad answer in GRPO clipping, F1 vs F-beta, Type I vs Type II, Precision vs Recall) must use *different* opening words, *different* numbers, *different* anchors, and visibly distinct setups — never identical numbers (`ε = 0.2, ρ = 1.5`) with opposite answers. Merge mirror pairs that test the same fact from two sides, and never keep two cards that share the same answer sentence.
+11. **Smart continuity.**
+    - **Protect smooth, well-known cards:** if the learner answers a card cleanly and quickly (3+ reviews, no recent Again or Hard, median < 45 s, and the card is clear and accurate), keep its front and answer intact.
+    - **Fix struggling, slow, or dense cards boldly:** if a card has ≥ 20% Again, ≥ 2 lapses, repeated Hard ratings, median ≥ 45 s, an open flag, a missing punchline/accuracy bug, twin interference, or dense symbol soup that stalls review, rewrite the cue or target cleanly rather than padding the back.
+    - **Unseen cards** may be reworked freely.
+    - **Delete** only exact semantic duplicates, false/obsolete low-value claims, fragile convention trivia, or orphans covered cleanly elsewhere. Record the reason and replacement coverage.
+12. **Cluster size.** Aim for 4–12 cards per concept: what it is, why it matters, its main idea in use, its closest neighbour, and how it fails. Over 12 cards is a signal to trim trivia, duplicates, and redundant drills or split the concept. Every card has one home concept (`node::*`) with a matching reading page.
+13. **Language cards.** Use English except for the Portuguese being produced or analysed. Test the *decision* with a small scene; do not name the tense/mood when choosing it is the skill. At least half of a cluster is whole-sentence production. Use speech-first Brazilian Portuguese (`a gente`, `tem` for "there is"), with written forms or alternatives on the `<i>Also:</i>` line.
+14. **Formatting both apps can draw.** Allowed tags on a card: `<b>`, `<i>`, `<br>`, `<code>` — plain, no attributes. Maths in `\( ... \)` or `\[ ... \]`, never `$`. Use `aligned` (not `align`), `\big(` (not `\left(`), `\mid` (not `\middle`), `\text{}`. Type common symbols as Unicode (`→ ≤ ≈ − ×`) or in maths; only `&lt; &gt; &amp; &nbsp; &times; &divide;` and standard quote/dash entities decode reliably. No `<sub>`/`<sup>`, lists, tables, or HTML comments.
+15. **Self-contained grading.** The back must let the learner judge their answer on the spot without an external diagram, prior card order, or a vague "it depends" missing its deciding condition.
 
 ## Cluster and gap-fill rules
 
-- Review every existing card before adding to its cluster, and search the whole catalogue for a
-  twin before adding a card.
-- Basics first: a cluster with advanced cards but no plain "what is it" card gets the basic one.
-- Add only high-value missing retrievals. Do not add a synonym, a second wording of the same fact,
-  or a detail better looked up. The learner's queue is long: a new card must be something he will
-  use, and a pass should remove about as many weak cards as it adds.
-- A card distilled from a chat reading page carries `page::<page id>`, which links its "Read
-  explanation" to that page.
+- Read every existing card in a concept before adding to it, and check the full catalogue for twins before adding a card.
+- Basics first: never leave an advanced cluster without a plain "what is it" card.
+- Add only high-value missing retrievals; avoid synonyms or details better looked up.
+- Cards distilled from a chat reading page carry `page::<page id>`.
 
-## Primer rules
+## Primer (reading page) rules
 
-A primer is the explanatory layer behind the cards. It must be accurate, current, readable without
-other cards, and aligned with the cluster's vocabulary and conventions.
+A reading page is the calm, friendly explanation behind a concept's cards. Reading it should feel like a clear 2-minute conversation with a sharp friend — never like wading through dense academic prose.
 
-- **Read once, find things fast.** A page is a sequence of sections, each opened by a paragraph
-  that starts with a bold label and a full stop (`<b>In short.</b> ...`). The labels, in this
-  order, each at most once: `In short.` (required), `Picture it.`, `How it works.`, `The formula.`,
-  `Worked example.`, `Compare.`, `Watch out.` (required), `Where you'll meet it.` One of
-  `Picture it.` / `How it works.` is required. The apps turn these labels into headings and a
-  contents row, so the spelling is exact. Use the sections the topic needs, not all eight by habit.
-- **Budget.** 350-650 words (up to 900 for a concept with 15 or more cards). One idea per
-  paragraph, two or three sentences, at most about 70 words. Every paragraph must survive the
-  delete test: if removing it loses nothing a card needs and nothing that makes the idea click, it
-  goes. Every term is defined the first time it appears. At most two lists, six items each.
-- **Derivable, not pasted.** Every card answer in the cluster can be found or worked out from the
-  page, in the same notation and vocabulary. The page explains; it does not copy card sentences,
-  and it never mentions cards, decks, chats or the course.
-- **One running example.** Pick one concrete case and carry it through the page: the picture, the
-  formula's numbers, the worked example and the figure all use it. `Worked example.` runs real
-  numbers all the way through, every number checked. Maths pages show every step; pages on model
-  internals the learner already knows keep the steps short and spend the words on the mechanism.
-  A second example is welcome when it looks different on the surface.
-- **`Picture it.` maps and limits.** An analogy says what stands for what, and one clause on where
-  it stops being true. Programming and systems pictures work best. Sibling pages do not reuse one
-  picture.
-- **`The formula.`** Display maths, then the symbol list right beside it (one item per symbol),
-  then one sentence on what it says as a whole. At most three formulas on a page.
-- **`Compare.`** Only genuinely confusable neighbours, two to four of them: what differs and when
-  to pick which. Not a list of related pages.
-- **`Watch out.`** The classic mistake and the limit of the idea.
-- **Bytes the app needs.** Tags: `<b> <i> <u> <code> <ul> <ol> <li> <br>`, plain. Paragraphs are
-  separated by a newline, `<br><br>`, a newline: the newlines make the visible gap. No space inside
-  a label's bold. On a page write `\lt` and `\gt` inside maths and `} }` instead of `}}`.
-- A current paper or product-specific claim needs a date and primary-source provenance in the
-  review manifest. Stable concepts should not be cluttered with citations on the reading face.
+- **Accessible, breathable voice.**
+  - Lead `<b>In short.</b>` with one plain-English sentence that clicks on the very first read — never stack two or three parenthetical clauses or historical side-notes into sentence one.
+  - One idea per sentence; one idea per paragraph. Keep paragraphs short and airy: **2–3 crisp sentences (~35–60 words max)** so they scan effortlessly on a phone screen.
+  - Introduce one new term at a time, immediately followed by plain words for what it actually does.
+  - Cut filler and academic throat-clearing, but *never* compress two thoughts into one knotty sentence just to shave five words. Breathing room beats density.
+- **Exact section headings (required by both apps).** Open each section with a bold label ending in a full stop (`<b>In short.</b> ...`), in this order, each at most once:
+  `In short.` (required), `Picture it.`, `How it works.`, `The formula.`, `Worked example.`, `Compare.`, `Watch out.` (required), `Where you'll meet it.`
+  At least one of `Picture it.` or `How it works.` is required. Use only the sections the topic actually benefits from — not all eight by habit. Exact spelling matters because both apps parse these labels into headings and a contents row.
+- **Word budget.** Aim for 300–550 words (up to 750 for large concepts with 12+ cards). Every paragraph must earn its spot: if deleting it loses nothing a card needs and nothing that makes the idea click, cut it. At most two short lists, six items max each.
+- **Derivable, not pasted.** Every card answer in the cluster should follow naturally from the page using the same notation and vocabulary. Explain the idea cleanly; never copy-paste card sentences verbatim, and never mention cards, decks, or chats.
+- **Concrete, unhurried examples.** Pick one relatable running example and carry it cleanly through the page. In `Worked example.`, use friendly round numbers and spell out every single step so the reader never has to pause and wonder where a number came from. If the page already has a figure showing specific numbers or symbols, keep the text aligned with that figure.
+- **`Picture it.` maps and limits.** Use an everyday or coding analogy: clearly state what maps to what, and add one honest sentence on where the analogy stops being true. Do not reuse the same analogy across sibling pages.
+- **`The formula.`** Show the display maths cleanly, explain every symbol right beside it in plain English, then give one plain sentence saying what the whole formula is really doing. At most three formulas per page.
+- **`Compare.`** Only genuinely confusable neighbours (2–4 max): state the real difference and when to reach for each.
+- **`Watch out.`** Name the classic trap or misconception and the boundary where the idea breaks down.
+- **Exact bytes the apps need.** Allowed tags: `<b> <i> <u> <code> <ul> <ol> <li> <br>`, plain (no attributes). Separate paragraphs with a newline, `<br><br>`, and a newline (`\n<br><br>\n`). No trailing space inside a bold label (`<b>In short.</b>`, not `<b>In short. </b>`). Inside maths on reading pages, write `\lt` and `\gt` instead of raw `<`/`>`, and `} }` instead of `}}`.
+- Keep current paper or product-specific dates/sources in the review manifest; keep stable concept pages free of citation clutter.
 
 ## Figure rules
 
-- **Every figure has a job you can say in one sentence**: a real curve where a function matters,
-  geometry, a flow with its steps, a side-by-side for a comparison, the worked number drawn to
-  scale. Cover test: with the text hidden the figure still says its one thing; with the figure
-  hidden the page loses something. A figure that fails either way is removed or redrawn. A
-  decorative or misleading figure is worse than none.
-- **How many.** One top figure, plus up to three inline, each placed right after the paragraph
-  that sets it up. Most pages need the top figure and one more. No two figures on a page, and no
-  two sibling pages, show the same drawing.
-- **Same example, same notation.** Figures use the page's running example, its numbers and its
-  symbols. Curves and points are computed from the actual function, not sketched.
-- **Readable on a phone.** The 600 by 360 canvas is shown about 330 pixels wide, so a size-20 label
-  is 11 pixels tall. Words are size 22-24 (never under 20), tick numbers 18-20, about ten labels at
-  most, none overlapping or leaving the canvas. Short labels; explanation belongs in the body.
-- **What the app's engine draws.** `<svg viewBox="0 0 600 360" font-family="sans-serif">`, no
-  background. Every text and shape has an explicit `fill`, every line a `stroke`; colours only
-  `#D6D2DC` `#8A8595` `#A78BFA` `#6EE7B7` `#FBBF24`. Arrowheads are polygons. No `<marker>`,
-  `<style>`, `class`, `style=`, `currentColor`, `dominant-baseline`, `baseline-shift`,
-  `letter-spacing`, `font-style`. Sub- and superscripts use `<tspan dy>`.
-- **Check it the way it is seen.** Render with the app's own engine at phone width and look at it
-  before publishing.
+- **Every figure has one clear job**: a real curve where shape matters, geometry, a flow diagram, a side-by-side comparison, or a worked number drawn to scale. Cover test: the figure says its one thing without the text, and hiding it loses something real.
+- **How many.** One top figure plus up to three inline, each placed right after the paragraph that sets it up. No duplicate drawings on one page or across siblings.
+- **Same example, same notation.** Figures match the page's running example and symbols. Curves and points are computed from the actual function, not eyeballed.
+- **Readable on a phone.** `viewBox="0 0 600 360"`, `font-family="sans-serif"`, no background. Words size 22–24 (never under 20), tick numbers 18–20, at most ~10 short labels with zero overlap or clipping.
+- **App SVG subset.** Explicit `fill` on every text/shape, explicit `stroke` on every line; colours only `#D6D2DC` `#8A8595` `#A78BFA` `#6EE7B7` `#FBBF24`. Arrowheads as polygons. No `<marker>`, `<style>`, `class`, `style=`, `currentColor`, `dominant-baseline`, `baseline-shift`, `letter-spacing`, `font-style`. Sub-/superscripts use `<tspan dy>`.
+- **Preserve existing figures** during text-only primer rewrites unless explicitly redrawing them, and render any new or edited figure with the app's engine at phone width before publishing.
 
 ## Review score
 
 Score each card from 1 to 5 before and after:
 
-- **5:** valuable, unambiguous, atomic/gradeable, accurate with necessary scope, understandable on
-  the first reading, efficient, and distinct within its cluster.
-- **4:** safe, useful, and readable; only minor wording or optional-context improvements remain.
-- **3:** learnable but ambiguous, bundled, redundant, weakly scoped, or weakly sourced.
-- **2:** materially confusing, obsolete, misleading, or testing the wrong target.
-- **1:** false, ungradeable, exact duplicate, or not worth retaining.
+- **5:** valuable, plain-spoken, unambiguous, atomic/gradeable, accurate with honest scope, clicks on the first reading, low cognitive friction, and distinct from its siblings.
+- **4:** safe, useful, and readable; only minor optional polish remains.
+- **3:** learnable, but dense, symbol-heavy, vague, yes/no-framed, circular, bundled, or clashing with a sibling.
+- **2:** materially confusing, missing the real punchline, obsolete, misleading, or testing the wrong target.
+- **1:** false, ungradeable, exact duplicate, fragile trivia, or not worth retaining.
 
-Only cards scoring 4 or 5 may remain after the pass. A `keep` record must preserve the original
-front and back exactly.
-
-Preserve an accepted voice when it meets these rules. For example, an accepted answer such as
-"A cache keeps a nearby copy so repeat reads can be faster" stays unchanged during a tag repair.
-Replacing it with "Caching optimizes data-access performance" would be an unrequested style
-change, not part of the technical repair. An authorized semantic pass may revise wording when
-it fixes a concrete clarity or correctness problem.
+Only cards scoring 4 or 5 remain after a pass. A `keep` record preserves the original front and back verbatim.
 
 ## Revision and gardening rules
 
-- Classify every edit or split as `revision_kind: wording` or `material`. Material means the
-  expected retrieval, factual content, scope, assumption, answer boundary, or grading decision
-  changed. Spelling, grammar, markup, a new anchor and equally precise phrasing are wording changes.
-- Publish one canonical UTC `revision_at` for a batch containing material changes. Previously
-  studied material edits receive the corresponding `content_revalidate::<timestamp>` marker;
-  wording edits do not advance it. A later Hard, Good, or Easy review acknowledges that revision.
-  Again leaves it pending. Never reset FSRS history to force a rereview.
-- Routine gardening runs in bounded batches of 20-40 cards. Open learner flags come first. Fill the
-  rest only from mature evidence: a high Again rate after at least five reviews, repeated lapses,
-  consistently slow answers (the best early warning of a flag), failed post-edit validation, or a
-  due `volatile` source check.
-- A gardening signal is a reason to inspect, not permission to rewrite. Apply the same truth,
-  deduplication, concept-ownership, source, backup, and exact-readback gates as a large semantic
-  pass.
-- After a whole-library pass, tag it and compare Again rate and answer time on the changed cards
-  after 30 days before trusting its rules.
+- Classify every edit or split as `revision_kind: wording` or `material`. Material means the expected retrieval, factual content, scope, assumption, answer boundary, or grading decision changed. Plain-English rewording, cleaner numbers testing the exact same mental check, markup fixes, and better anchors are `wording` unless the factual target or grading boundary changed.
+- Publish one canonical UTC `revision_at` for a batch containing material changes. Previously studied material edits receive `content_revalidate::<timestamp>`; wording edits do not advance it. A later Hard, Good, or Easy review clears it; Again leaves it pending. Never reset FSRS history to force a rereview.
+- Routine gardening runs in bounded batches (or larger owner-requested passes) prioritizing open corrective flags, high Again rates, repeated lapses/Hards, slow answers (≥ 45 s), twin interference, and due `volatile` checks.
+- Always back up before live writes, run `anki_apply.py` dry-run first, apply with exact backup + dry-run receipt + confirmation, run `verify_compiled.py` / `anki_validate.py` / `anki_lint.py`, sync via `import_to_supabase.py`, and verify exact cloud readback.
+- After a large pass, tag it and compare Again rate, Hard rate, and answer time on changed cards after 30 days.
 
 ## Evidence basis
 
-- The learner's own review log (table above); analysis of 2026-12-02.
-- SuperMemo, "Twenty rules of formulating knowledge": minimum information, unambiguous wording,
-  interference control, examples, and understanding before memorization.
-  https://www.supermemo.com/en/blog/twenty-rules-of-formulating-knowledge
-- Butler (2010), repeated testing and transfer. DOI: 10.1037/a0019902.
-- Butler, Godbole & Marsh (2013), explanation feedback helps transfer more than repeat recall.
-  DOI: 10.1037/a0031026.
-- Butler et al. (2017), retrieval with varied examples and transfer. DOI: 10.1037/xap0000142.
-- Pan & Rickard (2018), transfer of test-enhanced learning, meta-analysis. DOI: 10.1037/bul0000151.
-- Agarwal (2019), higher-order retrieval practice. DOI: 10.1037/edu0000282.
-- Hinze & Wiley (2011), fill-in-the-blank practice and weak transfer. DOI: 10.1080/09658211.2011.560121.
-- Mayer, "Multimedia Learning" (3rd ed., 2020): coherence, signalling, spatial contiguity.
-  DOI: 10.1017/9781316941355.
-- Matuschak & Nielsen (2019), "How can we develop transformative tools for thought?" (the
-  mnemonic medium). https://numinous.productions/ttft/
-- Higham, Fastrich, Potts, Murayama, Pickering & Hadwin (2023), "Spaced retrieval practice: can
-  restudying trump retrieval?" Educational Psychology Review 35, 98. DOI: 10.1007/s10648-023-09809-2.
+- German's own review logs (2026-12-02 whole-library study and 2026-12-18 session audit).
+- SuperMemo, "Twenty rules of formulating knowledge" (minimum information, unambiguous wording, interference control, understanding before memorization).
+- Butler (2010), Butler, Godbole & Marsh (2013), Butler et al. (2017) — retrieval practice, explanation feedback, and varied examples for transfer.
+- Pan & Rickard (2018), Agarwal (2019), Hinze & Wiley (2011) — transfer, higher-order retrieval over fill-in-the-blank.
+- Mayer, "Multimedia Learning" (3rd ed., 2020) — coherence, signalling, spatial contiguity.
+- Matuschak & Nielsen (2019) — mnemonic medium.
+- Higham et al. (2023) — spaced retrieval practice.
