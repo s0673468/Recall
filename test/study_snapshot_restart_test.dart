@@ -84,7 +84,7 @@ void main() {
     },
   );
 
-  test('bonus rating leaves the ordinary snapshot alone', () async {
+  test('bonus rating caches only the scheduled step', () async {
     final api = FakeRecallApi([testCard(id: 1)]);
     final store = LocalReviewStore();
     final controller = build(api, store);
@@ -99,7 +99,10 @@ void main() {
     controller.flip();
     await controller.rate(Rating.good);
     await controller.syncPending();
-    expect((await store.loadSnapshot())!.queue, isEmpty);
+    final saved = (await store.loadSnapshot())!.queue.single;
+    expect(saved.id, 2);
+    expect(saved.isTimedStep, isTrue);
+    expect(saved.due, DateTime.parse(api.applied.last['due'] as String));
   });
 
   test(

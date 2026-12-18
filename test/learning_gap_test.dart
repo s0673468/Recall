@@ -12,6 +12,127 @@ import 'package:health_anki_flutter/features/review/presentation/screens/study_s
 import 'support/recall_test_harness.dart';
 
 void main() {
+  for (final restart in [false, true]) {
+    for (final mode in ['ordinary', 'active', 'paused', 'bonus', 'finished']) {
+      testWidgets('$mode timed return (offline restart: $restart)', (
+        tester,
+      ) async {
+        SharedPreferences.setMockInitialValues({});
+        final start = DateTime.utc(2026, 10, 24, 12);
+        final base = tester.binding.clock.now();
+        DateTime now() =>
+            start.add(tester.binding.clock.now().difference(base));
+        final plan = mode == 'active' || mode == 'paused';
+        final retry = testCard(
+          id: 1,
+          state: 2,
+          stability: 4,
+          difficulty: 5,
+          reps: 4,
+          due: plan || mode == 'bonus'
+              ? start.add(const Duration(hours: 1))
+              : start,
+          lastReview: start.subtract(const Duration(days: 3)),
+          contentRevalidationPending: plan,
+        );
+        final api = FakeRecallApi([
+          if (mode != 'bonus') retry,
+          for (
+            int i = 0;
+            i <
+                (plan
+                    ? 61
+                    : mode == 'ordinary'
+                    ? 2
+                    : 0);
+            i++
+          )
+            testCard(
+              id: i + 2,
+              state: 2,
+              stability: 5,
+              difficulty: 4,
+              reps: 3,
+              due: start.subtract(const Duration(days: 1)),
+              lastReview: start.subtract(const Duration(days: 5)),
+            ),
+        ]);
+        Future<ReviewController> open() async {
+          final c = ReviewController(
+            api: api,
+            engine: FsrsEngine(),
+            store: LocalReviewStore(),
+            clock: now,
+          );
+          c.addListener(() {});
+          await c.load();
+          return c;
+        }
+
+        var c = await open();
+        if (mode == 'bonus') {
+          api.queue.add(retry);
+          api.server.seed(retry);
+          await c.keepGoing();
+        }
+        expect(c.state.current?.id, 1);
+        if (restart) api.failApplyReview = true;
+        Future<void> rate(Rating rating) async {
+          c.flip();
+          await c.rate(rating);
+          await c.syncPending();
+        }
+
+        final due = c.engine.review(retry, Rating.again, now: now()).due;
+        await rate(Rating.again);
+        if (mode == 'paused') {
+          for (int i = 0; i < 20; i++) {
+            await rate(Rating.good);
+          }
+          expect(c.state.isDone, isTrue);
+        }
+        if (restart) {
+          expect(await c.store.outbox(), isNotEmpty);
+          c.dispose();
+          api.beforeQueue = () async =>
+              throw StateError('Invented offline restart');
+          c = await open();
+          expect(c.state.offline, isTrue);
+        }
+        if (plan) expect(c.state.catchUp.isActive, isTrue);
+        final current = c.state.current;
+        if (mode == 'active' || mode == 'ordinary') {
+          expect(current, isNotNull);
+          c.flip();
+        } else {
+          expect(c.state.isDone, isTrue);
+        }
+        await tester.pump(
+          due.difference(now()) - const Duration(milliseconds: 1),
+        );
+        expect(
+          c.state.queue.skip(c.state.index).map((c) => c.id),
+          isNot(contains(1)),
+        );
+        await tester.pump(const Duration(milliseconds: 1));
+        if (current != null) {
+          expect(c.state.current, same(current));
+          expect(c.state.showBack, isTrue);
+          expect(c.state.queue[c.state.index + 1].id, 1);
+          await c.rate(Rating.good);
+        }
+        expect(c.state.current?.id, 1);
+        expect(c.state.current?.due, due);
+        expect(c.state.current?.reps, 5);
+        expect(
+          c.state.queue.skip(c.state.index).where((card) => card.id == 1),
+          hasLength(1),
+        );
+        c.dispose();
+      });
+    }
+  }
+
   for (final offline in [true, false]) {
     testWidgets(
       offline
