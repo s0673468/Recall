@@ -358,15 +358,18 @@ class ReviewController extends ChangeNotifier {
     // Cache the scheduler result, never the pre-rating validation card.
     _steps.remove(card.id);
     if (entry['state'] == 1 || entry['state'] == 3) {
-      _steps[card.id] = ReviewCard.fromJson({
+      _steps[card.id] = _scheduledCard(card, entry);
+    }
+  }
+
+  ReviewCard _scheduledCard(ReviewCard card, Map<String, dynamic> entry) =>
+      ReviewCard.fromJson({
         ...card.toJson(),
         ...entry,
         'content_revalidation_pending':
             card.contentRevalidationPending &&
             entry['rating'] == Rating.again.value,
       });
-    }
-  }
 
   // All modes pass through this final projection. Preserve the visible
   // question and the consumed prefix (Undo indexes), then serve due steps.
@@ -984,7 +987,9 @@ class ReviewController extends ChangeNotifier {
           deckId: _state.deckFilter,
           automaticDeckIds: snapshotAutomaticDeckIds,
         );
-        final queue = _restoreSnapshotQueue(streamQueue, pending);
+        final queue = _sessionCards(
+          _applyPendingSchedules(streamQueue, pending),
+        );
         final catchUp = await _buildCurrentCatchUpView(
           queue,
           const [],
@@ -1143,7 +1148,7 @@ class ReviewController extends ChangeNotifier {
                 .map((card) => card.id)
                 .toSet()
           : const <int>{};
-      final available = _withoutPendingReviews(
+      final available = _applyPendingSchedules(
         consumedDuringFetch.isEmpty
             ? fetchedQueue
             : [
@@ -1311,7 +1316,9 @@ class ReviewController extends ChangeNotifier {
           deckId: _state.deckFilter,
           automaticDeckIds: snapshotAutomaticDeckIds,
         );
-        final queue = _restoreSnapshotQueue(streamQueue, pending);
+        final queue = _sessionCards(
+          _applyPendingSchedules(streamQueue, pending),
+        );
         final catchUp = await _buildCurrentCatchUpView(
           queue,
           const [],
@@ -1390,33 +1397,42 @@ class ReviewController extends ChangeNotifier {
   static bool _isServerError(Object error) =>
       error is PostgrestException || error is AuthApiException;
 
-  // An unsent rating blocks its old card, but the snapshot may already
-  // contain the resulting step. Only trust a match to the last queued
-  // rating for this card, never an older step superseded by another rating.
-  List<ReviewCard> _restoreSnapshotQueue(
+  // A card can be cached in All decks and in its own deck. Project the
+  // latest pending schedule onto either copy, unless a later review won.
+  List<ReviewCard> _applyPendingSchedules(
     List<ReviewCard> cards,
     List<Map<String, dynamic>> pending,
   ) {
-    bool matches(DateTime? time, Object? raw) =>
-        time != null &&
-        raw is String &&
-        time.toUtc() == DateTime.tryParse(raw)?.toUtc();
-
     final latest = {for (final entry in pending) entry['card_id']: entry};
+    final visible = <ReviewCard>[];
     final hidden = _hiddenCardIds;
-    return _sessionCards(
-      cards.where((card) {
-        if (hidden.contains(card.id)) return false;
-        final entry = latest[card.id];
-        if (entry == null) return true;
-        return (card.state == 1 || card.state == 3) &&
-            card.state == entry['state'] &&
-            card.guid == entry['guid'] &&
-            card.reps == entry['reps'] &&
-            matches(card.due, entry['due']) &&
-            matches(card.lastReview, entry['last_review']);
-      }).toList(),
-    );
+    for (final card in cards) {
+      if (hidden.contains(card.id)) continue;
+      final entry = latest[card.id];
+      if (entry == null) {
+        visible.add(card);
+        continue;
+      }
+      final reviewed = DateTime.tryParse('${entry['last_review']}');
+      if (reviewed == null || card.guid != entry['guid']) continue;
+      final pendingStep = entry['state'] == 1 || entry['state'] == 3;
+      if (card.lastReview?.isAfter(reviewed) ?? false) {
+        _steps.remove(card.id);
+        if (card.isTimedStep ||
+            (pendingStep && !(card.due?.isAfter(clock()) ?? false))) {
+          visible.add(card);
+        }
+      } else if (pendingStep && DateTime.tryParse('${entry['due']}') != null) {
+        // Only Again and Hard can reconstruct a retry from a stale copy.
+        // Other pending reviews still block the original question.
+        if (entry['rating'] == Rating.again.value ||
+            entry['rating'] == Rating.hard.value ||
+            (card.isTimedStep && card.lastReview == reviewed)) {
+          visible.add(_scheduledCard(card, entry));
+        }
+      }
+    }
+    return visible;
   }
 
   List<ReviewCard> _withoutPendingReviews(
@@ -1680,6 +1696,8 @@ class ReviewController extends ChangeNotifier {
   }
 
   Future<void> _saveSnapshotQuietly({
+    ReviewCard? changedCard,
+    bool undo = false,
     required int loadToken,
     required List<DeckRow> decks,
     required List<ReviewCard> queue,
@@ -1689,6 +1707,8 @@ class ReviewController extends ChangeNotifier {
     try {
       if (loadToken != _loadSequence) return;
       await store.saveSnapshot(
+        changedCard: changedCard,
+        undo: undo,
         decks: decks,
         queue: [
           for (final card in queue)
@@ -2666,6 +2686,7 @@ class ReviewController extends ChangeNotifier {
     // Persist the ordinary queue and the latest timed steps together.
     unawaited(
       _saveSnapshotQuietly(
+        changedCard: _scheduledCard(card, entry),
         loadToken: _loadSequence,
         decks: _state.decks,
         queue: _catchUpSourceQueue,
@@ -3851,6 +3872,8 @@ class ReviewController extends ChangeNotifier {
       if (!sessionOwned()) return;
       unawaited(
         _saveSnapshotQuietly(
+          changedCard: u.card,
+          undo: true,
           loadToken: loadToken,
           decks: _state.decks,
           queue: _catchUpSourceQueue,

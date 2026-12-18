@@ -297,6 +297,8 @@ class LocalReviewStore {
       sha256.convert(utf8.encode(ownerId)).toString().substring(0, 24);
 
   Future<void> saveSnapshot({
+    ReviewCard? changedCard,
+    bool undo = false,
     required List<DeckRow> decks,
     required List<ReviewCard> queue,
     int? deckId,
@@ -305,21 +307,62 @@ class LocalReviewStore {
     bool Function()? canWrite,
   }) async {
     final snapshotKey = _snapshotStorageKey(deckId);
+    final allKey = _snapshotStorageKey(null);
+    // Each card belongs to at most two snapshots. Keep their ordinary
+    // queues independent, but propagate a rating even if it removed a step.
+    final updates = <String, Map<int, ReviewCard>>{};
+    final automatic = automaticReviewDeckIds(decks);
+    for (final card in changedCard == null ? queue : [changedCard]) {
+      if (!automatic.contains(card.deckId)) continue;
+      final other = deckId == null ? _snapshotStorageKey(card.deckId) : allKey;
+      (updates[other] ??= {})[card.id] = card;
+    }
     await _withOutboxLock(() async {
-      // Nothing is read back, but the native read still gates the write as
-      // before; an empty allowList keeps the old snapshot off the channel.
-      final prefs = await _prefsFor(const []);
+      final prefs = await _prefsFor(updates.keys);
       if (canWrite != null && !canWrite()) return;
-      final stored = await prefs.setString(
-        snapshotKey,
-        jsonEncode({
-          'savedAt': DateTime.now().toUtc().toIso8601String(),
-          'globalDueCount': globalDueCount,
-          'globalDueUpdatedAt': globalDueUpdatedAt?.toUtc().toIso8601String(),
-          'decks': [for (final d in decks) d.toJson()],
-          'queue': [for (final c in queue) c.toJson()],
-        }),
-      );
+      final snapshot = {
+        'savedAt': DateTime.now().toUtc().toIso8601String(),
+        'globalDueCount': globalDueCount,
+        'globalDueUpdatedAt': globalDueUpdatedAt?.toUtc().toIso8601String(),
+        'decks': [for (final d in decks) d.toJson()],
+        'queue': [for (final c in queue) c.toJson()],
+      };
+      final stored = await prefs.setString(snapshotKey, jsonEncode(snapshot));
+      for (final update in updates.entries) {
+        if (canWrite != null && !canWrite()) return;
+        final raw = prefs.getString(update.key);
+        final sibling = raw == null
+            ? <String, dynamic>{...snapshot, 'queue': []}
+            : jsonDecode(raw) as Map<String, dynamic>;
+        final rows = (sibling['queue'] as List).cast<Map<String, dynamic>>();
+        final changes = update.value;
+        final merged = <Map<String, dynamic>>[];
+        for (final row in rows) {
+          final next = changes.remove(row['id']);
+          if (next == null) {
+            merged.add(row);
+            continue;
+          }
+          final old = ReviewCard.fromJson(row);
+          final reverted = undo && next.id == changedCard?.id;
+          if (!reverted &&
+              old.lastReview != null &&
+              (next.lastReview == null ||
+                  old.lastReview!.isAfter(next.lastReview!))) {
+            merged.add(row);
+          } else if (next.isTimedStep || reverted) {
+            merged.add(next.toJson());
+          } else if (next.id != changedCard?.id && !old.isTimedStep) {
+            merged.add(row);
+          }
+        }
+        for (final card in changes.values) {
+          if (card.isTimedStep) merged.add(card.toJson());
+        }
+        if (raw == null && merged.isEmpty) continue;
+        sibling['queue'] = merged;
+        await prefs.setString(update.key, jsonEncode(sibling));
+      }
       if (stored) _snapshotRevision.value++;
     });
   }

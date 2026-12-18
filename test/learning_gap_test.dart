@@ -133,9 +133,18 @@ void main() {
     }
   }
 
-  for (final offline in [true, false]) {
+  for (final (switchDeck, offline) in [
+    (false, true),
+    (false, false),
+    (true, true),
+    (true, false),
+  ]) {
     testWidgets(
-      offline
+      switchDeck
+          ? (offline
+                ? 'pending deck retry wakes in All decks offline'
+                : 'graduating in one deck clears the All decks retry offline')
+          : offline
           ? 'pending Again wakes after offline restart'
           : 'Easy after Keep going removes the previous step from the offline snapshot',
       (tester) async {
@@ -155,7 +164,7 @@ void main() {
             lastReview: start.subtract(const Duration(days: 3)),
           ),
         ]);
-        Future<ReviewController> open() async {
+        Future<ReviewController> open({int? deckId}) async {
           final controller = ReviewController(
             api: api,
             engine: FsrsEngine(),
@@ -163,7 +172,7 @@ void main() {
             clock: now,
           );
           controller.addListener(() {});
-          await controller.load();
+          await controller.load(deckId: deckId);
           return controller;
         }
 
@@ -173,7 +182,7 @@ void main() {
               throw StateError('Invented offline read');
         }
 
-        var controller = await open();
+        var controller = await open(deckId: switchDeck && offline ? 1 : null);
         if (offline) disconnect();
         final due = controller.engine
             .review(controller.state.current!, Rating.again, now: now())
@@ -187,7 +196,11 @@ void main() {
           controller = await open();
           expect(controller.state.offline, isTrue);
         } else {
-          await controller.keepGoing();
+          if (switchDeck) {
+            await controller.selectDeck(1);
+          } else {
+            await controller.keepGoing();
+          }
         }
         await tester.pump(
           due.difference(now()) - const Duration(milliseconds: 1),
