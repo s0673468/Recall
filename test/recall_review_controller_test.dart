@@ -1347,8 +1347,6 @@ class _GatedSnapshotStore extends LocalReviewStore {
 
   @override
   Future<void> saveSnapshot({
-    ReviewCard? changedCard,
-    bool undo = false,
     required List<DeckRow> decks,
     required List<ReviewCard> queue,
     int? deckId,
@@ -1360,8 +1358,6 @@ class _GatedSnapshotStore extends LocalReviewStore {
     await releaseSave.future;
     try {
       await super.saveSnapshot(
-        changedCard: changedCard,
-        undo: undo,
         decks: decks,
         queue: queue,
         deckId: deckId,

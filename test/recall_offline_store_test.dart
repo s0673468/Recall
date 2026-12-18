@@ -143,34 +143,35 @@ void main() {
       expect(snap.globalDueUpdatedAt, dueUpdatedAt);
     });
 
-    test('all-decks and direct-deck snapshots stay independent', () async {
-      SharedPreferences.setMockInitialValues({});
-      final store = LocalReviewStore();
-      await store.saveSnapshot(
-        decks: const [
-          DeckRow(deckId: 1, name: 'ML'),
-          DeckRow(deckId: 2, name: 'Math'),
-        ],
-        queue: [testCard(id: 1, deckId: 1), testCard(id: 2, deckId: 2)],
-      );
-      await store.saveSnapshot(
-        deckId: 2,
-        decks: const [
-          DeckRow(deckId: 1, name: 'ML'),
-          DeckRow(deckId: 2, name: 'Math'),
-        ],
-        queue: [testCard(id: 2, deckId: 2)],
-      );
+    test(
+      'Study filters the freshest snapshot and never falls back to stale cards',
+      () async {
+        SharedPreferences.setMockInitialValues({});
+        final store = LocalReviewStore();
+        await store.saveSnapshot(
+          decks: const [
+            DeckRow(deckId: 1, name: 'ML'),
+            DeckRow(deckId: 2, name: 'Math'),
+          ],
+          queue: [testCard(id: 1, deckId: 1), testCard(id: 2, deckId: 2)],
+        );
+        await store.saveSnapshot(
+          deckId: 2,
+          decks: const [
+            DeckRow(deckId: 1, name: 'ML'),
+            DeckRow(deckId: 2, name: 'Math'),
+          ],
+          queue: [testCard(id: 2, deckId: 2)],
+        );
 
-      expect((await store.loadSnapshot())!.queue.map((card) => card.id), [
-        1,
-        2,
-      ]);
-      expect(
-        (await store.loadSnapshot(deckId: 2))!.queue.map((card) => card.id),
-        [2],
-      );
-    });
+        expect((await store.loadSnapshot())!.queue.map((card) => card.id), [2]);
+        expect((await store.loadSnapshot(deckId: 1))!.queue, isEmpty);
+        expect(
+          (await store.loadSnapshot(deckId: 2))!.queue.map((card) => card.id),
+          [2],
+        );
+      },
+    );
 
     test('outbox enqueues and drains', () async {
       SharedPreferences.setMockInitialValues({});

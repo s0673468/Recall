@@ -133,6 +133,91 @@ void main() {
     }
   }
 
+  for (final deck in <int?>[null, 1]) {
+    for (final undo in [false, true]) {
+      testWidgets(
+        'offline switch from $deck after ${undo ? "Undo" : "a newer synced Easy"}',
+        (tester) async {
+          SharedPreferences.setMockInitialValues({});
+          final start = DateTime.utc(2026, 10, 24, 12);
+          final base = tester.binding.clock.now();
+          DateTime now() =>
+              start.add(tester.binding.clock.now().difference(base));
+          final original = testCard(
+            id: 1,
+            state: 2,
+            stability: 3,
+            difficulty: 5,
+            reps: 4,
+            due: start,
+            lastReview: start.subtract(const Duration(days: 3)),
+          );
+          final api = FakeRecallApi([original]);
+          final other = deck == null ? 1 : null;
+          Future<ReviewController> open(int? scope) async {
+            final c = ReviewController(
+              api: api,
+              engine: FsrsEngine(),
+              store: LocalReviewStore(),
+              clock: now,
+            );
+            c.addListener(() {});
+            await c.load(deckId: scope);
+            return c;
+          }
+
+          void disconnect() {
+            api.failApplyReview = true;
+            api.beforeQueue = () async =>
+                throw StateError('Invented offline read');
+          }
+
+          final c = await open(other);
+          if (undo) {
+            await c.selectDeck(deck);
+            disconnect();
+            await c.load(deckId: deck);
+            c.flip();
+            await c.rate(Rating.easy);
+            await c.undo();
+            expect(c.state.current?.id, 1);
+          } else {
+            c.flip();
+            await c.rate(Rating.again);
+            await c.syncPending();
+            final due = api.server.cards[1]!.due!;
+            await tester.pump(due.difference(now()));
+            expect(c.state.current?.reps, 5);
+            // Another device graduates the retry. The due-only response
+            // omits the card entirely, so no updated row can be copied.
+            final easy = c.engine.review(
+              c.state.current!,
+              Rating.easy,
+              now: now(),
+            );
+            api.server.cards[1]!.patch(api.reviewEntry(c.state.current!, easy));
+            api.queue.clear();
+            await c.selectDeck(deck);
+            expect(c.state.isDone, isTrue);
+            disconnect();
+          }
+          expect(await c.store.outbox(), isEmpty);
+          c.dispose();
+          final restarted = await open(other);
+          expect(restarted.state.offline, isTrue);
+          if (undo) {
+            expect(restarted.state.current?.id, 1);
+            expect(restarted.state.current?.reps, 4);
+          } else {
+            expect(restarted.state.isDone, isTrue);
+            expect(restarted.state.current, isNull);
+          }
+          restarted.dispose();
+        },
+      );
+    }
+  }
+
   for (final (switchDeck, offline) in [
     (false, true),
     (false, false),

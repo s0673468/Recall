@@ -1696,8 +1696,6 @@ class ReviewController extends ChangeNotifier {
   }
 
   Future<void> _saveSnapshotQuietly({
-    ReviewCard? changedCard,
-    bool undo = false,
     required int loadToken,
     required List<DeckRow> decks,
     required List<ReviewCard> queue,
@@ -1707,8 +1705,6 @@ class ReviewController extends ChangeNotifier {
     try {
       if (loadToken != _loadSequence) return;
       await store.saveSnapshot(
-        changedCard: changedCard,
-        undo: undo,
         decks: decks,
         queue: [
           for (final card in queue)
@@ -2686,7 +2682,6 @@ class ReviewController extends ChangeNotifier {
     // Persist the ordinary queue and the latest timed steps together.
     unawaited(
       _saveSnapshotQuietly(
-        changedCard: _scheduledCard(card, entry),
         loadToken: _loadSequence,
         decks: _state.decks,
         queue: _catchUpSourceQueue,
@@ -3872,8 +3867,6 @@ class ReviewController extends ChangeNotifier {
       if (!sessionOwned()) return;
       unawaited(
         _saveSnapshotQuietly(
-          changedCard: u.card,
-          undo: true,
           loadToken: loadToken,
           decks: _state.decks,
           queue: _catchUpSourceQueue,
