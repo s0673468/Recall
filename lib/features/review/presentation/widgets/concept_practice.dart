@@ -144,6 +144,7 @@ class _ConceptPracticeState extends State<ConceptPractice> {
               children: [
                 CardFace(
                   html: card.front,
+                  previousCardFields: const [],
                   hasLatex: card.hasLatex,
                   latexSvg: card.latexSvg,
                   style: HsType.body,
@@ -155,6 +156,7 @@ class _ConceptPracticeState extends State<ConceptPractice> {
                   const SizedBox(height: HsSpace.titleToContent),
                   CardFace(
                     html: card.back,
+                    previousCardFields: [card.front],
                     hasLatex: card.hasLatex,
                     style: HsType.body,
                     textAlign: TextAlign.start,
