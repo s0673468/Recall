@@ -986,7 +986,7 @@ class ReviewController extends ChangeNotifier {
           deckId: _state.deckFilter,
           automaticDeckIds: snapshotAutomaticDeckIds,
         );
-        final queue = _readyCards(_withoutPendingReviews(streamQueue, pending));
+        final queue = _restoreSnapshotQueue(streamQueue, pending);
         final catchUp = await _buildCurrentCatchUpView(
           queue,
           const [],
@@ -1310,7 +1310,7 @@ class ReviewController extends ChangeNotifier {
           deckId: _state.deckFilter,
           automaticDeckIds: snapshotAutomaticDeckIds,
         );
-        final queue = _readyCards(_withoutPendingReviews(streamQueue, pending));
+        final queue = _restoreSnapshotQueue(streamQueue, pending);
         final catchUp = await _buildCurrentCatchUpView(
           queue,
           const [],
@@ -1388,6 +1388,35 @@ class ReviewController extends ChangeNotifier {
   /// offline treatment.
   static bool _isServerError(Object error) =>
       error is PostgrestException || error is AuthApiException;
+
+  // An unsent rating blocks its old card, but the snapshot may already
+  // contain the resulting step. Only trust a match to the last queued
+  // rating for this card, never an older step superseded by another rating.
+  List<ReviewCard> _restoreSnapshotQueue(
+    List<ReviewCard> cards,
+    List<Map<String, dynamic>> pending,
+  ) {
+    bool matches(DateTime? time, Object? raw) =>
+        time != null &&
+        raw is String &&
+        time.toUtc() == DateTime.tryParse(raw)?.toUtc();
+
+    final latest = {for (final entry in pending) entry['card_id']: entry};
+    final hidden = _hiddenCardIds;
+    return _readyCards(
+      cards.where((card) {
+        if (hidden.contains(card.id)) return false;
+        final entry = latest[card.id];
+        if (entry == null) return true;
+        return (card.state == 1 || card.state == 3) &&
+            card.state == entry['state'] &&
+            card.guid == entry['guid'] &&
+            card.reps == entry['reps'] &&
+            matches(card.due, entry['due']) &&
+            matches(card.lastReview, entry['last_review']);
+      }).toList(),
+    );
+  }
 
   List<ReviewCard> _withoutPendingReviews(
     List<ReviewCard> queue,
@@ -2572,7 +2601,10 @@ class ReviewController extends ChangeNotifier {
       canWrite: ratingCurrent,
     );
     if (!ratingCurrent() || catchUpBefore == null) return;
-    final updatesSnapshot = !_aheadSession;
+    // A scheduled return still belongs to the daily snapshot even if
+    // Keep going was the last action before it woke the finish screen.
+    final updatesSnapshot =
+        !_aheadSession || card.state == 1 || card.state == 3;
     _ratedCatchUpCardIds.add(card.id);
     _catchUpSourceQueue = [
       for (final sourceCard in _catchUpSourceQueue)
