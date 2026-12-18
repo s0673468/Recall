@@ -144,34 +144,92 @@ void main() {
     });
 
     test(
-      'Study filters the freshest snapshot and never falls back to stale cards',
+      'upgrade merges legacy deck caches once, newest schedule per card wins',
       () async {
-        SharedPreferences.setMockInitialValues({});
+        final now = DateTime.utc(2026, 10, 24, 12);
+        String snapshot(int minute, List<ReviewCard> cards) => jsonEncode({
+          'savedAt': now.add(Duration(minutes: minute)).toIso8601String(),
+          'decks': [
+            for (final id in [1, 2])
+              DeckRow(deckId: id, name: 'Sample $id').toJson(),
+          ],
+          'queue': [for (final card in cards) card.toJson()],
+        });
+        const key = 'recall_snapshot_v1';
+        final due = now.add(const Duration(minutes: 10));
+        SharedPreferences.setMockInitialValues({
+          key: snapshot(2, [
+            testCard(id: 1),
+            testCard(id: 2, deckId: 2),
+            testCard(id: 3),
+          ]),
+          '$key:deck:1': snapshot(1, [
+            testCard(id: 1, state: 3, reps: 5, lastReview: now, due: due),
+            testCard(id: 4),
+          ]),
+          '$key:deck:2': snapshot(3, [
+            testCard(id: 2, deckId: 2, front: 'Updated'),
+            testCard(id: 5, deckId: 2),
+          ]),
+          '$key:current': jsonEncode({
+            'deckId': 2,
+            'savedAt': now.add(const Duration(minutes: 3)).toIso8601String(),
+          }),
+        });
         final store = LocalReviewStore();
-        await store.saveSnapshot(
-          decks: const [
-            DeckRow(deckId: 1, name: 'ML'),
-            DeckRow(deckId: 2, name: 'Math'),
-          ],
-          queue: [testCard(id: 1, deckId: 1), testCard(id: 2, deckId: 2)],
-        );
-        await store.saveSnapshot(
-          deckId: 2,
-          decks: const [
-            DeckRow(deckId: 1, name: 'ML'),
-            DeckRow(deckId: 2, name: 'Math'),
-          ],
-          queue: [testCard(id: 2, deckId: 2)],
-        );
-
-        expect((await store.loadSnapshot())!.queue.map((card) => card.id), [2]);
-        expect((await store.loadSnapshot(deckId: 1))!.queue, isEmpty);
+        final all = (await store.loadSnapshot())!;
+        expect(all.queue.map((c) => c.id), unorderedEquals([1, 2, 3, 4, 5]));
+        expect(all.queue.singleWhere((c) => c.id == 1).due, due);
+        expect(all.queue.singleWhere((c) => c.id == 2).front, 'Updated');
         expect(
-          (await store.loadSnapshot(deckId: 2))!.queue.map((card) => card.id),
-          [2],
+          (await store.loadSnapshot(deckId: 1))!.queue.map((c) => c.id),
+          unorderedEquals([1, 3, 4]),
         );
+        expect(
+          (await SharedPreferences.getInstance()).getKeys().where(
+            (k) => k.startsWith(key),
+          ),
+          [key],
+        );
+        await store.saveSnapshot(decks: all.decks, queue: const [], deckId: 1);
+        expect(
+          (await LocalReviewStore().loadSnapshot())!.queue.map((c) => c.id),
+          unorderedEquals([2, 5]),
+        );
+        await store.saveSnapshot(decks: all.decks, queue: const []);
+        expect((await LocalReviewStore().loadSnapshot())!.queue, isEmpty);
       },
     );
+
+    test('Deck refresh replaces that deck and keeps the others', () async {
+      SharedPreferences.setMockInitialValues({});
+      final store = LocalReviewStore();
+      await store.saveSnapshot(
+        decks: const [
+          DeckRow(deckId: 1, name: 'ML'),
+          DeckRow(deckId: 2, name: 'Math'),
+        ],
+        queue: [testCard(id: 1, deckId: 1), testCard(id: 2, deckId: 2)],
+      );
+      await store.saveSnapshot(
+        deckId: 2,
+        decks: const [
+          DeckRow(deckId: 1, name: 'ML'),
+          DeckRow(deckId: 2, name: 'Math'),
+        ],
+        queue: [testCard(id: 2, deckId: 2)],
+      );
+
+      expect(
+        (await store.loadSnapshot())!.queue.map((card) => card.id),
+        unorderedEquals([1, 2]),
+      );
+      expect((await store.loadSnapshot(deckId: 1))!.queue.single.id, 1);
+      expect(
+        (await store.loadSnapshot(deckId: 2))!.queue.map((card) => card.id),
+        [2],
+      );
+    });
 
     test('outbox enqueues and drains', () async {
       SharedPreferences.setMockInitialValues({});

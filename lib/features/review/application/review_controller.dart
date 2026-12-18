@@ -1397,8 +1397,7 @@ class ReviewController extends ChangeNotifier {
   static bool _isServerError(Object error) =>
       error is PostgrestException || error is AuthApiException;
 
-  // A card can be cached in All decks and in its own deck. Project the
-  // latest pending schedule onto either copy, unless a later review won.
+  // Overlay pending schedules by card ID unless a later review won.
   List<ReviewCard> _applyPendingSchedules(
     List<ReviewCard> cards,
     List<Map<String, dynamic>> pending,
@@ -1696,6 +1695,7 @@ class ReviewController extends ChangeNotifier {
   }
 
   Future<void> _saveSnapshotQuietly({
+    int? changedCardId,
     required int loadToken,
     required List<DeckRow> decks,
     required List<ReviewCard> queue,
@@ -1704,17 +1704,32 @@ class ReviewController extends ChangeNotifier {
   }) async {
     try {
       if (loadToken != _loadSequence) return;
+      final deck = _state.deckFilter;
+      final owner = store.activeOwnerScope;
+      final generation = _sessionSetupGeneration;
       await store.saveSnapshot(
+        // A catch-up choice can finish a pending rating before its original
+        // handler resumes. Include those committed changes and every retry.
+        changedCardIds: changedCardId == null
+            ? null
+            : {..._ratedCatchUpCardIds, ..._steps.keys, changedCardId},
         decks: decks,
         queue: [
           for (final card in queue)
             if (!_steps.containsKey(card.id)) card,
           ..._steps.values,
         ],
-        deckId: _state.deckFilter,
+        deckId: deck,
         globalDueCount: globalDueCount,
         globalDueUpdatedAt: globalDueUpdatedAt,
-        canWrite: () => loadToken == _loadSequence,
+        // A deck switch can supersede a fetch, but the rating already
+        // committed to this account still belongs in the shared cache.
+        canWrite: () =>
+            loadToken == _loadSequence ||
+            (changedCardId != null &&
+                deck != _state.deckFilter &&
+                generation == _sessionSetupGeneration &&
+                owner == store.activeOwnerScope),
       );
     } catch (_) {
       debugPrint('Recall: snapshot save failed (non-fatal)');
@@ -2682,6 +2697,7 @@ class ReviewController extends ChangeNotifier {
     // Persist the ordinary queue and the latest timed steps together.
     unawaited(
       _saveSnapshotQuietly(
+        changedCardId: card.id,
         loadToken: _loadSequence,
         decks: _state.decks,
         queue: _catchUpSourceQueue,
@@ -3867,6 +3883,7 @@ class ReviewController extends ChangeNotifier {
       if (!sessionOwned()) return;
       unawaited(
         _saveSnapshotQuietly(
+          changedCardId: u.card.id,
           loadToken: loadToken,
           decks: _state.decks,
           queue: _catchUpSourceQueue,

@@ -7,6 +7,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:health_anki_flutter/features/review/application/fsrs_engine.dart';
 import 'package:health_anki_flutter/features/review/application/review_controller.dart';
 import 'package:health_anki_flutter/features/review/data/local_review_store.dart';
+import 'package:health_anki_flutter/features/review/data/models.dart'
+    show DeckRow;
 import 'package:health_anki_flutter/features/review/presentation/screens/study_screen.dart';
 
 import 'support/recall_test_harness.dart';
@@ -132,6 +134,75 @@ void main() {
       });
     }
   }
+
+  testWidgets('offline Easy in deck B keeps deck A retry through restart', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    final start = DateTime.utc(2026, 10, 24, 12);
+    final base = tester.binding.clock.now();
+    DateTime now() => start.add(tester.binding.clock.now().difference(base));
+    final api = FakeRecallApi(
+      [
+        for (final id in [1, 2])
+          testCard(
+            id: id,
+            deckId: id,
+            state: 2,
+            stability: 3,
+            difficulty: 5,
+            reps: 4,
+            due: start,
+            lastReview: start.subtract(const Duration(days: 3)),
+          ),
+      ],
+      decks: const [
+        DeckRow(deckId: 1, name: 'A'),
+        DeckRow(deckId: 2, name: 'B'),
+      ],
+    );
+    Future<ReviewController> open({int? deckId}) async {
+      final c = ReviewController(
+        api: api,
+        engine: FsrsEngine(),
+        store: LocalReviewStore(),
+        clock: now,
+      );
+      c.addListener(() {});
+      await c.load(deckId: deckId);
+      return c;
+    }
+
+    final c = await open(deckId: 2);
+    await c.store.outbox();
+    await c.selectDeck(null);
+    await c.store.outbox();
+    api.failApplyReview = true;
+    api.beforeQueue = () async => throw StateError('Invented offline read');
+    await c.load();
+    expect(c.state.current?.id, 1);
+    final due = c.engine.review(c.state.current!, Rating.again, now: now()).due;
+    c.flip();
+    await c.rate(Rating.again);
+    await c.selectDeck(2);
+    expect(await c.store.outbox(), hasLength(1));
+    expect(c.state.current?.id, 2);
+    c.flip();
+    await c.rate(Rating.easy);
+    expect(await c.store.outbox(), hasLength(2));
+    c.dispose();
+    final restarted = await open();
+    expect(restarted.state.offline, isTrue);
+    await tester.pump(due.difference(now()) - const Duration(milliseconds: 1));
+    expect(restarted.state.isDone, isTrue);
+    await tester.pump(const Duration(milliseconds: 1));
+    expect(restarted.state.current?.id, 1);
+    expect(restarted.state.current?.due, due);
+    expect(restarted.state.current?.reps, 5);
+    expect(restarted.state.queue, hasLength(1));
+    expect(await restarted.store.outbox(), hasLength(2));
+    restarted.dispose();
+  });
 
   for (final deck in <int?>[null, 1]) {
     for (final undo in [false, true]) {

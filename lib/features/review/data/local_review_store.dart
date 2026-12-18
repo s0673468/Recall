@@ -254,7 +254,9 @@ class LocalReviewStore {
         final ownerClaim = claimed ?? scope;
         if (ownerClaim == scope && prefs.getBool(migrationKey) != true) {
           for (final base in migratedBases) {
-            final legacy = prefs.getString(base);
+            final legacy = base == _snapshotKey
+                ? await _readSnapshot(base, persist: false)
+                : prefs.getString(base);
             final scoped = _scopedKey(base, scope);
             if (legacy != null && prefs.getString(scoped) == null) {
               if (!await prefs.setString(scoped, legacy)) {
@@ -296,93 +298,151 @@ class LocalReviewStore {
   static String _scopeForOwner(String ownerId) =>
       sha256.convert(utf8.encode(ownerId)).toString().substring(0, 24);
 
+  // Only the foreground store writes the study cache. Reuse its last
+  // acknowledged value on a rating instead of transferring all card HTML
+  // over the native channel again. A different writer invalidates this.
+  String? _acknowledgedSnapshot;
+
   Future<void> saveSnapshot({
     required List<DeckRow> decks,
     required List<ReviewCard> queue,
     int? deckId,
+    Set<int>? changedCardIds,
     int? globalDueCount,
     DateTime? globalDueUpdatedAt,
     bool Function()? canWrite,
   }) async {
-    final snapshotKey = _snapshotStorageKey(deckId);
-    final currentKey = '${_snapshotStorageKey(null)}:current';
+    final key = _storageKey(_snapshotKey);
     await _withOutboxLock(() async {
-      // Nothing is read back, but the native read still gates the write as
-      // before; an empty allowList keeps the old snapshot off the channel.
+      final writer = await _writerPrefs;
+      final cached = writer.getString(key);
+      final local = changedCardIds != null;
+      final reuse =
+          local && cached != null && identical(cached, _acknowledgedSnapshot);
       final prefs = await _prefsFor(const []);
+      final prior = reuse ? cached : await _readSnapshot(key);
       if (canWrite != null && !canWrite()) return;
-      // Invalidate other scopes before replacing the queue. A partial
-      // write must never fall back to a previously saved set of cards.
-      final savedAt = DateTime.now().toUtc().toIso8601String();
-      if (!await prefs.setString(
-        currentKey,
-        jsonEncode({'deckId': deckId, 'savedAt': savedAt}),
-      )) {
-        return;
+      // A refresh replaces its whole scope, including omitted cards.
+      // Local ratings and Undo replace only the affected IDs. Keep the
+      // session order for restored cards, followed by untouched decks.
+      final retained = <int, ReviewCard>{};
+      if (prior != null && (local || deckId != null)) {
+        for (final card in _cards(jsonDecode(prior))) {
+          if ((deckId != null && card.deckId != deckId) ||
+              (local && !changedCardIds.contains(card.id))) {
+            retained[card.id] = card;
+          }
+        }
       }
-      if (canWrite != null && !canWrite()) return;
-      final stored = await prefs.setString(
-        snapshotKey,
-        jsonEncode({
-          'savedAt': savedAt,
-          'globalDueCount': globalDueCount,
-          'globalDueUpdatedAt': globalDueUpdatedAt?.toUtc().toIso8601String(),
-          'decks': [for (final d in decks) d.toJson()],
-          'queue': [for (final c in queue) c.toJson()],
-        }),
-      );
-      if (stored) _snapshotRevision.value++;
+      final cards = <int, ReviewCard>{};
+      for (final card in queue) {
+        if (!local || prior == null || changedCardIds.contains(card.id)) {
+          retained.remove(card.id);
+          cards[card.id] = card;
+        } else if (retained.remove(card.id) case final cached?) {
+          cards[card.id] = cached;
+        }
+      }
+      cards.addAll(retained);
+      final raw = jsonEncode({
+        'unified': true,
+        'savedAt': DateTime.now().toUtc().toIso8601String(),
+        'globalDueCount': globalDueCount,
+        'globalDueUpdatedAt': globalDueUpdatedAt?.toUtc().toIso8601String(),
+        'decks': [for (final d in decks) d.toJson()],
+        'queue': [for (final c in cards.values) c.toJson()],
+      });
+      if (await prefs.setString(key, raw)) {
+        _acknowledgedSnapshot = raw;
+        _snapshotRevision.value++;
+      }
     });
   }
 
-  /// Read only snapshot values for the currently active authenticated owner.
-  /// The local writer knows every snapshot key created by this process.
-  Future<List<String>> searchSnapshots(String ownerId) async {
-    if (!isActiveOwner(ownerId)) return const [];
-    final prefix = _snapshotStorageKey(null);
+  static Iterable<ReviewCard> _cards(Map<String, dynamic> snapshot) =>
+      (snapshot['queue'] as List).cast<Map<String, dynamic>>().map(
+        ReviewCard.fromJson,
+      );
+
+  // Writers hold the outbox lock. Commit the combined cache before retiring
+  // legacy keys so an interrupted migration cannot replay stale cards.
+  Future<String?> _readSnapshot(String key, {bool persist = true}) async {
     final writer = await _writerPrefs;
-    final keys = {
-      prefix,
-      ...writer.getKeys().where((key) => key.startsWith('$prefix:deck:')),
-    };
-    final prefs = await _prefsFor(keys);
-    if (!isActiveOwner(ownerId)) return const [];
-    return [for (final key in keys) ?prefs.getString(key)];
+    final legacy = writer
+        .getKeys()
+        .where((k) => k.startsWith('$key:deck:') || k == '$key:current')
+        .toList();
+    final prefs = await _prefsFor([key, ...legacy]);
+    final raw = prefs.getString(key);
+    if (legacy.isEmpty) return raw;
+    final base = raw == null ? null : jsonDecode(raw) as Map<String, dynamic>;
+    String? result = raw;
+    if (base?['unified'] != true) {
+      final snapshots =
+          [
+            ?base,
+            for (final old in legacy)
+              if (old != '$key:current' && prefs.getString(old) != null)
+                jsonDecode(prefs.getString(old)!) as Map<String, dynamic>,
+          ]..sort(
+            (a, b) => DateTime.parse(
+              a['savedAt'],
+            ).compareTo(DateTime.parse(b['savedAt'])),
+          );
+      if (snapshots.isEmpty) return null;
+      final cards = <int, ReviewCard>{};
+      final decks = <int, DeckRow>{};
+      for (final snapshot in snapshots) {
+        for (final row in snapshot['decks'] as List) {
+          final deck = DeckRow.fromJson(row);
+          decks[deck.deckId] = deck;
+        }
+        for (final card in _cards(snapshot)) {
+          final previous = cards[card.id]?.lastReview;
+          if (previous != null &&
+              (card.lastReview == null || previous.isAfter(card.lastReview!))) {
+            continue;
+          }
+          cards[card.id] = card;
+        }
+      }
+      result = jsonEncode({
+        ...snapshots.last,
+        'unified': true,
+        'decks': [for (final deck in decks.values) deck.toJson()],
+        'queue': [for (final card in cards.values) card.toJson()],
+      });
+      if (!persist || !await prefs.setString(key, result)) return result;
+    }
+    if (!persist) return result;
+    for (final old in legacy) {
+      await prefs.remove(old);
+    }
+    return result;
   }
 
-  /// Read the most recently saved snapshot for this account, including deck
-  /// filters. The headless reminder does not activate or migrate local data.
+  Future<List<String>> searchSnapshots(String ownerId) async {
+    if (!isActiveOwner(ownerId)) return const [];
+    final key = _storageKey(_snapshotKey);
+    final raw = await _withOutboxLock(() => _readSnapshot(key));
+    if (!isActiveOwner(ownerId) || raw == null) return const [];
+    return [raw];
+  }
+
+  /// The headless reminder must not activate an owner or migrate data.
   Future<({int? count, DateTime? updatedAt})?> latestReminderSnapshot(
     String ownerId,
   ) async {
-    final prefix = _snapshotStorageKey(
-      null,
-      ownerScope: _scopeForOwner(ownerId),
+    final key = _storageKey(_snapshotKey, ownerScope: _scopeForOwner(ownerId));
+    final raw = await _readSnapshot(key, persist: false);
+    if (raw == null) return null;
+    final value = jsonDecode(raw) as Map<String, dynamic>;
+    return (
+      count: value['globalDueCount'] as int?,
+      updatedAt: DateTime.tryParse(
+        value['globalDueUpdatedAt'] as String? ?? '',
+      ),
     );
-    final writer = await _writerPrefs;
-    final keys = writer.getKeys().where(
-      (key) => key == prefix || key.startsWith('$prefix:deck:'),
-    );
-    final prefs = await _prefsFor(keys);
-    DateTime? latest;
-    ({int? count, DateTime? updatedAt})? result;
-    for (final key in keys) {
-      final raw = prefs.getString(key);
-      if (raw == null) continue;
-      final value = jsonDecode(raw) as Map<String, dynamic>;
-      final savedAt = DateTime.parse(value['savedAt'] as String);
-      if (latest != null && savedAt.isBefore(latest)) continue;
-      final count = (
-        count: value['globalDueCount'] as int?,
-        updatedAt: DateTime.tryParse(
-          value['globalDueUpdatedAt'] as String? ?? '',
-        ),
-      );
-      if (latest == savedAt && result != count) return null;
-      latest = savedAt;
-      result = count;
-    }
-    return result;
   }
 
   Future<
@@ -394,66 +454,30 @@ class LocalReviewStore {
     })?
   >
   loadSnapshot({int? deckId}) async {
-    // A refresh may omit a graduated card entirely. Only the most recent
-    // snapshot is authoritative for Study, even if its queue is empty.
-    // Older snapshots remain useful for text search, never for scheduling.
-    final prefix = _snapshotStorageKey(null);
-    final currentKey = '$prefix:current';
-    final marker = (await _prefsFor([currentKey])).getString(currentKey);
+    final key = _storageKey(_snapshotKey);
     try {
-      final current = marker == null ? null : jsonDecode(marker) as Map;
-      final scope = current?['deckId'] as int?;
-      final key = scope == null ? prefix : '$prefix:deck:$scope';
-      final raw = current == null
-          ? await _latestLegacySnapshot(prefix)
-          : (await _prefsFor([key])).getString(key);
+      final raw = await _withOutboxLock(() => _readSnapshot(key));
       if (raw == null) return null;
       final m = jsonDecode(raw) as Map<String, dynamic>;
-      if (current != null && current['savedAt'] != m['savedAt']) return null;
       return (
         decks: [
           for (final d in (m['decks'] as List))
             DeckRow.fromJson(Map<String, dynamic>.from(d as Map)),
         ],
         queue: [
-          for (final c in (m['queue'] as List))
-            if (deckId == null || (c as Map)['deck_id'] == deckId)
-              ReviewCard.fromJson(Map<String, dynamic>.from(c as Map)),
+          for (final card in _cards(m))
+            if (deckId == null || card.deckId == deckId) card,
         ],
         globalDueCount: (m['globalDueCount'] as num?)?.toInt(),
         globalDueUpdatedAt: m['globalDueUpdatedAt'] == null
             ? null
             : DateTime.tryParse(m['globalDueUpdatedAt'] as String),
       );
-    } catch (_) {
+    } on FormatException {
+      return null;
+    } on TypeError {
       return null;
     }
-  }
-
-  // Before the current-scope marker, only savedAt distinguished copies.
-  Future<String?> _latestLegacySnapshot(String prefix) async {
-    final writer = await _writerPrefs;
-    final keys = {
-      prefix,
-      ...writer.getKeys().where((key) => key.startsWith('$prefix:deck:')),
-    };
-    final prefs = await _prefsFor(keys);
-    String? newest;
-    DateTime? latest;
-    for (final key in keys) {
-      final raw = prefs.getString(key);
-      if (raw == null) continue;
-      final time = DateTime.parse(jsonDecode(raw)['savedAt'] as String);
-      if (latest != null && time.isBefore(latest)) continue;
-      newest = latest == time ? null : raw;
-      latest = time;
-    }
-    return newest;
-  }
-
-  String _snapshotStorageKey(int? deckId, {String? ownerScope}) {
-    final base = _storageKey(_snapshotKey, ownerScope: ownerScope);
-    return deckId == null ? base : '$base:deck:$deckId';
   }
 
   /// Capture both local inputs without making a parked review block refresh.
@@ -1464,7 +1488,7 @@ class LocalReviewStore {
     bool requireEmptyOutboxes = false,
     bool Function()? canClear,
   }) {
-    final snapshotKey = _snapshotStorageKey(null, ownerScope: ownerScope);
+    final snapshotKey = _storageKey(_snapshotKey, ownerScope: ownerScope);
     final outboxKey = _storageKey(_outboxKey, ownerScope: ownerScope);
     final flagOutboxKey = _storageKey(_flagOutboxKey, ownerScope: ownerScope);
     final catchUpStorageKey = _storageKey(catchUpKey, ownerScope: ownerScope);
@@ -1504,6 +1528,7 @@ class LocalReviewStore {
           await prefs.remove(key);
         }
       }
+      _acknowledgedSnapshot = null;
       await _removeOutboxForClear(prefs, outboxKey);
       await _removeOutboxForClear(prefs, flagOutboxKey);
       await prefs.remove(catchUpStorageKey);
