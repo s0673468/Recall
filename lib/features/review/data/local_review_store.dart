@@ -220,7 +220,7 @@ class LocalReviewStore {
 
   /// Select the account namespace used by every cache and durable outbox.
   ///
-  /// The first upgraded account claims the legacy unscoped values. They are
+  /// The first upgraded account claims durable legacy values. They are
   /// copied once, then left untouched as recovery evidence; later accounts can
   /// never inherit them. The install id deliberately remains device-scoped.
   Future<void> activateOwner(String ownerId) {
@@ -230,7 +230,6 @@ class LocalReviewStore {
     final scope = _scopeForOwner(ownerId);
     final migrationKey = '$_ownerMigrationKey:$scope';
     const migratedBases = [
-      _snapshotKey,
       _outboxKey,
       _flagOutboxKey,
       catchUpKey,
@@ -252,11 +251,12 @@ class LocalReviewStore {
           }
         }
         final ownerClaim = claimed ?? scope;
+        // Disposable queues are never part of the durable account migration.
+        if (ownerClaim == scope) await _readSnapshot(_snapshotKey);
+        await _readSnapshot(_scopedKey(_snapshotKey, scope));
         if (ownerClaim == scope && prefs.getBool(migrationKey) != true) {
           for (final base in migratedBases) {
-            final legacy = base == _snapshotKey
-                ? await _readSnapshot(base, persist: false)
-                : prefs.getString(base);
+            final legacy = prefs.getString(base);
             final scoped = _scopedKey(base, scope);
             if (legacy != null && prefs.getString(scoped) == null) {
               if (!await prefs.setString(scoped, legacy)) {
@@ -364,61 +364,29 @@ class LocalReviewStore {
         ReviewCard.fromJson,
       );
 
-  // Writers hold the outbox lock. Commit the combined cache before retiring
-  // legacy keys so an interrupted migration cannot replay stale cards.
-  Future<String?> _readSnapshot(String key, {bool persist = true}) async {
-    final writer = await _writerPrefs;
-    final legacy = writer
-        .getKeys()
-        .where((k) => k.startsWith('$key:deck:') || k == '$key:current')
-        .toList();
-    final prefs = await _prefsFor([key, ...legacy]);
-    final raw = prefs.getString(key);
-    if (legacy.isEmpty) return raw;
-    final base = raw == null ? null : jsonDecode(raw) as Map<String, dynamic>;
-    String? result = raw;
-    if (base?['unified'] != true) {
-      final snapshots =
-          [
-            ?base,
-            for (final old in legacy)
-              if (old != '$key:current' && prefs.getString(old) != null)
-                jsonDecode(prefs.getString(old)!) as Map<String, dynamic>,
-          ]..sort(
-            (a, b) => DateTime.parse(
-              a['savedAt'],
-            ).compareTo(DateTime.parse(b['savedAt'])),
-          );
-      if (snapshots.isEmpty) return null;
-      final cards = <int, ReviewCard>{};
-      final decks = <int, DeckRow>{};
-      for (final snapshot in snapshots) {
-        for (final row in snapshot['decks'] as List) {
-          final deck = DeckRow.fromJson(row);
-          decks[deck.deckId] = deck;
-        }
-        for (final card in _cards(snapshot)) {
-          final previous = cards[card.id]?.lastReview;
-          if (previous != null &&
-              (card.lastReview == null || previous.isAfter(card.lastReview!))) {
-            continue;
-          }
-          cards[card.id] = card;
+  // An omitted card may already have graduated. Old queues cannot tell us
+  // why it disappeared, so only an online refresh can seed the new cache.
+  // Foreground callers hold the outbox lock. Never clear durable reviews.
+  Future<String?> _readSnapshot(String key, {bool discardLegacy = true}) async {
+    final prefs = await _prefsFor([key]);
+    if (discardLegacy) {
+      final writer = await _writerPrefs;
+      for (final old in writer.getKeys()) {
+        if (old == '$key:current' || old.startsWith('$key:deck:')) {
+          await prefs.remove(old);
         }
       }
-      result = jsonEncode({
-        ...snapshots.last,
-        'unified': true,
-        'decks': [for (final deck in decks.values) deck.toJson()],
-        'queue': [for (final card in cards.values) card.toJson()],
-      });
-      if (!persist || !await prefs.setString(key, result)) return result;
     }
-    if (!persist) return result;
-    for (final old in legacy) {
-      await prefs.remove(old);
+    final raw = prefs.getString(key);
+    if (raw == null) return null;
+    try {
+      final snapshot = jsonDecode(raw);
+      if (snapshot is Map && snapshot['unified'] == true) return raw;
+    } on FormatException {
+      // A damaged queue is also disposable.
     }
-    return result;
+    if (discardLegacy) await prefs.remove(key);
+    return null;
   }
 
   Future<List<String>> searchSnapshots(String ownerId) async {
@@ -434,7 +402,7 @@ class LocalReviewStore {
     String ownerId,
   ) async {
     final key = _storageKey(_snapshotKey, ownerScope: _scopeForOwner(ownerId));
-    final raw = await _readSnapshot(key, persist: false);
+    final raw = await _readSnapshot(key, discardLegacy: false);
     if (raw == null) return null;
     final value = jsonDecode(raw) as Map<String, dynamic>;
     return (

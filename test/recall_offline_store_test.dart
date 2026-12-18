@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:fsrs/fsrs.dart' show Rating;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:health_anki_flutter/features/review/application/fsrs_engine.dart';
@@ -43,7 +44,7 @@ void main() {
     });
 
     test(
-      'legacy local state is claimed by only the first upgraded owner',
+      'only the first owner claims legacy reviews and the old queue is discarded',
       () async {
         final legacyCard = testCard(id: 303, front: 'legacy-owner-card');
         SharedPreferences.setMockInitialValues({
@@ -61,7 +62,13 @@ void main() {
         final store = LocalReviewStore();
 
         await store.activateOwner('first-owner');
-        expect((await store.loadSnapshot())!.queue.single.id, 303);
+        expect(await store.loadSnapshot(), isNull);
+        expect(
+          (await SharedPreferences.getInstance()).containsKey(
+            'recall_snapshot_v1',
+          ),
+          isFalse,
+        );
         expect((await store.outbox()).single['client_id'], 'legacy-event');
 
         await store.activateOwner('second-owner');
@@ -143,63 +150,81 @@ void main() {
       expect(snap.globalDueUpdatedAt, dueUpdatedAt);
     });
 
-    test(
-      'upgrade merges legacy deck caches once, newest schedule per card wins',
-      () async {
-        final now = DateTime.utc(2026, 10, 24, 12);
-        String snapshot(int minute, List<ReviewCard> cards) => jsonEncode({
-          'savedAt': now.add(Duration(minutes: minute)).toIso8601String(),
-          'decks': [
-            for (final id in [1, 2])
-              DeckRow(deckId: id, name: 'Sample $id').toJson(),
-          ],
-          'queue': [for (final card in cards) card.toJson()],
-        });
-        const key = 'recall_snapshot_v1';
-        final due = now.add(const Duration(minutes: 10));
-        SharedPreferences.setMockInitialValues({
-          key: snapshot(2, [
-            testCard(id: 1),
-            testCard(id: 2, deckId: 2),
-            testCard(id: 3),
-          ]),
-          '$key:deck:1': snapshot(1, [
-            testCard(id: 1, state: 3, reps: 5, lastReview: now, due: due),
-            testCard(id: 4),
-          ]),
-          '$key:deck:2': snapshot(3, [
-            testCard(id: 2, deckId: 2, front: 'Updated'),
-            testCard(id: 5, deckId: 2),
-          ]),
-          '$key:current': jsonEncode({
-            'deckId': 2,
-            'savedAt': now.add(const Duration(minutes: 3)).toIso8601String(),
-          }),
-        });
-        final store = LocalReviewStore();
-        final all = (await store.loadSnapshot())!;
-        expect(all.queue.map((c) => c.id), unorderedEquals([1, 2, 3, 4, 5]));
-        expect(all.queue.singleWhere((c) => c.id == 1).due, due);
-        expect(all.queue.singleWhere((c) => c.id == 2).front, 'Updated');
-        expect(
-          (await store.loadSnapshot(deckId: 1))!.queue.map((c) => c.id),
-          unorderedEquals([1, 3, 4]),
-        );
-        expect(
-          (await SharedPreferences.getInstance()).getKeys().where(
-            (k) => k.startsWith(key),
-          ),
-          [key],
-        );
-        await store.saveSnapshot(decks: all.decks, queue: const [], deckId: 1);
-        expect(
-          (await LocalReviewStore().loadSnapshot())!.queue.map((c) => c.id),
-          unorderedEquals([2, 5]),
-        );
-        await store.saveSnapshot(decks: all.decks, queue: const []);
-        expect((await LocalReviewStore().loadSnapshot())!.queue, isEmpty);
-      },
-    );
+    for (final allNewer in [false, true]) {
+      test(
+        'upgrade drops old queues and replays pending review (All newer: $allNewer)',
+        () async {
+          const owner = 'sample-owner';
+          final scope = LocalReviewStore.reviewScopeForOwner(owner);
+          final key = 'recall_snapshot_v1:owner:$scope';
+          final now = DateTime.utc(2026, 8, 1, 12);
+          final reviewed = testCard(id: 1, state: 3, reps: 5, due: now);
+          final pending = testCard(id: 2);
+          final api = FakeRecallApi([testCard(id: 3)])..user = testUser(owner);
+          api.server.seed(pending);
+          String snapshot(bool newer) => jsonEncode({
+            'savedAt': now
+                .add(Duration(minutes: newer ? 1 : 0))
+                .toIso8601String(),
+            'decks': [const DeckRow(deckId: 1, name: 'ML').toJson()],
+            'queue': [if (!newer) reviewed.toJson(), pending.toJson()],
+          });
+          SharedPreferences.setMockInitialValues({
+            key: snapshot(allNewer),
+            '$key:deck:1': snapshot(!allNewer),
+            '$key:current': jsonEncode({'deckId': allNewer ? null : 1}),
+          });
+          final before = LocalReviewStore();
+          await before.enqueueReview({
+            ...api.reviewEntry(
+              pending,
+              FsrsEngine().review(pending, Rating.easy, now: now),
+            ),
+            'client_id': 'invented-pending-review',
+          }, ownerScope: scope);
+          final saved = await before.outbox(ownerScope: scope);
+          final store = LocalReviewStore();
+          await store.activateOwner(owner);
+          expect(await store.outbox(), saved);
+          expect(
+            (await SharedPreferences.getInstance()).getKeys().where(
+              (k) => k.startsWith(key),
+            ),
+            isEmpty,
+          );
+          api.failApplyReview = true;
+          api.beforeQueue = () async =>
+              throw StateError('Invented offline upgrade');
+          final controller = ReviewController(
+            api: api,
+            engine: FsrsEngine(),
+            store: store,
+            clock: () => now,
+          );
+          addTearDown(controller.dispose);
+          await controller.load();
+          expect(controller.state.current, isNull);
+          expect(controller.state.error, contains('offline'));
+          expect(
+            (await store.outbox()).single['client_id'],
+            'invented-pending-review',
+          );
+          expect(await store.loadSnapshot(deckId: 1), isNull);
+
+          api.failApplyReview = false;
+          api.beforeQueue = null;
+          await controller.load();
+          expect(await store.outbox(), isEmpty);
+          expect(api.applied.single['client_id'], 'invented-pending-review');
+          expect(api.server.reviewLog, hasLength(1));
+          expect(controller.state.queue.map((c) => c.id), [3]);
+          expect(
+            (await store.loadSnapshot(deckId: 1))!.queue.map((c) => c.id),
+            [3],
+          );
+        },
+      );
+    }
 
     test('Deck refresh replaces that deck and keeps the others', () async {
       SharedPreferences.setMockInitialValues({});
