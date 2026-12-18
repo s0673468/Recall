@@ -266,12 +266,14 @@ class ReviewController extends ChangeNotifier {
   void addListener(VoidCallback listener) {
     super.addListener(listener);
     if (_studyDayTimer == null) _scheduleStudyDayReset();
+    _scheduleStep();
   }
 
   @override
   void removeListener(VoidCallback listener) {
     super.removeListener(listener);
     if (!hasListeners) {
+      _stepTimer?.cancel();
       _studyDayTimer?.cancel();
       _studyDayTimer = null;
       _invalidateRatingPreview();
@@ -334,6 +336,79 @@ class ReviewController extends ChangeNotifier {
   int _remediationRevision = 0;
   int get remediationRevision => _remediationRevision;
 
+  // Keep timed steps outside the visible queue. A wake-up never replaces
+  // a question being answered or starts another capped catch-up batch.
+  final _waitingSteps = <int, ReviewCard>{};
+  Timer? _stepTimer;
+
+  List<ReviewCard> _readyCards(List<ReviewCard> cards) {
+    final now = clock();
+    final ready = <ReviewCard>[];
+    for (final card in cards) {
+      if (card.waitingForStep(now)) {
+        _waitingSteps[card.id] = card;
+      } else {
+        _waitingSteps.remove(card.id);
+        ready.add(card);
+      }
+    }
+    return ready;
+  }
+
+  void _rememberStep(ReviewCard card, Map<String, dynamic> entry) {
+    // Cache the scheduler result, never the pre-rating validation card.
+    if (entry['state'] == 1 || entry['state'] == 3) {
+      _waitingSteps[card.id] = ReviewCard.fromJson({
+        ...card.toJson(),
+        ...entry,
+        'content_revalidation_pending':
+            card.contentRevalidationPending &&
+            entry['rating'] == Rating.again.value,
+      });
+    }
+  }
+
+  void _scheduleStep() {
+    _stepTimer?.cancel();
+    if (_disposed || !hasListeners || !_state.isDone || _waitingSteps.isEmpty) {
+      return;
+    }
+    final next = _waitingSteps.values.reduce(
+      (a, b) => a.due!.isBefore(b.due!) ? a : b,
+    );
+    _stepTimer = Timer(next.due!.difference(clock()), () {
+      if (_disposed || !_state.isDone) return;
+      if (_undoInFlight || _rateInFlight) {
+        _stepTimer = Timer(const Duration(milliseconds: 100), _scheduleStep);
+        return;
+      }
+      final ready = _readyCards(
+        _waitingSteps.values.toList(),
+      ).where((c) => !_hiddenCardIds.contains(c.id)).toList();
+      if (ready.isEmpty) {
+        _scheduleStep();
+        return;
+      }
+      _ratedCatchUpCardIds.removeAll(ready.map((card) => card.id));
+      _catchUpSourceQueue = [..._catchUpSourceQueue, ...ready];
+      final plan = _state.catchUp;
+      if (plan.isActive && plan.capsQueue(_state.deckFilter)) {
+        // The next Keep going slice may use these cards, but a spent
+        // allowance must not silently grow while the finish screen is open.
+        final nextPlan = plan.copyWith(
+          dueCount: plan.dueCount + ready.where(_countsTowardsGlobalDue).length,
+        );
+        final context = _catchUpViewDays[plan];
+        if (context != null) _catchUpViewDays[nextPlan] = context;
+        _set(_state.copyWith(catchUp: nextPlan));
+        return;
+      }
+      _set(
+        _state.copyWith(queue: [..._state.queue, ...ready], showBack: false),
+      );
+    });
+  }
+
   void _set(ReviewState next) {
     // Every state transition funnels through here, so this is the one spot
     // that can reliably notice "a different card's front is now on screen"
@@ -350,6 +425,7 @@ class ReviewController extends ChangeNotifier {
       _invalidateRatingPreview();
     }
     _state = _withUndoState(next.copyWith(reviewedToday: _reviewedToday));
+    _scheduleStep();
     notifyListeners();
   }
 
@@ -641,6 +717,8 @@ class ReviewController extends ChangeNotifier {
   }
 
   void _invalidateActiveSession() {
+    _stepTimer?.cancel();
+    _waitingSteps.clear();
     _loadSequence++;
     _interactionGeneration++;
     _catchUpRatingProgress = null;
@@ -860,6 +938,7 @@ class ReviewController extends ChangeNotifier {
     // so any difference from the current filter is a deck switch.
     final deckChanged = deckId != _state.deckFilter;
     if (deckChanged) {
+      _waitingSteps.clear();
       _aheadSession = false;
       _ratedCatchUpCardIds.clear();
     }
@@ -907,7 +986,7 @@ class ReviewController extends ChangeNotifier {
           deckId: _state.deckFilter,
           automaticDeckIds: snapshotAutomaticDeckIds,
         );
-        final queue = _withoutPendingReviews(streamQueue, pending);
+        final queue = _readyCards(_withoutPendingReviews(streamQueue, pending));
         final catchUp = await _buildCurrentCatchUpView(
           queue,
           const [],
@@ -1066,7 +1145,7 @@ class ReviewController extends ChangeNotifier {
                 .map((card) => card.id)
                 .toSet()
           : const <int>{};
-      final queue = _withoutPendingReviews(
+      final available = _withoutPendingReviews(
         consumedDuringFetch.isEmpty
             ? fetchedQueue
             : [
@@ -1075,6 +1154,8 @@ class ReviewController extends ChangeNotifier {
               ],
         pending,
       );
+      if (_interactionGeneration == generationAtFetch) _waitingSteps.clear();
+      final queue = _readyCards(available);
       final catchUp = await _buildCurrentCatchUpView(
         queue,
         recentReviews,
@@ -1229,7 +1310,7 @@ class ReviewController extends ChangeNotifier {
           deckId: _state.deckFilter,
           automaticDeckIds: snapshotAutomaticDeckIds,
         );
-        final queue = _withoutPendingReviews(streamQueue, pending);
+        final queue = _readyCards(_withoutPendingReviews(streamQueue, pending));
         final catchUp = await _buildCurrentCatchUpView(
           queue,
           const [],
@@ -1579,7 +1660,7 @@ class ReviewController extends ChangeNotifier {
       if (loadToken != _loadSequence) return;
       await store.saveSnapshot(
         decks: decks,
-        queue: queue,
+        queue: [...queue, ..._waitingSteps.values],
         deckId: _state.deckFilter,
         globalDueCount: globalDueCount,
         globalDueUpdatedAt: globalDueUpdatedAt,
@@ -1917,20 +1998,17 @@ class ReviewController extends ChangeNotifier {
     // producer can return without updating the source or session exclusions.
     final pendingRatings = {
       for (final entry in pending)
-        if (entry['card_id'] is num)
-          (entry['card_id'] as num).toInt(): entry['rating'],
+        if (entry['card_id'] is num) (entry['card_id'] as num).toInt(): entry,
     };
     _ratedCatchUpCardIds.addAll(pendingRatings.keys);
+    for (final card in _catchUpSourceQueue) {
+      final entry = pendingRatings[card.id];
+      if (entry != null) _rememberStep(card, entry);
+    }
     _catchUpSourceQueue = [
       for (final card in _catchUpSourceQueue)
-        if (!pendingRatings.containsKey(card.id) ||
-            (card.contentRevalidationPending &&
-                pendingRatings[card.id] == Rating.again.value))
-          card,
+        if (!pendingRatings.containsKey(card.id)) card,
     ];
-    // Only Again leaves validation unacknowledged. Retain that offline retry
-    // in snapshots, while session exclusions keep it out of presentation even
-    // after delivery removes its pending entry.
     final hidden = _hiddenCardIds;
     final source = [
       for (final card in _withoutPendingReviews(_catchUpSourceQueue, pending))
@@ -2015,8 +2093,8 @@ class ReviewController extends ChangeNotifier {
   }
 
   /// "Keep going" after the daily queue: load a bonus batch of cards due
-  /// within the next 24 hours (soonest first — which recaptures learning
-  /// cards that came due minutes ahead) topped up with unseen new cards.
+  /// within the next 24 hours (excluding future learning steps), topped
+  /// up with unseen new cards.
   /// The session counter keeps running; each finished batch lands back on
   /// the done screen, where the button stays until a fetch comes back empty.
   ///
@@ -2052,7 +2130,7 @@ class ReviewController extends ChangeNotifier {
         return;
       }
 
-      final queue = _withoutPendingReviews(
+      final available = _withoutPendingReviews(
         await api.fetchAheadQueue(
           deckId: _state.deckFilter,
           includedDeckIds: _state.deckFilter == null ? _automaticDeckIds : null,
@@ -2062,6 +2140,7 @@ class ReviewController extends ChangeNotifier {
         queued,
       );
       if (loadToken != _loadSequence) return;
+      final queue = _readyCards(available);
       _aheadSession = true;
       _set(
         _state.copyWith(
@@ -2493,20 +2572,13 @@ class ReviewController extends ChangeNotifier {
       canWrite: ratingCurrent,
     );
     if (!ratingCurrent() || catchUpBefore == null) return;
-    final preservesValidation =
-        card.contentRevalidationPending && rating == Rating.again;
-    final updatesSnapshot = !_aheadSession && !preservesValidation;
+    final updatesSnapshot = !_aheadSession;
     _ratedCatchUpCardIds.add(card.id);
-    // A background load may refresh the upcoming source while this rating
-    // awaits persistence. Remove only the rated card from that live source.
-    // Again leaves validation unacknowledged: retain it for later snapshot
-    // writes too, so rating another card cannot erase the offline retry.
-    if (!preservesValidation) {
-      _catchUpSourceQueue = [
-        for (final sourceCard in _catchUpSourceQueue)
-          if (sourceCard.id != card.id) sourceCard,
-      ];
-    }
+    _catchUpSourceQueue = [
+      for (final sourceCard in _catchUpSourceQueue)
+        if (sourceCard.id != card.id) sourceCard,
+    ];
+    _rememberStep(card, entry);
     // Reloads expire Undo even when they retained the same visible card.
     // A background refresh within the original load may have expanded the
     // source, so restore the live pre-progress backlog rather than the cache
@@ -3655,13 +3727,14 @@ class ReviewController extends ChangeNotifier {
     final loadToken = _loadSequence;
     final ownerScope = store.activeOwnerScope;
     final ownerId = api.currentUser?.id;
+    var ownedQueue = session.queue;
     bool sessionOwned() =>
         loadToken == _loadSequence &&
         ownerScope == store.activeOwnerScope &&
         ownerId == api.currentUser?.id &&
         (!store.ownerAware ||
             (ownerId != null && store.isActiveOwner(ownerId))) &&
-        identical(session.queue, _state.queue);
+        identical(ownedQueue, _state.queue);
     bool undoCurrent() => sessionOwned() && session.index == _state.index;
 
     _undoInFlight = true;
@@ -3713,10 +3786,21 @@ class ReviewController extends ChangeNotifier {
       _dailyEvents.remove('event:${u.clientId}');
       final reviewed = session.reviewedThisSession;
       final globalDueCount = session.globalDueCount;
+      _waitingSteps.remove(u.card.id);
       _ratedCatchUpCardIds.remove(u.card.id);
       _catchUpSourceQueue = u.catchUpSourceQueue;
+      // A timed retry may already have appeared after this rating.
+      if (session.queue.skip(u.index + 1).any((card) => card.id == u.card.id)) {
+        ownedQueue = [
+          ...session.queue.take(u.index + 1),
+          ...session.queue
+              .skip(u.index + 1)
+              .where((card) => card.id != u.card.id),
+        ];
+      }
       _set(
         _state.copyWith(
+          queue: ownedQueue,
           index: u.index,
           showBack: false,
           reviewedThisSession: reviewed > 0 ? reviewed - 1 : 0,
@@ -4014,6 +4098,7 @@ class ReviewController extends ChangeNotifier {
 
   @override
   void dispose() {
+    _stepTimer?.cancel();
     _studyDayTimer?.cancel();
     _reviewSyncTimer?.cancel();
     _invalidateRatingPreview();

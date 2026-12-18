@@ -154,10 +154,14 @@ void main() {
         // After delivery and an offline restart, a failed validation remains
         // available and a passed one does not return from stale scheduling.
         c.flip();
-        await c.rate(Rating.good);
+        await c.rate(Rating.easy);
         await c.syncPending();
         SharedPreferences.resetStatic();
-        final restarted = controller(api, LocalReviewStore());
+        final restarted = controller(
+          api,
+          LocalReviewStore(),
+          clock: () => _now.add(const Duration(minutes: 10)),
+        );
         await restarted.initialize();
         expect(restarted.state.offline, isTrue);
         expect(

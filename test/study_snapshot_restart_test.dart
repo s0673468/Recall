@@ -90,11 +90,12 @@ void main() {
     final controller = build(api, store);
     await controller.load();
     controller.flip();
-    await controller.rate(Rating.good);
+    await controller.rate(Rating.easy);
     await controller.syncPending();
     expect((await store.loadSnapshot())!.queue, isEmpty);
+    api.queue.add(testCard(id: 2));
     await controller.keepGoing();
-    expect(controller.state.current?.id, 1); // Near-due learning card.
+    expect(controller.state.current?.id, 2); // Extra new card.
     controller.flip();
     await controller.rate(Rating.good);
     await controller.syncPending();
@@ -109,10 +110,11 @@ void main() {
       final controller = build(api, store);
       await controller.load();
       controller.flip();
-      await controller.rate(Rating.good);
+      await controller.rate(Rating.easy);
       await controller.syncPending();
+      api.queue.add(testCard(id: 2));
       await controller.keepGoing();
-      expect(controller.state.current?.id, 1);
+      expect(controller.state.current?.id, 2);
       api.beforeQueue = () async => throw StateError('Invented offline read');
       await controller.refresh();
       expect(controller.state.offline, isTrue);
@@ -121,7 +123,7 @@ void main() {
       expect(controller.canUndo, isTrue);
       await controller.undo();
       await store.outbox();
-      expect(controller.state.current?.id, 1);
+      expect(controller.state.current?.id, 2);
       expect((await store.loadSnapshot())!.queue, isEmpty);
     },
   );
@@ -171,7 +173,9 @@ void main() {
     controller.flip();
     await controller.rate(Rating.good);
     await store.outbox();
-    expect((await store.loadSnapshot())!.queue.map((card) => card.id), [2]);
+    final cached = (await store.loadSnapshot())!.queue;
+    expect(cached.map((card) => card.id), [2, 1]);
+    expect(cached.last.waitingForStep(DateTime.now()), isTrue);
     await controller.undo();
     await store.outbox();
     expect(await store.outbox(), isEmpty);

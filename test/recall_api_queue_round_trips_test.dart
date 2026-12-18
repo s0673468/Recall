@@ -19,9 +19,7 @@ Map<String, dynamic> _cardRow(int id, {required int state}) => {
   'state': state,
   'reps': state == 0 ? 0 : 5,
   'lapses': 0,
-  'last_review': state == 0
-      ? null
-      : DateTime.utc(2026, 8, 1).toIso8601String(),
+  'last_review': state == 0 ? null : DateTime.utc(2026, 8, 1).toIso8601String(),
   'cloud_seen': false,
   'notes': {
     'front': 'front$id',
@@ -105,7 +103,9 @@ class _RoundNetwork {
   }
 
   /// Drive [operation] round by round and report how many rounds it needed.
-  Future<({T result, int rounds})> run<T>(Future<T> Function() operation) async {
+  Future<({T result, int rounds})> run<T>(
+    Future<T> Function() operation,
+  ) async {
     T? result;
     Object? error;
     var finished = false;
@@ -218,7 +218,7 @@ void main() {
       expect((
         network.requests.length,
         run.rounds,
-      ), budget == 0 ? (3, 2) : (6, 3));
+      ), budget == 0 ? (4, 2) : (7, 3));
       expect(network.requests.where(_isNew), isEmpty);
     });
   }

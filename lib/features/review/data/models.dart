@@ -232,6 +232,9 @@ class ReviewCard {
 
   bool get isNew => state == 0;
 
+  bool waitingForStep(DateTime now) =>
+      (state == 1 || state == 3) && (due?.isAfter(now) ?? false);
+
   factory ReviewCard.fromRow(Map<String, dynamic> m) {
     final note = (m['notes'] as Map?)?.cast<String, dynamic>() ?? const {};
     return ReviewCard(

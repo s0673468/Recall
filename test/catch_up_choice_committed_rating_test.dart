@@ -148,10 +148,11 @@ void main() {
           api.server.reviewLog.where((row) => row['card_id'] == 1),
           hasLength(1),
         );
-        expect(
-          (await store.loadSnapshot())!.queue.map((card) => card.id),
-          isNot(contains(1)),
+        final held = (await store.loadSnapshot())!.queue.singleWhere(
+          (c) => c.id == 1,
         );
+        expect(held.waitingForStep(now), isTrue);
+        expect(held.due, api.server.cards[1]!.due);
 
         final offlineApi = FakeRecallApi([])
           ..beforeQueue = () async =>

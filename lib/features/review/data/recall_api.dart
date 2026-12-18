@@ -227,7 +227,7 @@ class RecallApi implements ReviewReplayGateway {
         .timeout(
           _prefsRequestTimeout,
           onTimeout: () {
-        // The next sync re-reads the row if a write lost its receipt.
+            // The next sync re-reads the row if a write lost its receipt.
             abort.complete();
             throw TimeoutException(
               'Study preferences request timed out',
@@ -292,7 +292,7 @@ class RecallApi implements ReviewReplayGateway {
     return row?['settings_value'];
   }
 
-  /// The study queue: every due review/learning card (due <= now), then up to
+  /// Study source: due cards and upcoming steps for the wake timer, then up to
   /// [newLimit] new cards ordered per [order]. Optionally restricted to one
   /// deck. `random` shuffles the fetched new-card page with a per-(day, deck)
   /// seed so re-entering the tab mid-day keeps a stable order. Due rows are
@@ -356,6 +356,28 @@ class RecallApi implements ReviewReplayGateway {
     // Only the new-card page depends on today's introduction count. Due paging
     // starts alongside that history read instead of waiting behind it, so the
     // queue costs the longer of the two chains rather than their sum.
+    // A restart before the step expires needs its due time too. This optional
+    // read runs alongside the ordinary queue and never spends new-card slots.
+    Future<List<Map<String, dynamic>>> waitingSteps() async {
+      try {
+        var steps = client
+            .from('cards')
+            .select(_cardSelect)
+            .eq('deleted', false)
+            .eq('suspended', false)
+            .inFilter('state', [1, 3])
+            .gt('due', nowIso);
+        if (deckId != null) steps = steps.eq('notes.deck_id', deckId);
+        if (included != null) {
+          steps = steps.inFilter('notes.deck_id', included.toList()..sort());
+        }
+        if (excluded != null) steps = steps.not('id', 'in', excluded);
+        return await steps.order('due').limit(_duePageSize);
+      } catch (_) {
+        return const [];
+      }
+    }
+
     final results = await Future.wait<List<Map<String, dynamic>>>([
       _fetchAllDueRows(dueQ),
       () async {
@@ -370,6 +392,7 @@ class RecallApi implements ReviewReplayGateway {
             .order('id', ascending: newAscending)
             .limit(remainingNewLimit);
       }(),
+      waitingSteps(),
     ]);
     final dueRows = results[0];
     final newRows = results[1];
@@ -384,6 +407,11 @@ class RecallApi implements ReviewReplayGateway {
     final ordinary = [
       for (final r in dueRows) ReviewCard.fromRow(Map<String, dynamic>.from(r)),
       ...newCards,
+      for (final row in results[2])
+        if ((row['state'] == 1 || row['state'] == 3) &&
+            row['due'] != null &&
+            DateTime.parse(row['due'] as String).isAfter(now))
+          ReviewCard.fromRow(row),
     ];
     // Fetching the priority lane starts before the ordinary queue round-trips,
     // so this adds no serial startup dependency. Deduplicate cards that are
@@ -394,7 +422,7 @@ class RecallApi implements ReviewReplayGateway {
       for (final card in revalidations)
         if (!excludeCardIds.contains(card.id)) card,
       for (final card in ordinary)
-        if (!priorityIds.contains(card.id)) card,
+        if (priorityIds.add(card.id)) card,
     ];
   }
 
@@ -718,8 +746,8 @@ class RecallApi implements ReviewReplayGateway {
   }
 
   /// A bonus batch for "Keep going" after the daily queue is done: cards due
-  /// within [horizon] (soonest first — which naturally recaptures learning
-  /// cards that came due minutes ahead), topped up to [limit] with new cards
+  /// within [horizon] (future learning steps stay on their own clock),
+  /// topped up to [limit] with new cards
   /// beyond the day's batch. Returns empty when there is truly nothing more.
   Future<List<ReviewCard>> fetchAheadQueue({
     int? deckId,
@@ -740,7 +768,8 @@ class RecallApi implements ReviewReplayGateway {
         .eq('deleted', false)
         .eq('suspended', false)
         .neq('state', 0)
-        .lte('due', horizonIso);
+        .lte('due', horizonIso)
+        .or('state.eq.2,due.lte.${now.toUtc().toIso8601String()}');
     if (deckId != null) {
       aheadQ = aheadQ.eq('notes.deck_id', deckId);
     } else if (included != null) {

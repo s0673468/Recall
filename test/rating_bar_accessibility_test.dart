@@ -511,7 +511,17 @@ void main() {
           expect(producerDelayChangedAnInterval, isTrue);
         }
         expect(ratedCards, unorderedEquals(cards.map((card) => card.id)));
-        expect(controller.state.isDone, isTrue);
+        // The simulated multi-day producer delays can make timed steps due again.
+        final retries = controller.state.queue.skip(controller.state.index);
+        final expectedRetries = (await store.outbox()).where(
+          (entry) =>
+              (entry['state'] == 1 || entry['state'] == 3) &&
+              !DateTime.parse(entry['due'] as String).isAfter(wallClock),
+        );
+        expect(
+          retries.map((card) => card.id),
+          unorderedEquals(expectedRetries.map((entry) => entry['card_id'])),
+        );
         await tester.pumpWidget(const SizedBox.shrink());
       },
     );

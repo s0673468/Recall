@@ -26,12 +26,16 @@ void main() {
     contentRevalidationPending: true,
   );
 
-  ReviewController build(FakeRecallApi api, LocalReviewStore store) {
+  ReviewController build(
+    FakeRecallApi api,
+    LocalReviewStore store, {
+    DateTime? at,
+  }) {
     final controller = ReviewController(
       api: api,
       engine: FsrsEngine(),
       store: store,
-      clock: () => now,
+      clock: () => at ?? now,
     );
     addTearDown(controller.dispose);
     return controller;
@@ -53,7 +57,7 @@ void main() {
         expect(controller.state.current?.id, 92);
 
         controller.flip();
-        await controller.rate(Rating.good);
+        await controller.rate(Rating.easy);
         await controller.syncPending();
         expect(await store.outbox(), isEmpty);
         expect(controller.state.isDone, isTrue);
@@ -61,7 +65,14 @@ void main() {
 
         // Reconstruct both objects from durable preferences after delivery.
         api.beforeQueue = () async => throw StateError('Invented offline read');
-        final restarted = build(api, LocalReviewStore());
+        final early = build(api, LocalReviewStore());
+        await early.load();
+        expect(early.state.isDone, isTrue);
+        final restarted = build(
+          api,
+          LocalReviewStore(),
+          at: now.add(const Duration(minutes: 10)),
+        );
         await restarted.load();
         expect(restarted.state.offline, isTrue);
         expect(
@@ -88,7 +99,7 @@ void main() {
     expect(controller.state.current?.id, 92);
 
     controller.flip();
-    await controller.rate(Rating.good);
+    await controller.rate(Rating.easy);
     expect(await store.outbox(), hasLength(2));
     // A still-pending review must not be offered again from the snapshot.
     api.beforeQueue = () async => throw StateError('Invented offline read');
@@ -101,7 +112,14 @@ void main() {
     await pendingRestart.syncPending();
     expect(await store.outbox(), isEmpty);
     expect(api.server.reviewLog.map((row) => row['card_id']), [91, 92]);
-    final restarted = build(api, LocalReviewStore());
+    final early = build(api, LocalReviewStore());
+    await early.load();
+    expect(early.state.isDone, isTrue);
+    final restarted = build(
+      api,
+      LocalReviewStore(),
+      at: now.add(const Duration(minutes: 10)),
+    );
     await restarted.load();
     expect(restarted.state.offline, isTrue);
     expect(restarted.state.queue.map((card) => card.id), [91]);

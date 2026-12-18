@@ -40,7 +40,7 @@ void main() {
       final cardRequests = requests
           .where((uri) => uri.path.endsWith('/cards'))
           .toList();
-      expect(cardRequests, hasLength(3));
+      expect(cardRequests, hasLength(4));
       for (final uri in cardRequests) {
         expect(uri.queryParameters['notes.deck_id'], 'in.(1,3)');
       }
@@ -60,7 +60,7 @@ void main() {
       final cardRequests = requests
           .where((uri) => uri.path.endsWith('/cards'))
           .toList();
-      expect(cardRequests, hasLength(3));
+      expect(cardRequests, hasLength(4));
       for (final uri in cardRequests) {
         expect(uri.queryParameters['notes.deck_id'], 'eq.7');
       }
