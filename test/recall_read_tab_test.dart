@@ -127,7 +127,7 @@ void main() {
         tester.widget<PrimerScreen>(find.byType(PrimerScreen)).page.nodeId,
         attention.nodeId,
       );
-      await tester.tap(find.byKey(const Key('recall_primer_back')));
+      await tester.tap(find.byKey(const Key('recall_page_back')));
       await tester.pumpAndSettle();
       // Still open where he left it.
       expect(inContents(attention), findsOneWidget);
@@ -245,7 +245,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(PrimerScreen), findsOneWidget);
       expect(await store.remediationQueue(), isEmpty);
-      await tester.tap(find.byKey(const Key('recall_primer_back')));
+      await tester.tap(find.byKey(const Key('recall_page_back')));
       await tester.pumpAndSettle();
       expect(find.text('Reread'), findsNothing);
       expect(row(vectors), findsNothing);

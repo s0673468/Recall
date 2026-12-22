@@ -454,7 +454,13 @@ class BookWord extends StatelessWidget {
               heightFactor: 1,
               child: Text(
                 label,
-                style: RecallType.ui(selected ? palette.ink : palette.soft),
+                style: RecallType.ui(
+                  onTap == null
+                      ? palette.quiet
+                      : selected
+                      ? palette.ink
+                      : palette.soft,
+                ),
               ),
             ),
           ),

@@ -1,11 +1,13 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:ui' show Tristate;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:house_style/house_style.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:health_anki_flutter/core/widgets/book/book_page.dart';
 import 'package:health_anki_flutter/features/review/application/page_feedback_service.dart';
 import 'package:health_anki_flutter/features/review/data/page_feedback_api.dart';
 import 'package:health_anki_flutter/features/review/domain/stats_models.dart';
@@ -142,11 +144,14 @@ void main() {
 
   void controls(WidgetTester tester, bool enabled, {String flag = 'Flag'}) {
     for (final label in ['Helpful', flag]) {
-      final button = find.ancestor(
-        of: find.text(label),
-        matching: find.byWidgetPredicate((w) => w is TextButton),
+      final word = find.widgetWithText(BookWord, label);
+      expect(tester.widget<BookWord>(word).onTap != null, enabled);
+      // Said to a screen reader too, not only shown.
+      expect(
+        tester.getSemantics(word).flagsCollection.isEnabled,
+        enabled ? Tristate.isTrue : Tristate.isFalse,
+        reason: label,
       );
-      expect(tester.widget<TextButton>(button).enabled, enabled, reason: label);
     }
     expect(find.text('Check feedback again'), findsNothing);
   }
@@ -245,8 +250,9 @@ void main() {
           .byType(Text)
           .evaluate()
           .map((e) => (e.widget as Text).data)
-          .whereType<String>(),
-      unorderedEquals(['Invented topic', 'Helpful', 'Flag', 'Back']),
+          .whereType<String>()
+          .toSet(), // the title is also in the head, once it scrolls away
+      {'Invented topic', 'Helpful', 'Flag'},
     );
   });
 

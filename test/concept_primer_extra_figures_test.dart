@@ -356,10 +356,10 @@ void main() {
           findsOneWidget,
         );
 
-        await tester.tap(find.text('Back'));
+        await tester.tap(find.byKey(const Key('recall_page_back')));
         await tester.pumpAndSettle();
         expect(zoom, findsNothing);
-        expect(find.text('Vector geometry primer'), findsOneWidget);
+        expect(find.byType(PrimerScreen), findsOneWidget);
 
         // The phone's own Back closes it too, and only it.
         await tester.tap(figure);
@@ -368,7 +368,7 @@ void main() {
         await tester.binding.handlePopRoute();
         await tester.pumpAndSettle();
         expect(zoom, findsNothing);
-        expect(find.text('Vector geometry primer'), findsOneWidget);
+        expect(find.byType(PrimerScreen), findsOneWidget);
         expect(tester.takeException(), isNull);
       },
     );

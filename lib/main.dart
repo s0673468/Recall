@@ -13,16 +13,18 @@ import 'theme/recall_type.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
   SystemChrome.setSystemUIOverlayStyle(recallSystemBars);
 
-  final diagnostics = await OperationalDiagnostics.create(
-    exporter: const MethodChannelOperationalEventExporter(),
-  );
+  // Nothing here waits for anything else, so a cold start waits only once.
+  final (diagnostics, _, _) = await (
+    OperationalDiagnostics.create(
+      exporter: const MethodChannelOperationalEventExporter(),
+    ),
+    SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge),
+    loadRecallFonts(),
+  ).wait;
   RecallDiagnostics.install(diagnostics);
   installRecallErrorHandlers(diagnostics);
-
-  await loadRecallFonts();
 
   runApp(const RecallBootstrapApp());
 }

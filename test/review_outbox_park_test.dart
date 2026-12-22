@@ -9,6 +9,7 @@ import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import 'package:health_anki_flutter/core/widgets/frame/app_name.dart';
 import 'package:health_anki_flutter/features/review/application/fsrs_engine.dart';
 import 'package:health_anki_flutter/features/review/application/review_controller.dart';
 import 'package:health_anki_flutter/features/review/application/review_haptics.dart';
@@ -17,6 +18,7 @@ import 'package:health_anki_flutter/features/review/data/local_review_store.dart
 import 'package:health_anki_flutter/features/review/data/models.dart';
 import 'package:health_anki_flutter/features/review/data/recall_api.dart';
 import 'package:health_anki_flutter/features/review/presentation/screens/study_screen.dart';
+import 'package:health_anki_flutter/features/review/presentation/widgets/recall_head.dart';
 
 import 'support/recall_acceptance_fixture.dart';
 
@@ -206,6 +208,14 @@ class _RecordingStore extends LocalReviewStore {
 }
 
 Future<T> _bounded<T>(Future<T> future) => future.timeout(_waitLimit);
+
+/// The dot after the name is the one light; it is said in words as well.
+void _expectNeedsYou(WidgetTester tester) {
+  final name = tester.widget<AppName>(find.byType(AppName));
+  expect(name.pulse, AppPulse.needsYou);
+  expect(name.message, RecallHead.unsent);
+  expect(find.bySemanticsLabel('Recall. ${RecallHead.unsent}'), findsOneWidget);
+}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -558,10 +568,13 @@ void main() {
     }
 
     await pump(3, 1);
-    expect(find.text('Some reviews couldn’t sync'), findsOneWidget);
+    _expectNeedsYou(tester);
     await pump(1, 1);
-    expect(find.text('Some reviews couldn’t sync'), findsOneWidget);
+    _expectNeedsYou(tester);
     await pump(2, 0);
+    final name = tester.widget<AppName>(find.byType(AppName));
+    expect(name.pulse, AppPulse.well);
+    expect(find.bySemanticsLabel('Recall'), findsOneWidget);
     expect(find.text('Show answer'), findsOneWidget);
     expect(
       find.textContaining(RegExp(r'due ·| done|sync|waiting|Review|New')),
@@ -611,8 +624,8 @@ void main() {
     }
 
     await pump(serverError: true);
-    expect(find.text('Some reviews couldn’t sync'), findsOneWidget);
+    _expectNeedsYou(tester);
     await pump(serverError: false);
-    expect(find.text('Some reviews couldn’t sync'), findsOneWidget);
+    _expectNeedsYou(tester);
   });
 }
