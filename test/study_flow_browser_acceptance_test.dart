@@ -12,6 +12,7 @@ import 'package:health_anki_flutter/features/review/data/local_review_store.dart
 import 'package:health_anki_flutter/features/review/presentation/screens/study_screen.dart';
 
 import 'support/recall_test_harness.dart';
+import 'support/study_page.dart';
 
 // Keep the real controller, store and (in Chrome) origin-wide Web Locks.
 // Browser promise callbacks need the real event loop: pumpAndSettle alone only
@@ -24,16 +25,33 @@ Future<void> _act(
   await tester.runAsync(() async {
     await action();
     final deadline = DateTime.now().add(const Duration(seconds: 5));
-    while (controller.rateInFlight ||
-        controller.likeInFlight ||
-        controller.undoInFlight) {
+    // A choice in a sheet starts its action a moment after the tap.
+    do {
       if (DateTime.now().isAfter(deadline)) {
         fail('Study action did not finish within five seconds');
       }
       await Future<void>.delayed(const Duration(milliseconds: 5));
-    }
+    } while (controller.rateInFlight ||
+        controller.likeInFlight ||
+        controller.undoInFlight);
   });
   await tester.pumpAndSettle();
+}
+
+/// Chooses [lines] one after another, starting at "…". The first tap already
+/// runs on the real event loop, because whatever a sheet starts stays there.
+Future<void> _choose(
+  WidgetTester tester,
+  ReviewController controller,
+  List<String> lines,
+) async {
+  await tester.runAsync(() => tester.tap(find.byTooltip('More options')));
+  await tester.pumpAndSettle();
+  for (final line in lines) {
+    await tester.ensureVisible(sheetLine(line));
+    await tester.pumpAndSettle();
+    await _act(tester, controller, () => tester.tap(sheetLine(line)));
+  }
 }
 
 Future<({ReviewController controller, FakeRecallApi api})> _pumpStudy(
@@ -115,7 +133,7 @@ void main() {
       expect(controller.state.current?.id, 2);
       expect(controller.state.showBack, isFalse);
       expect(find.text('Show answer'), findsOneWidget);
-      expect(find.text('1 done'), findsNothing);
+      expect(studyCount, findsNothing);
       expect(api.applied, isEmpty);
       await tester.pumpWidget(const SizedBox.shrink());
     });
@@ -146,7 +164,7 @@ void main() {
           expect(pending.single['card_id'], 1);
           expect(controller.state.current?.id, 2);
           expect(controller.state.showBack, isFalse);
-          expect(find.text('1 done'), findsNothing);
+          expect(studyCount, findsNothing);
           await tester.pumpWidget(const SizedBox.shrink());
         },
       );
@@ -156,24 +174,28 @@ void main() {
       'Like toggles; dislike hides and Undo restores without a rating',
       (tester) async {
         final (:controller, api: _) = await _pumpStudy(tester);
-        final like = find.byKey(const Key('recall_flag_like'));
-        expect(like, findsNothing);
+        // Nothing to say about an answer he has not seen.
+        await openStudyMenu(tester);
+        expect(find.text('Something’s wrong with it'), findsOneWidget);
+        expect(find.text('Like this card'), findsNothing);
+        expect(find.text('Hide it until Sunday'), findsNothing);
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
         await _act(
           tester,
           controller,
           () => tester.tap(find.text('Show answer')),
         );
-        await _act(tester, controller, () => tester.tap(like));
+        await _choose(tester, controller, ['Like this card']);
         expect(controller.currentLiked, isTrue);
         expect(find.text('Liked · keep this style'), findsOneWidget);
-        expect(tester.widget<IconButton>(like).isSelected, isTrue);
         expect(
           (await tester.runAsync(
             controller.store.flagOutbox,
           ))!.single['reason'],
           'like',
         );
-        await _act(tester, controller, () => tester.tap(like));
+        await _choose(tester, controller, ['You like this card']);
         // Unlike withdraws its durable intent in the serialized background
         // flag flush; joining it avoids racing the acknowledgement assertion.
         await tester.runAsync(controller.syncPending);
@@ -182,11 +204,7 @@ void main() {
         expect(find.text('Like removed'), findsOneWidget);
         expect(await tester.runAsync(controller.store.flagOutbox), isEmpty);
 
-        await _act(
-          tester,
-          controller,
-          () => tester.tap(find.byKey(const Key('recall_flag_dislike'))),
-        );
+        await _choose(tester, controller, ['Hide it until Sunday']);
         expect(controller.state.current?.id, 2);
         expect(find.text('Hidden until Sunday review'), findsOneWidget);
         expect(
@@ -195,114 +213,97 @@ void main() {
           ))!.single['reason'],
           'dislike',
         );
-        await _act(
-          tester,
-          controller,
-          () => tester.tap(find.byTooltip('Undo')),
-        );
+        await _act(tester, controller, () => tester.tap(find.text('Undo')));
         expect(controller.state.current?.id, 1);
         expect(controller.state.showBack, isFalse);
         expect(await tester.runAsync(controller.store.flagOutbox), isEmpty);
         expect(await tester.runAsync(controller.store.hiddenCardIds), isEmpty);
         expect(await tester.runAsync(controller.store.outbox), isEmpty);
-        expect(find.text('0 done'), findsNothing);
+        expect(studyCount, findsNothing);
         await tester.pumpWidget(const SizedBox.shrink());
       },
     );
 
     for (final catchUp in [false, true]) {
       for (final reason in ['dislike', 'delete']) {
-        testWidgets(
-          '$reason completion offers Undo hide (catch-up: $catchUp)',
-          (tester) async {
-            final (:controller, api: _) = await _pumpStudy(
-              tester,
-              cards: 1,
-              catchUp: catchUp,
-            );
-            if (reason == 'dislike') {
-              await tester.tap(find.text('Show answer'));
-              await tester.pumpAndSettle();
-              await _act(
-                tester,
-                controller,
-                () => tester.tap(find.byKey(const Key('recall_flag_dislike'))),
-              );
-            } else {
-              await tester.tap(find.byTooltip('More options'));
-              await tester.pumpAndSettle();
-              await tester.tap(find.text('Flag card'));
-              await tester.pumpAndSettle();
-              await _act(
-                tester,
-                controller,
-                () => tester.tap(find.text('Flag for deletion')),
-              );
-            }
-            expect(controller.state.isDone, isTrue);
-            expect(
-              find.text(catchUp ? 'Session complete' : 'All caught up'),
-              findsOneWidget,
-            );
-            expect(find.text('Undo hide'), findsOneWidget);
-            expect(find.text('Undo last rating'), findsNothing);
-            // The label follows the undo record, even after feedback expires.
-            await tester.pump(const Duration(seconds: 4));
-            await tester.pumpAndSettle();
-            expect(find.text('Undo hide'), findsOneWidget);
-            await _act(
-              tester,
-              controller,
-              () => tester.tap(find.text('Undo hide')),
-            );
-            expect(controller.state.current?.id, 1);
-            expect(controller.state.showBack, isFalse);
-            expect(find.text('Show answer'), findsOneWidget);
-            expect(
-              await tester.runAsync(controller.store.hiddenCardIds),
-              isEmpty,
-            );
-            expect(await tester.runAsync(controller.store.flagOutbox), isEmpty);
-            expect(find.text('0 done'), findsNothing);
-            await tester.pumpWidget(const SizedBox.shrink());
-          },
-        );
-      }
-
-      testWidgets(
-        'rating after hide Undo keeps rating wording (catch-up: $catchUp)',
-        (tester) async {
+        testWidgets('$reason of the last card offers Undo on the last page '
+            '(catch-up: $catchUp)', (tester) async {
           final (:controller, api: _) = await _pumpStudy(
             tester,
             cards: 1,
             catchUp: catchUp,
           );
-          await _act(
-            tester,
-            controller,
-            () => controller.hideCurrent('dislike'),
+          if (reason == 'dislike') {
+            await tester.tap(find.text('Show answer'));
+            await tester.pumpAndSettle();
+            await _choose(tester, controller, ['Hide it until Sunday']);
+          } else {
+            await _choose(tester, controller, [
+              'Something’s wrong with it',
+              'Delete it',
+            ]);
+          }
+          expect(controller.state.isDone, isTrue);
+          expect(
+            find.text(catchUp ? 'Enough for today.' : 'Done for today.'),
+            findsOneWidget,
           );
-          await _act(tester, controller, controller.undo);
-          await _act(
-            tester,
-            controller,
-            () => tester.tap(find.text('Show answer')),
+          expect(
+            find.text(
+              reason == 'delete'
+                  ? 'Marked for deletion'
+                  : 'Hidden until Sunday review',
+            ),
+            findsOneWidget,
           );
-          await _act(tester, controller, () => tester.tap(find.text('Good')));
-          expect(find.text('Undo last rating'), findsOneWidget);
-          expect(find.text('Undo hide'), findsNothing);
-          await _act(
-            tester,
-            controller,
-            () => tester.tap(find.text('Undo last rating')),
-          );
+          expect(find.text('Undo'), findsOneWidget);
+          // Undo stays for as long as it works, after the notice has gone.
+          await tester.pump(const Duration(seconds: 4));
+          await tester.pumpAndSettle();
+          expect(find.text('Undo'), findsOneWidget);
+          await _act(tester, controller, () => tester.tap(find.text('Undo')));
+          expect(find.text('Undo'), findsNothing);
           expect(controller.state.current?.id, 1);
-          expect(find.text('0 done'), findsNothing);
-          expect(await tester.runAsync(controller.store.outbox), isEmpty);
-          expect(tester.takeException(), isNull);
+          expect(controller.state.showBack, isFalse);
+          expect(find.text('Show answer'), findsOneWidget);
+          expect(
+            await tester.runAsync(controller.store.hiddenCardIds),
+            isEmpty,
+          );
+          expect(await tester.runAsync(controller.store.flagOutbox), isEmpty);
+          expect(studyCount, findsNothing);
           await tester.pumpWidget(const SizedBox.shrink());
-        },
-      );
+        });
+      }
+
+      testWidgets('Undo after a hide was undone takes back the rating '
+          '(catch-up: $catchUp)', (tester) async {
+        final (:controller, api: _) = await _pumpStudy(
+          tester,
+          cards: 1,
+          catchUp: catchUp,
+        );
+        await _act(tester, controller, () => controller.hideCurrent('dislike'));
+        await _act(tester, controller, controller.undo);
+        await _act(
+          tester,
+          controller,
+          () => tester.tap(find.text('Show answer')),
+        );
+        await _act(tester, controller, () => tester.tap(find.text('Good')));
+        expect(
+          (await tester.runAsync(controller.store.outbox))!.single['card_id'],
+          1,
+        );
+        expect(find.text('Undo'), findsOneWidget);
+        await _act(tester, controller, () => tester.tap(find.text('Undo')));
+        expect(find.text('Undo'), findsNothing);
+        expect(controller.state.current?.id, 1);
+        expect(studyCount, findsNothing);
+        expect(await tester.runAsync(controller.store.outbox), isEmpty);
+        expect(tester.takeException(), isNull);
+        await tester.pumpWidget(const SizedBox.shrink());
+      });
     }
   });
 }

@@ -3816,10 +3816,17 @@ class ReviewController extends ChangeNotifier {
       _interactionGeneration++;
       // The user's local removal remains valid in its original namespace even
       // if a load or account change supersedes its presentation while waiting.
-      final result = await store.removeEntry(
-        u.clientId,
-        ownerScope: ownerScope,
-      );
+      final ({bool removed, int remaining}) result;
+      try {
+        result = await store.removeEntry(u.clientId, ownerScope: ownerScope);
+      } on LocalOutboxWriteException {
+        // The rating is still saved, so it can still be taken back.
+        if (undoCurrent()) {
+          _undoHistory.add(u);
+          _showFlagNotice('Couldn’t undo. Try again.');
+        }
+        return;
+      }
       if (!undoCurrent()) return;
       if (!result.removed) {
         _showFlagNotice('Synced reviews cannot be undone');

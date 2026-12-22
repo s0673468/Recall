@@ -5,14 +5,16 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fsrs/fsrs.dart' show Rating;
 
-import 'package:health_anki_flutter/core/widgets/recall_surfaces.dart';
+import 'package:health_anki_flutter/core/widgets/book/running_head.dart';
 import 'package:health_anki_flutter/features/review/application/review_controller.dart';
 import 'package:health_anki_flutter/features/review/application/review_state.dart';
 import 'package:health_anki_flutter/features/review/data/models.dart';
 import 'package:health_anki_flutter/features/review/presentation/screens/study_screen.dart';
+import 'package:health_anki_flutter/features/review/presentation/widgets/study_pad.dart';
 import 'package:house_style/house_style.dart';
 
 import 'support/recall_test_harness.dart';
+import 'support/study_page.dart';
 
 // Presentation fixture only: no account or service is accessed.
 class _Controller extends ChangeNotifier implements ReviewController {
@@ -98,110 +100,124 @@ Future<void> _capture(WidgetTester tester, String name) async {
 }
 
 void main() {
+  // Real letters, so what fits and what moves is what he would see.
   setUpAll(() async {
+    await loadStudyFonts();
     if (!Platform.environment.containsKey('RECALL_REVIEW_CAPTURE')) return;
-    await (FontLoader('packages/house_style/${HsType.family}')
-          ..addFont(
-            rootBundle.load('packages/house_style/fonts/DMSans-Regular.ttf'),
-          )
-          ..addFont(
-            rootBundle.load('packages/house_style/fonts/DMSans-Medium.ttf'),
-          )
-          ..addFont(
-            rootBundle.load('packages/house_style/fonts/DMSans-SemiBold.ttf'),
-          ))
-        .load();
     await (FontLoader(
       'MaterialIcons',
     )..addFont(rootBundle.load('fonts/MaterialIcons-Regular.otf'))).load();
   });
-  for (final (width, scale) in [(360.0, 1.0), (390.0, 1.0), (320.0, 2.0)]) {
-    testWidgets(
-      'Undo and rating bounds stay fixed on reveal at ${width}dp ${scale}x',
-      (tester) async {
-        tester.view.physicalSize = Size(width, 780);
-        tester.view.devicePixelRatio = 1;
-        addTearDown(tester.view.resetPhysicalSize);
-        addTearDown(tester.view.resetDevicePixelRatio);
 
-        final controller = _Controller()
-          ..intervals = const {
-            Rating.again: Duration(minutes: 10),
-            Rating.hard: Duration(hours: 1, minutes: 30),
-            Rating.good: Duration(days: 3),
-            Rating.easy: Duration(days: 40),
-          };
-        controller.state = controller.state.copyWith(
-          deckFilter: 1,
-          decks: const [DeckRow(deckId: 1, name: 'Geometry practice')],
-          index: 1,
-        );
-        addTearDown(controller.dispose);
+  const second = 'A longer second question that wraps on a phone.';
 
-        await tester.pumpWidget(
-          MaterialApp(
-            theme: buildHouseTheme(),
-            builder: (context, child) => MediaQuery(
-              data: MediaQuery.of(
-                context,
-              ).copyWith(textScaler: TextScaler.linear(scale)),
-              child: child!,
-            ),
-            home: Scaffold(
-              body: Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: HsLayout.pageMargin,
-                ),
-                child: StudyScreen(
-                  controller: controller,
-                  nativeIos: false,
-                  onOpenSettings: () {},
-                ),
-              ),
-            ),
+  Future<_Controller> pumpStudy(
+    WidgetTester tester, {
+    required Size size,
+    required double scale,
+    int index = 0,
+    bool places = false,
+  }) async {
+    tester.view.physicalSize = size;
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final controller = _Controller();
+    controller.state = controller.state.copyWith(index: index);
+    addTearDown(controller.dispose);
+    final study = StudyScreen(controller: controller, nativeIos: false);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildHouseTheme(),
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(
+            context,
+          ).copyWith(textScaler: TextScaler.linear(scale)),
+          child: child!,
+        ),
+        home: RepaintBoundary(
+          key: const Key('study_capture'),
+          child: Scaffold(
+            body: places
+                ? RecallPlaces(
+                    labels: const ['Study', 'Read', 'Stats'],
+                    index: 0,
+                    onSelect: (_) {},
+                    child: study,
+                  )
+                : study,
           ),
-        );
-        await tester.pumpAndSettle();
-
-        final undo = find.byKey(const Key('recall_study_undo'));
-        final ratings = [
-          for (final label in ['Again', 'Hard', 'Good', 'Easy'])
-            find.widgetWithText(FilledButton, label, skipOffstage: false),
-        ];
-        final like = find.byKey(const Key('recall_flag_like'));
-        final dislike = find.byKey(const Key('recall_flag_dislike'));
-        expect(like, findsNothing);
-        expect(dislike, findsNothing);
-        final reveal = find.text('Show answer');
-        await tester.ensureVisible(reveal);
-        await tester.pumpAndSettle();
-        final undoBefore = tester.getRect(undo);
-        final ratingsBefore = ratings.map(tester.getRect).toList();
-        expect(tester.widget<IconButton>(undo).onPressed, isNotNull);
-        expect(find.text('Good').hitTestable(), findsNothing);
-
-        await tester.tap(reveal);
-        await tester.pumpAndSettle();
-
-        expect(controller.state.showBack, isTrue);
-        expect(like, findsOneWidget);
-        expect(dislike, findsOneWidget);
-        expect(tester.getRect(undo), undoBefore);
-        expect(ratings.map(tester.getRect), orderedEquals(ratingsBefore));
-        expect(tester.getSize(undo).shortestSide, greaterThanOrEqualTo(48));
-        for (final rating in ratings) {
-          expect(tester.getSize(rating).shortestSide, greaterThanOrEqualTo(48));
-        }
-        await tester.ensureVisible(find.text('Easy'));
-        await tester.pumpAndSettle();
-        expect(
-          ratings.every((rating) => rating.hitTestable().evaluate().isNotEmpty),
-          isTrue,
-        );
-        expect(tester.takeException(), isNull);
-        await tester.pumpWidget(const SizedBox.shrink());
-      },
+        ),
+      ),
     );
+    await tester.pumpAndSettle();
+    return controller;
+  }
+
+  final undo = find.widgetWithText(TextButton, 'Undo');
+  final menu = find.byTooltip('More options');
+
+  for (final (width, scale) in [(360.0, 1.0), (390.0, 1.0), (320.0, 2.0)]) {
+    testWidgets('Good takes the place of Show answer and nothing else moves at '
+        '${width}dp ${scale}x', (tester) async {
+      final controller = await pumpStudy(
+        tester,
+        size: Size(width, 780),
+        scale: scale,
+        index: 1,
+      );
+      controller.intervals = const {
+        Rating.again: Duration(minutes: 10),
+        Rating.hard: Duration(hours: 1, minutes: 30),
+        Rating.good: Duration(days: 3),
+        Rating.easy: Duration(days: 40),
+      };
+      final others = [
+        for (final word in ['Again', 'Hard', 'Easy']) studyKey(word),
+      ];
+      List<Rect> still() => [
+        for (final part in [undo, menu, find.text(second), ...others])
+          tester.getRect(part),
+      ];
+      final before = still();
+      final reveal = tester.getRect(studyKey('Show answer'));
+      expect(tester.widget<TextButton>(undo).onPressed, isNotNull);
+      expect(find.text('Good'), findsNothing);
+      for (final key in others) {
+        expect(key.hitTestable(), findsNothing);
+      }
+
+      await tester.tap(find.text('Show answer'));
+      await tester.pumpAndSettle();
+
+      expect(controller.state.showBack, isTrue);
+      expect(find.text('Show answer'), findsNothing);
+      expect(still(), before);
+      final good = tester.getRect(studyKey('Good'));
+      expect(reveal.expandToInclude(good), reveal);
+      // One row: the thumb that opened the answer already rests on Good.
+      if (scale == 1) expect(good.contains(reveal.center), isTrue);
+      expect(tester.getSize(undo).shortestSide, greaterThanOrEqualTo(48));
+      expect(tester.getSize(menu).shortestSide, greaterThanOrEqualTo(48));
+      for (final key in [...others, studyKey('Good')]) {
+        expect(tester.getSize(key).shortestSide, greaterThanOrEqualTo(48));
+        expect(key.hitTestable(), findsOneWidget);
+      }
+      // Only the four words: never how long until he sees the card again.
+      expect(
+        tester
+            .widgetList<Text>(
+              find.descendant(
+                of: find.byType(StudyPad),
+                matching: find.byType(Text),
+              ),
+            )
+            .map((word) => word.data),
+        unorderedEquals(['Again', 'Hard', 'Good', 'Easy']),
+      );
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
   }
 
   for (final (size, scale) in [
@@ -210,191 +226,139 @@ void main() {
     (const Size(360, 740), 2.0),
   ]) {
     testWidgets(
-      '${size.width}dp ${scale}x keeps controls, count and card bounds stable between frames',
+      '${size.width}dp ${scale}x keeps head, question and keys stable between frames',
       (tester) async {
-        tester.view.physicalSize = size;
-        tester.view.devicePixelRatio = 1;
-        addTearDown(tester.view.resetPhysicalSize);
-        addTearDown(tester.view.resetDevicePixelRatio);
-        final controller = _Controller();
-        addTearDown(controller.dispose);
-        await tester.pumpWidget(
-          MaterialApp(
-            theme: buildHouseTheme(),
-            home: RepaintBoundary(
-              key: const Key('study_capture'),
-              child: MediaQuery(
-                data: MediaQueryData(
-                  size: size,
-                  textScaler: TextScaler.linear(scale),
-                ),
-                child: Scaffold(
-                  body: Padding(
-                    padding: const EdgeInsets.all(16),
-                    child: StudyScreen(
-                      controller: controller,
-                      nativeIos: false,
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ),
-        );
-        await tester.pumpAndSettle();
-        final card = find.byKey(const Key('recall_study_card'));
-        final frame = tester.getRect(card);
-        final like = find.byKey(const Key('recall_flag_like'));
-        final dislike = find.byKey(const Key('recall_flag_dislike'));
-        final undo = find.byKey(const Key('recall_study_undo'));
-        expect(undo, findsOneWidget);
-        expect(tester.widget<IconButton>(undo).onPressed, isNull);
-        expect(like, findsNothing);
-        expect(dislike, findsNothing);
-        await _capture(tester, '${size.width.toInt()}-${scale}x-front');
+        final controller = await pumpStudy(tester, size: size, scale: scale);
+        final name = '${size.width.toInt()}-${scale}x';
+        final pad = find.byType(StudyPad);
+        final question = find.text('First question');
+        List<Rect> frame() => [
+          for (final part in [menu, pad, question]) tester.getRect(part),
+        ];
+        final before = frame();
+        expect(undo, findsNothing);
+        await _capture(tester, '$name-front');
 
         controller.flip();
         await tester.pump();
         expect(find.text('First answer'), findsOneWidget);
-        expect(tester.getRect(card), frame);
-        expect(like.hitTestable(), findsOneWidget);
-        expect(dislike.hitTestable(), findsOneWidget);
-        expect(
-          tester.getRect(like).right,
-          lessThanOrEqualTo(tester.getRect(dislike).left),
-        );
-        expect(tester.getSize(like).shortestSide, greaterThanOrEqualTo(48));
-        await tester.tap(like);
-        await tester.pump();
-        expect(find.byIcon(Icons.thumb_up), findsOneWidget);
-        expect(find.text('0 done'), findsNothing);
+        expect(frame(), before);
+        await tester.pumpAndSettle();
+        await tester.tap(await findInStudyMenu(tester, 'Like this card'));
+        await tester.pumpAndSettle();
+        expect(controller.currentLiked, isTrue);
+        expect(studyCount, findsNothing);
         expect(find.text('Liked · saved for Sunday review'), findsOneWidget);
-        expect(tester.getRect(card), frame);
-        await _capture(tester, '${size.width.toInt()}-${scale}x-liked');
+        expect(frame(), before);
+        await _capture(tester, '$name-liked');
 
         controller.showNotice('Synced reviews cannot be undone');
         for (final elapsed in [0, 16, 50, 120, 250]) {
           await tester.pump(Duration(milliseconds: elapsed));
-          expect(find.text('0 done'), findsNothing);
-          expect(tester.getRect(card), frame);
+          expect(studyCount, findsNothing);
+          expect(frame(), before);
         }
         controller.showNotice(null);
+        await tester.pumpAndSettle();
+        expect(frame(), before);
+
+        // The next question lies in its place from the first frame. The old
+        // page may still be turning away over it, but only as a picture.
         await controller.rate(Rating.good);
+        final semantics = tester.ensureSemantics();
+        final next = find.text(second);
+        Rect? place;
         for (final elapsed in [0, 16, 50, 120, 250]) {
           await tester.pump(Duration(milliseconds: elapsed));
-          expect(find.text('First answer', skipOffstage: false), findsNothing);
+          expect(next, findsOneWidget);
+          expect(tester.getRect(next), place ??= tester.getRect(next));
+          expect(question.hitTestable(), findsNothing);
+          expect(find.semantics.byLabel('First question'), findsNothing);
+          expect(find.semantics.byLabel('First answer'), findsNothing);
+          expect(find.semantics.byLabel(second), findsOne);
+          expect(find.text('Second answer', skipOffstage: false), findsNothing);
+          expect(studyCount, findsNothing);
           expect(
-            find.text('First question', skipOffstage: false),
-            findsNothing,
+            [tester.getRect(menu), tester.getRect(pad)],
+            [before[0], before[1]],
           );
-          expect(
-            find.text('A longer second question that wraps on a phone.'),
-            findsOneWidget,
-          );
-          expect(find.text('1 done'), findsNothing);
-          expect(tester.getRect(card), frame);
         }
-        expect(tester.widget<IconButton>(undo).onPressed, isNotNull);
+        semantics.dispose();
+        expect(find.text('First question', skipOffstage: false), findsNothing);
+        expect(find.text('First answer', skipOffstage: false), findsNothing);
+        expect(tester.widget<TextButton>(undo).onPressed, isNotNull);
         expect(tester.takeException(), isNull);
-        await _capture(tester, '${size.width.toInt()}-${scale}x-next');
+        await _capture(tester, '$name-next');
         await tester.pumpWidget(const SizedBox());
       },
     );
   }
 
-  for (final (width, scale) in [(360.0, 1.0), (320.0, 2.0)]) {
-    testWidgets(
-      'thumbs appearing on reveal leave Undo and More options in place at '
-      '${width}dp ${scale}x',
-      (tester) async {
-        tester.view.physicalSize = Size(width, 780);
-        tester.view.devicePixelRatio = 1;
-        addTearDown(tester.view.resetPhysicalSize);
-        addTearDown(tester.view.resetDevicePixelRatio);
-        final controller = _Controller();
-        addTearDown(controller.dispose);
-        await tester.pumpWidget(
-          MaterialApp(
-            theme: buildHouseTheme(),
-            builder: (context, child) => MediaQuery(
-              data: MediaQuery.of(
-                context,
-              ).copyWith(textScaler: TextScaler.linear(scale)),
-              child: child!,
-            ),
-            home: Scaffold(
-              body: StudyScreen(controller: controller, nativeIos: false),
-            ),
-          ),
-        );
-        await tester.pumpAndSettle();
-        final undo = find.byKey(const Key('recall_study_undo'));
-        final menu = find.byTooltip('More options');
-        final before = [tester.getRect(undo), tester.getRect(menu)];
-        expect(find.byKey(const Key('recall_flag_like')), findsNothing);
+  group('running head', () {
+    final words = [
+      for (final label in ['Study', 'Read', 'Stats'])
+        find.widgetWithText(InkWell, label),
+    ];
 
+    // Larger text than this does move them: see study_page_safety_test.
+    for (final (width, scale) in [(360.0, 1.0), (412.0, 1.3)]) {
+      testWidgets('Undo appearing and going leaves the head in place at '
+          '${width}dp ${scale}x', (tester) async {
+        final controller = await pumpStudy(
+          tester,
+          size: Size(width, 780),
+          scale: scale,
+          places: true,
+        );
+        List<Rect> head() => [
+          for (final part in [...words, menu]) tester.getRect(part),
+        ];
+        final before = head();
+        expect(undo, findsNothing);
         controller.flip();
         await tester.pumpAndSettle();
-        expect(find.byKey(const Key('recall_flag_like')), findsOneWidget);
-        expect([tester.getRect(undo), tester.getRect(menu)], before);
-        expect(tester.takeException(), isNull);
-        await tester.pumpWidget(const SizedBox());
-      },
-    );
-  }
-
-  for (final (width, scale, stacked) in [
-    (412.0, 1.0, false),
-    (320.0, 1.0, true),
-    (412.0, 2.0, true),
-  ]) {
-    testWidgets(
-      'the study title shares its row with the actions only when it fits at '
-      '${width}dp ${scale}x',
-      (tester) async {
-        tester.view.physicalSize = Size(width, 780);
-        tester.view.devicePixelRatio = 1;
-        addTearDown(tester.view.resetPhysicalSize);
-        addTearDown(tester.view.resetDevicePixelRatio);
-        final controller = _Controller();
-        addTearDown(controller.dispose);
-        await tester.pumpWidget(
-          MaterialApp(
-            theme: buildHouseTheme(),
-            builder: (context, child) => MediaQuery(
-              data: MediaQuery.of(
-                context,
-              ).copyWith(textScaler: TextScaler.linear(scale)),
-              child: child!,
-            ),
-            home: Scaffold(
-              body: StudyScreen(
-                controller: controller,
-                nativeIos: false,
-                onOpenSettings: () {},
-              ),
-            ),
-          ),
-        );
+        expect(head(), before);
+        await controller.rate(Rating.good);
         await tester.pumpAndSettle();
-        final title = tester.getRect(
-          find.byKey(const Key('recall_study_title')),
-        );
-        final menu = tester.getRect(find.byTooltip('More options'));
-        expect(menu.top >= title.bottom, stacked);
-        if (!stacked) {
-          // Settings stays beside the menu instead of floating left of the
-          // empty thumb slots.
-          final settings = tester.getRect(find.byType(RecallSettingsButton));
-          final undo = tester.getRect(
-            find.byKey(const Key('recall_study_undo')),
-          );
-          expect(settings.left, greaterThanOrEqualTo(undo.right));
-          expect(settings.right, lessThanOrEqualTo(menu.left));
-        }
+        expect(undo, findsOneWidget);
+        expect(head(), before);
         expect(tester.takeException(), isNull);
         await tester.pumpWidget(const SizedBox());
-      },
-    );
-  }
+      });
+    }
+
+    for (final (width, scale) in [
+      (412.0, 1.0),
+      (360.0, 1.0),
+      (412.0, 2.0),
+      (320.0, 2.0),
+    ]) {
+      testWidgets(
+        'the places, Undo and the menu share one line at ${width}dp ${scale}x',
+        (tester) async {
+          await pumpStudy(
+            tester,
+            size: Size(width, 780),
+            scale: scale,
+            index: 1,
+            places: true,
+          );
+          final line = [
+            for (final part in [...words, undo, menu]) tester.getRect(part),
+          ];
+          expect(line.first.left, greaterThanOrEqualTo(0));
+          expect(line.last.right, lessThanOrEqualTo(width));
+          for (final (index, part) in line.indexed) {
+            expect(part.shortestSide, greaterThanOrEqualTo(48));
+            expect(part.center.dy, moreOrLessEquals(line.first.center.dy));
+            if (index > 0) {
+              expect(part.left, greaterThanOrEqualTo(line[index - 1].right));
+            }
+          }
+          expect(tester.takeException(), isNull);
+          await tester.pumpWidget(const SizedBox());
+        },
+      );
+    }
+  });
 }

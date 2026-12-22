@@ -12,6 +12,7 @@ import 'package:health_anki_flutter/features/review/data/models.dart';
 import 'package:health_anki_flutter/features/review/presentation/screens/study_screen.dart';
 
 import 'support/recall_test_harness.dart';
+import 'support/study_page.dart';
 
 final _now = DateTime.utc(2026, 8, 5, 12);
 
@@ -196,11 +197,10 @@ void main() {
       );
       expect(find.text('Show answer'), findsOneWidget);
       expect(find.textContaining('clears it by'), findsNothing);
-      await tester.tap(find.byTooltip('More options'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Session options'));
-      await tester.pumpAndSettle();
-      expect(find.textContaining('2 due cards'), findsNothing);
+      expect(studyCount, findsNothing);
+      await openStudyMenu(tester);
+      expect(find.text('Review all due cards'), findsOneWidget);
+      expect(studyCount, findsNothing);
     });
 
     for (final count in [

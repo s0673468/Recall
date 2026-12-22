@@ -82,54 +82,62 @@ class _HeldSnapshotPlatform extends InMemorySharedPreferencesStore {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUp(() => SharedPreferences.setMockInitialValues({}));
-  test('snapshot readiness waits for the original platform ACK before offline refresh', () async {
-    final previous = SharedPreferencesStorePlatform.instance;
-    final native = _HeldSnapshotPlatform();
-    SharedPreferences.resetStatic();
-    SharedPreferencesStorePlatform.instance = native;
-    try {
-      await withGeneratedFlow((transport, controller, store) async {
-        try {
-          await controller.load();
-          await native.entered.future.timeout(const Duration(seconds: 5));
-          var ready = false;
-          final readiness = syntheticNativeAwaitOnlineSnapshot(store).then((_) {
-            ready = true;
-          });
-          await Future<void>.value();
-          expect(ready, isFalse);
-          expect(native.acknowledged, isFalse);
-          native.open();
-          await readiness.timeout(const Duration(seconds: 5));
-          expect(native.acknowledged, isTrue);
-          expect(await store.loadSnapshot(), isNotNull);
-          transport.offlineReads = true;
-          await controller.refresh();
-          await syntheticNativePhaseOneRatingActions(controller);
-          await controller.syncPending();
-          expect(controller.state.current?.id, 2);
-          expect((await store.outbox()).length, 1);
-          expect(await store.loadSnapshot(), isNotNull);
-        } finally {
-          native.open();
-        }
-      });
-    } finally {
-      native.open();
-      SharedPreferencesStorePlatform.instance = previous;
+  test(
+    'snapshot readiness waits for the original platform ACK before offline refresh',
+    () async {
+      final previous = SharedPreferencesStorePlatform.instance;
+      final native = _HeldSnapshotPlatform();
       SharedPreferences.resetStatic();
-    }
-  });
-  test('actual default controller load includes generated ML deck without explicit selection', () async {
-    await withGeneratedFlow((transport, controller, store) async {
-      await controller.load();
-      expect(controller.state.error, isNull);
-      expect(controller.state.offline, isFalse);
-      expect(controller.state.queue.length, 20);
-      expect(controller.state.current?.id, 1);
-      expect(await store.outbox(), isEmpty);
-    });
-  });
+      SharedPreferencesStorePlatform.instance = native;
+      try {
+        await withGeneratedFlow((transport, controller, store) async {
+          try {
+            await controller.load();
+            await native.entered.future.timeout(const Duration(seconds: 5));
+            var ready = false;
+            final readiness = syntheticNativeAwaitOnlineSnapshot(store).then((
+              _,
+            ) {
+              ready = true;
+            });
+            await Future<void>.value();
+            expect(ready, isFalse);
+            expect(native.acknowledged, isFalse);
+            native.open();
+            await readiness.timeout(const Duration(seconds: 5));
+            expect(native.acknowledged, isTrue);
+            expect(await store.loadSnapshot(), isNotNull);
+            transport.offlineReads = true;
+            await controller.refresh();
+            await syntheticNativePhaseOneRatingActions(controller);
+            await controller.syncPending();
+            expect(controller.state.current?.id, 2);
+            expect((await store.outbox()).length, 1);
+            expect(await store.loadSnapshot(), isNotNull);
+          } finally {
+            native.open();
+          }
+        });
+      } finally {
+        native.open();
+        SharedPreferencesStorePlatform.instance = previous;
+        SharedPreferences.resetStatic();
+      }
+    },
+  );
+  test(
+    'actual default controller load includes generated ML deck without explicit selection',
+    () async {
+      await withGeneratedFlow((transport, controller, store) async {
+        await controller.load();
+        expect(controller.state.error, isNull);
+        expect(controller.state.offline, isFalse);
+        expect(controller.state.queue.length, 20);
+        expect(controller.state.current?.id, 1);
+        expect(await store.outbox(), isEmpty);
+      });
+    },
+  );
   test(
     'original phase1 actions keep one acknowledged event and advance once',
     () async {
@@ -168,67 +176,76 @@ void main() {
       expect(controller.state.reviewedThisSession, 1);
     });
   });
-  test('real RecallApi parses filtered due rows and generated deck count responses', () async {
-    await withGeneratedFlow((transport, controller, store) async {
-      final queue = await controller.api.fetchQueue(includedDeckIds: {1});
-      expect(queue.length, 20);
-      expect(queue.first.id, 1);
-      expect(queue.last.id, 20);
-      final counts = await controller.api.fetchDeckCounts();
-      expect(counts[1]?.due, 20);
-      expect(counts[1]?.neu, 0);
-      expect(transport.counts['cards_due'], greaterThanOrEqualTo(2));
-    });
-  });
-  test('real RecallApi sees structured offline and lost ACK errors then parses idempotent success', () async {
-    await withGeneratedFlow((transport, controller, store) async {
-      final event = <String, dynamic>{
-        ...syntheticPendingReview(0),
-        'card_id': 1,
-        'guid': 'synthetic-card-1',
-        'client_id': 'invented-request-metadata-event',
-      };
-      await expectLater(
-        controller.api.applyReview(event),
-        throwsA(isA<PostgrestException>()),
+  test(
+    'real RecallApi parses filtered due rows and generated deck count responses',
+    () async {
+      await withGeneratedFlow((transport, controller, store) async {
+        final queue = await controller.api.fetchQueue(includedDeckIds: {1});
+        expect(queue.length, 20);
+        expect(queue.first.id, 1);
+        expect(queue.last.id, 20);
+        final counts = await controller.api.fetchDeckCounts();
+        expect(counts[1]?.due, 20);
+        expect(counts[1]?.neu, 0);
+        expect(transport.counts['cards_due'], greaterThanOrEqualTo(2));
+      });
+    },
+  );
+  test(
+    'real RecallApi sees structured offline and lost ACK errors then parses idempotent success',
+    () async {
+      await withGeneratedFlow((transport, controller, store) async {
+        final event = <String, dynamic>{
+          ...syntheticPendingReview(0),
+          'card_id': 1,
+          'guid': 'synthetic-card-1',
+          'client_id': 'invented-request-metadata-event',
+        };
+        await expectLater(
+          controller.api.applyReview(event),
+          throwsA(isA<PostgrestException>()),
+        );
+        expect(transport.offlineAttempts, 1);
+        expect(transport.accepted, isEmpty);
+        transport.onlineWrites = true;
+        transport.loseNextAck = true;
+        await expectLater(
+          controller.api.applyReview(event),
+          throwsA(isA<PostgrestException>()),
+        );
+        expect(transport.accepted.length, 1);
+        expect(await controller.api.applyReview(event), 9001);
+        expect(transport.onlineAttempts, 2);
+        expect(transport.accepted.length, 1);
+        expect(transport.receivedHashes, [
+          transport.eventHash('invented-request-metadata-event'),
+          transport.eventHash('invented-request-metadata-event'),
+        ]);
+      });
+    },
+  );
+  test(
+    'actual generated helper refuses unsupported HEAD rather than yielding empty JSON',
+    () async {
+      final transport = SyntheticNativeOfflineHttp(
+        List.generate(20, (i) => syntheticCard(i + 1)),
+        'invented-owner-hash',
       );
-      expect(transport.offlineAttempts, 1);
-      expect(transport.accepted, isEmpty);
-      transport.onlineWrites = true;
-      transport.loseNextAck = true;
+      final uri = Uri.https('recall-bench.invalid', '/rest/v1/cards', {
+        'select': '*',
+        'state': 'neq.0',
+        'deleted': 'eq.false',
+        'suspended': 'eq.false',
+        'order': 'due.asc.nullslast,id.asc.nullslast',
+        'notes.deck_id': 'in.(1)',
+      });
       await expectLater(
-        controller.api.applyReview(event),
-        throwsA(isA<PostgrestException>()),
+        transport.respond(http.Request('HEAD', uri)),
+        throwsStateError,
       );
-      expect(transport.accepted.length, 1);
-      expect(await controller.api.applyReview(event), 9001);
-      expect(transport.onlineAttempts, 2);
-      expect(transport.accepted.length, 1);
-      expect(transport.receivedHashes, [
-        transport.eventHash('invented-request-metadata-event'),
-        transport.eventHash('invented-request-metadata-event'),
-      ]);
-    });
-  });
-  test('actual generated helper refuses unsupported HEAD rather than yielding empty JSON', () async {
-    final transport = SyntheticNativeOfflineHttp(
-      List.generate(20, (i) => syntheticCard(i + 1)),
-      'invented-owner-hash',
-    );
-    final uri = Uri.https('recall-bench.invalid', '/rest/v1/cards', {
-      'select': '*',
-      'state': 'neq.0',
-      'deleted': 'eq.false',
-      'suspended': 'eq.false',
-      'order': 'due.asc.nullslast,id.asc.nullslast',
-      'notes.deck_id': 'in.(1)',
-    });
-    await expectLater(
-      transport.respond(http.Request('HEAD', uri)),
-      throwsStateError,
-    );
-    final response = await transport.respond(http.Request('GET', uri));
-    expect(response.statusCode, 200);
-    expect(transport.counts['cards_due'], 1);
-  });
+      final response = await transport.respond(http.Request('GET', uri));
+      expect(response.statusCode, 200);
+      expect(transport.counts['cards_due'], 1);
+    },
+  );
 }

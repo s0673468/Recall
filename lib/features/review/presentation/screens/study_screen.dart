@@ -55,7 +55,9 @@ class StudyScreen extends StatefulWidget {
 }
 
 class _StudyScreenState extends State<StudyScreen> {
-  final _reading = GlobalKey<StudyReadingActionState>();
+  /// The link under the answer on the page now open. The page being turned
+  /// away still holds its own, so every page gets a new one.
+  ({Object page, GlobalKey<StudyReadingActionState> key})? _reading;
   final _explainerScroll = ScrollController();
 
   /// The page beside the card on a spread, and the card it was opened from.
@@ -131,6 +133,7 @@ class _StudyScreenState extends State<StudyScreen> {
     FocusNode node,
     KeyEvent event, {
     required bool reading,
+    required bool revealed,
     required ValueChanged<Rating>? onRate,
   }) {
     final keyboard = HardwareKeyboard.instance;
@@ -161,23 +164,26 @@ class _StudyScreenState extends State<StudyScreen> {
       _undo();
       return KeyEventResult.handled;
     }
-    final state = controller.state;
     if (onRate == null) return KeyEventResult.ignored;
+    // [revealed] is what the page shows. A key that comes before the answer is
+    // drawn belongs to the question, so it can never rate what he hasn't seen.
+    final waiting = controller.state.showBack != revealed;
     if (key == LogicalKeyboardKey.space) {
       // A focused button owns Space for activation. Only the study surface
       // consumes the review shortcut, preventing the default scroll action.
       if (!node.hasPrimaryFocus) return KeyEventResult.ignored;
+      if (waiting) return KeyEventResult.handled;
       if (reading) {
         _scrollBeside();
-      } else if (state.showBack) {
+      } else if (revealed) {
         onRate(Rating.good);
       } else {
         controller.flip();
       }
     } else if (_ratings[key] case final rating?) {
-      onRate(rating);
-    } else if (key == LogicalKeyboardKey.keyR && state.showBack) {
-      _reading.currentState?.openFirst();
+      if (!waiting) onRate(rating);
+    } else if (key == LogicalKeyboardKey.keyR && revealed) {
+      _reading?.key.currentState?.openFirst();
     } else if (key == LogicalKeyboardKey.escape && reading) {
       _closeBeside();
     } else {
@@ -303,25 +309,34 @@ class _StudyScreenState extends State<StudyScreen> {
           ? ('end', _endpaper(s))
           : ('session', _session(s, card, spread: spread, onRate: rate));
 
-      return Focus(
-        autofocus: true,
-        onKeyEvent: (node, event) => _onKey(
-          node,
-          event,
-          reading: reading,
-          onRate: card == null ? null : rate,
-        ),
-        child: Builder(
-          builder: (focusContext) => Listener(
-            behavior: HitTestBehavior.opaque,
-            // A click back into Study restores its shortcuts without
-            // revealing. Web text fields unfocus on pointer-down outside their
-            // input, so take focus afterward.
-            onPointerUp: (_) => Focus.of(focusContext).requestFocus(),
-            child: PageTurn(
-              pageKey: place,
-              putBack: _putBack && place == 'session',
-              child: page,
+      // On a spread Back closes the explainer first, as it does on one page.
+      final here = (RecallPlaces.maybeOf(context)?.index ?? 0) == 0;
+      return PopScope(
+        canPop: !(reading && here),
+        onPopInvokedWithResult: (didPop, _) {
+          if (!didPop && reading && here) _closeBeside();
+        },
+        child: Focus(
+          autofocus: true,
+          onKeyEvent: (node, event) => _onKey(
+            node,
+            event,
+            reading: reading,
+            revealed: s.showBack,
+            onRate: card == null ? null : rate,
+          ),
+          child: Builder(
+            builder: (focusContext) => Listener(
+              behavior: HitTestBehavior.opaque,
+              // A click back into Study restores its shortcuts without
+              // revealing. Web text fields unfocus on pointer-down outside their
+              // input, so take focus afterward.
+              onPointerUp: (_) => Focus.of(focusContext).requestFocus(),
+              child: PageTurn(
+                pageKey: place,
+                putBack: _putBack && place == 'session',
+                child: page,
+              ),
             ),
           ),
         ),
@@ -335,6 +350,8 @@ class _StudyScreenState extends State<StudyScreen> {
     required bool spread,
     required ValueChanged<Rating> onRate,
   }) {
+    final turn = (card.id, s.reviewedThisSession);
+    if (_reading?.page != turn) _reading = (page: turn, key: GlobalKey());
     final linked =
         s.showBack &&
         widget.api != null &&
@@ -356,7 +373,7 @@ class _StudyScreenState extends State<StudyScreen> {
       readingAction: !linked
           ? null
           : StudyReadingAction(
-              key: _reading,
+              key: _reading!.key,
               store: widget.store,
               api: widget.api!,
               tags: card.tags,
@@ -381,11 +398,7 @@ class _StudyScreenState extends State<StudyScreen> {
             child: Stack(
               fit: StackFit.expand,
               children: [
-                PageTurn(
-                  pageKey: (card.id, s.reviewedThisSession),
-                  putBack: _putBack,
-                  child: page,
-                ),
+                PageTurn(pageKey: turn, putBack: _putBack, child: page),
                 if (spread)
                   IgnorePointer(
                     child: PageEdges(
@@ -393,16 +406,10 @@ class _StudyScreenState extends State<StudyScreen> {
                       left: s.remaining,
                     ),
                   ),
-                if (notice != null)
-                  Positioned(
-                    left: 0,
-                    right: 0,
-                    bottom: 0,
-                    child: _Notice(notice),
-                  ),
               ],
             ),
           ),
+          if (notice != null) _Notice(notice),
           StudyPad(
             revealed: s.showBack,
             enabled: !controller.rateInFlight,

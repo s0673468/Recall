@@ -80,7 +80,7 @@ void main() {
     },
   );
 
-  testWidgets('tapping Retry on a corrupt outbox shows the recovery message', (
+  testWidgets('Try again on a corrupt outbox shows the recovery message', (
     tester,
   ) async {
     SharedPreferences.setMockInitialValues({_outboxKey: _corrupt});
@@ -96,7 +96,7 @@ void main() {
     expect(find.text(_recoveryMessage), findsOneWidget);
 
     await tester.runAsync(() async {
-      await tester.tap(find.text('Retry'));
+      await tester.tap(find.text('Try again'));
       // Let the async refresh settle; an escaped error fails the test.
       await Future<void>.delayed(const Duration(milliseconds: 50));
     });

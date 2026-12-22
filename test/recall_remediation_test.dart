@@ -250,7 +250,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('All caught up'), findsOneWidget);
+      expect(find.text('Done for today.'), findsOneWidget);
       expect(find.text('Vector geometry primer'), findsOneWidget);
       await tester.tap(find.text('Vector geometry primer'));
       await tester.pumpAndSettle();

@@ -43,15 +43,16 @@ class _StudyPadState extends State<StudyPad>
     vsync: this,
     duration: const Duration(milliseconds: 200),
     value: widget.revealed ? 1 : 0,
+    // Also counts the moment in which a second tap is ignored, so it runs at
+    // full length when motion is reduced; then the keys just don't move.
+    animationBehavior: AnimationBehavior.preserve,
   );
 
   @override
   void didUpdateWidget(StudyPad old) {
     super.didUpdateWidget(old);
     if (old.revealed == widget.revealed) return;
-    if (HouseMotion.isDisabled(context)) {
-      _motion.value = widget.revealed ? 1 : 0;
-    } else if (widget.revealed) {
+    if (widget.revealed) {
       _motion.forward();
     } else {
       _motion.reverse();
@@ -64,8 +65,8 @@ class _StudyPadState extends State<StudyPad>
     super.dispose();
   }
 
-  /// A second tap that lands while the keys are still moving was meant for the
-  /// key that was there before, so it never rates or reveals by accident.
+  /// A second tap this soon was meant for the key that was there before, so it
+  /// never rates or reveals by accident.
   void _press(VoidCallback action) {
     if (_motion.isAnimating) return;
     action();
@@ -106,6 +107,7 @@ class _StudyPadState extends State<StudyPad>
     final spread = BookLayout.isSpread(context);
     final scale = MediaQuery.textScalerOf(context).scale(16) / 16;
     final inset = MediaQuery.viewPaddingOf(context).bottom;
+    final still = HouseMotion.isDisabled(context);
     return LayoutBuilder(
       builder: (context, constraints) {
         final width = constraints.maxWidth;
@@ -157,7 +159,9 @@ class _StudyPadState extends State<StudyPad>
           child: AnimatedBuilder(
             animation: _motion,
             builder: (context, _) {
-              final t = Curves.easeOutCubic.transform(_motion.value);
+              final t = still
+                  ? (widget.revealed ? 1.0 : 0.0)
+                  : Curves.easeOutCubic.transform(_motion.value);
               final good = Rect.lerp(whole, cells[2], t)!;
               return Stack(
                 children: [

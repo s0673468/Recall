@@ -18,6 +18,7 @@ import 'package:health_anki_flutter/features/review/presentation/screens/study_s
 import 'package:health_anki_flutter/features/settings/domain/recall_prefs.dart';
 
 import 'support/recall_test_harness.dart';
+import 'support/study_page.dart';
 
 void main() {
   // The former single recall_test.dart initialized the test binding for every
@@ -471,8 +472,10 @@ void main() {
           find.text('61 waiting · 20 a day clears it by 9 Aug'),
           findsNothing,
         );
-        // Same finish actions as the web: no Reload beside "Keep going".
-        expect(find.text('Reload'), findsNothing);
+        expect(find.text('Enough for today.'), findsOneWidget);
+        expect(studyCount, findsNothing);
+        // One way on: no Refresh beside "Keep going".
+        expect(find.text('Refresh'), findsNothing);
         await tester.tap(find.text('Keep going'));
         await tester.pumpAndSettle();
         expect(
@@ -507,7 +510,7 @@ void main() {
           await tester.pumpAndSettle();
           expect(controller.canUndo, isFalse);
         }
-        expect(find.text('All caught up'), findsOneWidget);
+        expect(find.text('Done for today.'), findsOneWidget);
         expect(find.text('Keep going'), findsNothing);
         expect(api.aheadFetches, 0);
       },
@@ -832,7 +835,14 @@ void main() {
         );
         await tester.tap(find.byTooltip('More options'));
         await tester.pumpAndSettle();
-        expect(find.text('Flag card'), findsNothing);
+        // No card is open, so there is none to act on.
+        for (final line in [
+          'Something’s wrong with it',
+          'Like this card',
+          'Hide it until Sunday',
+        ]) {
+          expect(find.text(line), findsNothing);
+        }
         await tester.tap(find.text('Settings'));
         await tester.pumpAndSettle();
         expect(settingsOpened, isTrue);
@@ -886,12 +896,7 @@ void main() {
       expect(controller.state.catchUp.dueCount, 20);
       expect(controller.state.catchUp.isActive, isTrue);
       await _pumpStudy(tester, controller);
-      await tester.tap(find.byTooltip('More options'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Session options'));
-      await tester.pumpAndSettle();
-      expect(find.text('Review all due cards'), findsOneWidget);
-      await tester.tap(find.text('Review all due cards'));
+      await tester.tap(await findInStudyMenu(tester, 'Review all due cards'));
       await tester.pumpAndSettle();
       expect(controller.state.catchUp.isDismissed, isTrue);
     });
@@ -918,19 +923,14 @@ void main() {
       );
       expect(find.text('Large due backlog'), findsNothing);
       expect(find.text('Start catch-up'), findsNothing);
-      await tester.tap(find.byTooltip('More options'));
+      expect(controller.state.catchUp.isActive, isTrue);
+      final all = await findInStudyMenu(tester, 'Review all due cards');
+      expect(find.text('Start catch-up'), findsNothing);
+      await tester.tap(all);
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Session options'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Review all due cards'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byTooltip('More options'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Session options'));
-      await tester.pumpAndSettle();
-      expect(find.text('Start catch-up'), findsOneWidget);
+      final start = await findInStudyMenu(tester, 'Start catch-up');
       expect(controller.state.catchUp.isActive, isFalse);
-      await tester.tap(find.text('Start catch-up'));
+      await tester.tap(start);
       await tester.pumpAndSettle();
       expect(controller.state.catchUp.isActive, isTrue);
       expect(controller.state.queue, hasLength(20));
@@ -963,7 +963,9 @@ void main() {
       expect(controller.state.catchUp.daysToClear(controller.clock()), 4);
       expect(find.textContaining('clears it by'), findsNothing);
       expect(controller.state.current!.id, 1081);
-      expect(find.byKey(const Key('recall_study_card')), findsOneWidget);
+      // The card on the page is that one, and nothing counts the rest.
+      expect(find.text(controller.state.current!.front), findsOneWidget);
+      expect(studyCount, findsNothing);
       expect(find.text('Show answer'), findsOneWidget);
     });
   });

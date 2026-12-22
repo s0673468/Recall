@@ -45,7 +45,7 @@ String? _glyphFont(WidgetTester tester, String glyph) =>
     tester.widget<RichText>(_mathGlyph(glyph)).text.style?.fontFamily;
 
 void main() {
-  testWidgets('reading-weight inline Greek uses the bundled sans face', (
+  testWidgets('inline and display maths share TeX’s own letters', (
     tester,
   ) async {
     await tester.pumpWidget(
@@ -61,23 +61,12 @@ void main() {
       ),
     );
 
-    for (final glyph in ['α', 'β', 'θ']) {
-      expect(
-        _glyphFont(tester, glyph),
-        'packages/flutter_math_fork/KaTeX_RecallGreekSans',
-      );
-    }
-    for (final glyph in ['λ', 'x']) {
-      expect(
-        _glyphFont(tester, glyph),
-        'packages/flutter_math_fork/KaTeX_Math',
-      );
-    }
-    expect(
-      _glyphFont(tester, '1'),
-      'packages/flutter_math_fork/KaTeX_SansSerif',
-    );
-    expect(_glyphFont(tester, '+'), 'packages/flutter_math_fork/KaTeX_Main');
+    // λ and x stand in the display formula, the others in the sentence.
+    final letters = {
+      for (final glyph in ['α', 'β', 'θ', 'λ', 'x']) _glyphFont(tester, glyph),
+    };
+    expect(letters.single, contains('KaTeX'));
+    expect(_glyphFont(tester, '1'), _glyphFont(tester, '+'));
     expect(
       tester.getBottomLeft(_mathGlyph('1')).dy,
       greaterThan(tester.getBottomLeft(_mathGlyph('β')).dy),
@@ -99,7 +88,7 @@ void main() {
     await loadRecallFonts();
   });
 
-  testWidgets('inline \\phi and \\varphi keep distinct faces', (tester) async {
+  testWidgets('inline \\phi and \\varphi keep distinct shapes', (tester) async {
     await tester.pumpWidget(
       _host(
         const CardFace(
@@ -111,9 +100,11 @@ void main() {
       ),
     );
 
+    // Two characters, both from the TeX face, which draws them differently.
+    expect(_mathGlyph('\u03d5'), findsOneWidget);
     expect(
       _glyphFont(tester, '\u03d5'),
-      'packages/flutter_math_fork/KaTeX_RecallGreekSans',
+      'packages/flutter_math_fork/KaTeX_Math',
     );
     for (final element in _mathGlyph('\u03c6').evaluate()) {
       expect(
@@ -125,9 +116,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('bold inline Greek retains the existing math face', (
-    tester,
-  ) async {
+  testWidgets('bold inline Greek keeps the same math face', (tester) async {
     Future<void> pumpGreek(String html, {required bool boldText}) =>
         tester.pumpWidget(
           _host(
@@ -180,10 +169,17 @@ void main() {
         await pumpMath(expression);
         final math = find.byType(Math);
         expect(math, findsOneWidget);
-        final options = tester.widget<Math>(math).options!;
-        expect(options.color, color);
-        expect(options.mathFontOptions!.fontFamily, 'SansSerif');
-        expect(options.mathFontOptions!.fontWeight, FontWeight.normal);
+        // Every sign is drawn in the ink and weight of the words around it.
+        final signs = tester.widgetList<RichText>(
+          find.descendant(of: math, matching: find.byType(RichText)),
+        );
+        expect(signs, isNotEmpty);
+        for (final sign in signs) {
+          final drawn = sign.text.style!;
+          expect(drawn.color, color);
+          expect(drawn.fontWeight ?? FontWeight.normal, FontWeight.normal);
+          expect(drawn.fontFamily, contains('KaTeX'));
+        }
         final richText = tester.widget<Text>(
           find
               .descendant(
@@ -751,7 +747,7 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('revealed pill keeps inner bold styling', (tester) async {
+    testWidgets('a revealed gap keeps its bold words bold', (tester) async {
       await tester.pumpWidget(
         _host(
           const CardFace(
@@ -762,13 +758,10 @@ void main() {
           ),
         ),
       );
-      InlineSpan? bold;
+      FontWeight? bold;
       void visit(InlineSpan s) {
         if (s is TextSpan) {
-          if (s.text == 'powerhouse' &&
-              s.style?.fontWeight == FontWeight.w700) {
-            bold = s;
-          }
+          if (s.text == 'powerhouse') bold = s.style?.fontWeight;
           s.children?.forEach(visit);
         }
       }
@@ -777,7 +770,7 @@ void main() {
         final span = t.textSpan;
         if (span != null) visit(span);
       }
-      expect(bold, isNotNull);
+      expect(bold!.value, greaterThan(FontWeight.normal.value));
       expect(tester.takeException(), isNull);
     });
 
@@ -813,8 +806,9 @@ void main() {
         return found;
       }
 
-      expect(weightOf('bold before'), FontWeight.w700);
-      expect(weightOf('bold after'), isNot(FontWeight.w700)); // not carried
+      final normal = FontWeight.normal.value;
+      expect(weightOf('bold before')!.value, greaterThan(normal));
+      expect((weightOf('bold after') ?? FontWeight.normal).value, normal);
       expect(tester.takeException(), isNull);
     });
 

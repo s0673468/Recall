@@ -113,9 +113,7 @@ void main() {
         // Acknowledge the durable entry with its exact stored payload. The
         // rejected review must not be merged into native truth in its place.
         native.outcome = _Outcome.succeed;
-        final acked = flag
-            ? await store.flagOutbox()
-            : await store.outbox();
+        final acked = flag ? await store.flagOutbox() : await store.outbox();
         final durable = acked.where((e) => e['client_id'] == 'durable-a');
         if (flag) {
           expect(await store.removeAcknowledgedFlags(durable), 0);
@@ -143,9 +141,7 @@ void main() {
         expect(flag ? await _flagIds(store) : await _reviewIds(store), [
           'fresh-c',
         ]);
-        final pending = flag
-            ? await store.flagOutbox()
-            : await store.outbox();
+        final pending = flag ? await store.flagOutbox() : await store.outbox();
         if (flag) {
           expect(await store.removeAcknowledgedFlags(pending), 0);
         } else {
@@ -184,9 +180,7 @@ void main() {
         );
 
         native.outcome = _Outcome.succeed;
-        final acked = flag
-            ? await store.flagOutbox()
-            : await store.outbox();
+        final acked = flag ? await store.flagOutbox() : await store.outbox();
         final durable = acked.where((e) => e['client_id'] == 'durable-a');
         if (flag) {
           expect(await store.removeAcknowledgedFlags(durable), 0);

@@ -826,78 +826,84 @@ void main() {
     },
   );
 
-  test('same UID replacement during old producer drain cannot sign out new session', () async {
-    final (:controller, :api, :store) = await _session();
-    api.failWrites = false;
-    final producer = _Gate();
-    addTearDown(producer.open);
-    store.nextId = producer;
-    controller.flip();
-    final oldRating = _outcome(controller.rate(Rating.good));
-    await producer.entered.future;
-    final oldSignOut = _outcome(controller.signOut());
-    await api.signIn(
-      email: 'synthetic-signout-a@example.invalid',
-      password: 'invented-password',
-    );
-    await Future<void>.delayed(Duration.zero);
-    producer.open();
-    expect(await oldRating, isNull);
-    expect(await oldSignOut, isA<StateError>());
-    expect(api.signOutCalls, 0);
-    expect(api.currentUser, isNotNull);
-    await _until(
-      () => !controller.state.loading && controller.state.current?.id == 101,
-    );
-    expect(await store.outbox(), isEmpty);
-  });
+  test(
+    'same UID replacement during old producer drain cannot sign out new session',
+    () async {
+      final (:controller, :api, :store) = await _session();
+      api.failWrites = false;
+      final producer = _Gate();
+      addTearDown(producer.open);
+      store.nextId = producer;
+      controller.flip();
+      final oldRating = _outcome(controller.rate(Rating.good));
+      await producer.entered.future;
+      final oldSignOut = _outcome(controller.signOut());
+      await api.signIn(
+        email: 'synthetic-signout-a@example.invalid',
+        password: 'invented-password',
+      );
+      await Future<void>.delayed(Duration.zero);
+      producer.open();
+      expect(await oldRating, isNull);
+      expect(await oldSignOut, isA<StateError>());
+      expect(api.signOutCalls, 0);
+      expect(api.currentUser, isNotNull);
+      await _until(
+        () => !controller.state.loading && controller.state.current?.id == 101,
+      );
+      expect(await store.outbox(), isEmpty);
+    },
+  );
 
-  test('replacement account sign-out drains its own flag while old rating ID is held', () async {
-    final (:controller, :api, :store) = await _session();
-    final oldProducer = _Gate();
-    final newProducer = _Gate();
-    addTearDown(oldProducer.open);
-    addTearDown(newProducer.open);
-    store.nextId = oldProducer;
-    controller.flip();
-    final oldRating = _outcome(controller.rate(Rating.good));
-    await oldProducer.entered.future;
-    final oldSignOut = _outcome(controller.signOut());
-    await _signInLoaded(
-      controller,
-      api,
-      store,
-      'synthetic-signout-b@example.invalid',
-    );
-    final ownerB = store.activeOwnerScope!;
-    api.failWrites = false;
-    store.nextId = newProducer;
-    final newFlag = _outcome(controller.flag('wrong'));
-    await newProducer.entered.future;
-    final newSignOut = _outcome(controller.signOut());
-    try {
-      newProducer.open();
-      expect(await newFlag, isNull);
-      // A's ID gate remains closed. A's producer must not join B's drain.
-      for (var i = 0; i < 200; i++) {
-        await Future<void>.delayed(Duration.zero);
+  test(
+    'replacement account sign-out drains its own flag while old rating ID is held',
+    () async {
+      final (:controller, :api, :store) = await _session();
+      final oldProducer = _Gate();
+      final newProducer = _Gate();
+      addTearDown(oldProducer.open);
+      addTearDown(newProducer.open);
+      store.nextId = oldProducer;
+      controller.flip();
+      final oldRating = _outcome(controller.rate(Rating.good));
+      await oldProducer.entered.future;
+      final oldSignOut = _outcome(controller.signOut());
+      await _signInLoaded(
+        controller,
+        api,
+        store,
+        'synthetic-signout-b@example.invalid',
+      );
+      final ownerB = store.activeOwnerScope!;
+      api.failWrites = false;
+      store.nextId = newProducer;
+      final newFlag = _outcome(controller.flag('wrong'));
+      await newProducer.entered.future;
+      final newSignOut = _outcome(controller.signOut());
+      try {
+        newProducer.open();
+        expect(await newFlag, isNull);
+        // A's ID gate remains closed. A's producer must not join B's drain.
+        for (var i = 0; i < 200; i++) {
+          await Future<void>.delayed(Duration.zero);
+        }
+        expect(oldProducer.release.isCompleted, isFalse);
+        expect(api.signOutCalls, 1);
+        expect(api.flagAttempts, [store.lastMintedId]);
+        expect(await store.flagOutbox(ownerScope: ownerB), isEmpty);
+        expect(await newSignOut, isNull);
+        expect(api.currentUser, isNull);
+      } finally {
+        oldProducer.open();
+        newProducer.open();
+        await oldRating;
+        await oldSignOut;
+        await newFlag;
+        await newSignOut;
       }
-      expect(oldProducer.release.isCompleted, isFalse);
       expect(api.signOutCalls, 1);
-      expect(api.flagAttempts, [store.lastMintedId]);
-      expect(await store.flagOutbox(ownerScope: ownerB), isEmpty);
-      expect(await newSignOut, isNull);
-      expect(api.currentUser, isNull);
-    } finally {
-      oldProducer.open();
-      newProducer.open();
-      await oldRating;
-      await oldSignOut;
-      await newFlag;
-      await newSignOut;
-    }
-    expect(api.signOutCalls, 1);
-  });
+    },
+  );
 
   test('malformed outbox prevents guarded cache removal', () async {
     SharedPreferences.setMockInitialValues({

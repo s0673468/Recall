@@ -152,6 +152,9 @@ void main() {
   }
 
   Future<void> tap(WidgetTester tester, String label) async {
+    // With large text the choices can open behind the key at the foot.
+    await tester.ensureVisible(find.text(label));
+    await tester.pumpAndSettle();
     await tester.tap(find.text(label));
     await tester.pumpAndSettle();
   }
@@ -243,7 +246,7 @@ void main() {
           .evaluate()
           .map((e) => (e.widget as Text).data)
           .whereType<String>(),
-      unorderedEquals(['Read', 'Invented topic', 'Helpful', 'Flag']),
+      unorderedEquals(['Invented topic', 'Helpful', 'Flag', 'Back']),
     );
   });
 

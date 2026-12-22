@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_math_fork/flutter_math.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:fsrs/fsrs.dart' show Rating;
 import 'package:house_style/house_style.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -17,6 +18,7 @@ import 'package:health_anki_flutter/features/review/presentation/screens/study_s
 import 'package:health_anki_flutter/features/review/presentation/widgets/card_face.dart';
 
 import 'support/recall_test_harness.dart';
+import 'support/study_page.dart';
 
 ConceptPage page(String id, {String body = 'Synthetic explanation'}) =>
     ConceptPage(
@@ -100,8 +102,15 @@ void main() {
       },
     );
 
+    Finder headings() => find.descendant(
+      of: find.byType(PrimerContent),
+      matching: find.byWidgetPredicate(
+        (widget) => widget is Semantics && widget.properties.header == true,
+      ),
+    );
+
     testWidgets(
-      'contents navigates to repeated headings and exposes heading semantics',
+      'every section keeps a spoken heading and the end can be reached',
       (tester) async {
         final semantics = tester.ensureSemantics();
         await tester.pumpWidget(
@@ -111,45 +120,40 @@ void main() {
               page: page(
                 'sections',
                 body:
-                    '<b>In short.</b> ${'Long synthetic paragraph. ' * 100}<br><br><b>In short.</b> Final paragraph',
+                    '<b>In short.</b> The gist<br><br>'
+                    '<b>Watch out.</b> ${'Long synthetic paragraph. ' * 100}'
+                    '<br><br><b>In short.</b> Final paragraph',
               ),
               conceptNodes: const [],
             ),
           ),
         );
         await tester.pumpAndSettle();
-        final contents = find.byKey(const Key('recall_primer_contents'));
-        final buttons = find.descendant(
-          of: contents,
-          matching: find.byType(TextButton),
-        );
-        expect(buttons, findsNWidgets(2));
-        await tester.tap(buttons.last);
+        // The title, then each section; the opening line needs no heading.
+        expect(headings(), findsNWidgets(3));
+        for (final (index, words) in [
+          'Synthetic sections',
+          'Watch out',
+          'In short',
+        ].indexed) {
+          final heading = tester.getSemantics(headings().at(index));
+          expect(heading.label, words);
+          expect(heading.flagsCollection.isHeader, isTrue);
+        }
+        expect(find.text('Final paragraph').hitTestable(), findsNothing);
+        await tester.scrollUntilVisible(find.text('Final paragraph'), 400);
         await tester.pumpAndSettle();
         final scroll = tester.state<ScrollableState>(
           find.byType(Scrollable).first,
         );
         expect(scroll.position.pixels, greaterThan(0));
-        final headers = find.descendant(
-          of: find.byType(PrimerContent),
-          matching: find.byWidgetPredicate(
-            (widget) => widget is Semantics && widget.properties.header == true,
-          ),
-        );
-        expect(headers, findsNWidgets(2));
-        expect(
-          tester.getSemantics(headers.last).flagsCollection.isHeader,
-          isTrue,
-        );
         expect(find.text('Final paragraph').hitTestable(), findsOneWidget);
         semantics.dispose();
         expect(tester.takeException(), isNull);
       },
     );
 
-    testWidgets('single-label page has no contents or extracted heading', (
-      tester,
-    ) async {
+    testWidgets('single-label page has no extracted heading', (tester) async {
       const body = '<b>In short.</b> Legacy text';
       await tester.pumpWidget(
         MaterialApp(
@@ -159,7 +163,8 @@ void main() {
           ),
         ),
       );
-      expect(find.byKey(const Key('recall_primer_contents')), findsNothing);
+      // Only the title.
+      expect(headings(), findsOneWidget);
       expect(tester.widget<CardFace>(find.byType(CardFace)).html, body);
     });
   });
@@ -240,7 +245,12 @@ void main() {
     return (controller: controller, api: api);
   }
 
-  for (final width in [360.0, 1200.0]) {
+  final links = find.textContaining('Read: ');
+
+  for (final (width, wayBack) in [
+    (360.0, 'Back to the card'),
+    (1200.0, 'Close'),
+  ]) {
     testWidgets(
       'reading returns to revealed card without rating at width $width',
       (tester) async {
@@ -249,19 +259,33 @@ void main() {
           size: Size(width, 800),
           revealed: false,
         );
-        final action = find.byKey(const Key('recall_read_explanation'));
-        expect(action, findsNothing);
+        final action = find.text('Read: Synthetic chat-example');
+        expect(links, findsNothing);
         controller.flip();
         await tester.pumpAndSettle();
         final state = controller.state;
         await tester.ensureVisible(action);
         await tester.tap(action);
         await tester.pumpAndSettle();
-        expect(find.byType(PrimerScreen), findsOneWidget);
+        expect(find.byType(PrimerContent), findsOneWidget);
+        expect(find.text('Synthetic explanation'), findsOneWidget);
+        // A page of its own on a phone, the facing page where there is one.
+        final facing = width > 1000;
+        expect(
+          find.byType(PrimerScreen),
+          facing ? findsNothing : findsOneWidget,
+        );
+        expect(
+          studyKey('Good').hitTestable(),
+          facing ? findsOneWidget : findsNothing,
+        );
         await tester.sendKeyEvent(LogicalKeyboardKey.space);
-        await tester.sendKeyEvent(LogicalKeyboardKey.digit3);
-        await tester.pageBack();
+        // Beside the card the rating keys are in sight, so 3 is Good there.
+        if (!facing) await tester.sendKeyEvent(LogicalKeyboardKey.digit3);
         await tester.pumpAndSettle();
+        await tester.tap(find.text(wayBack));
+        await tester.pumpAndSettle();
+        expect(find.byType(PrimerContent), findsNothing);
         expect(controller.state, same(state));
         expect(controller.state.current?.id, 1);
         expect(controller.state.showBack, isTrue);
@@ -274,44 +298,60 @@ void main() {
     );
   }
 
-  testWidgets(
-    'several pages offer chooser; cancelling or reading leaves session intact',
-    (tester) async {
-      final (:controller, :api) = await study(
-        tester,
-        tags: 'page::chat-example node::node',
-        pages: [page('chat-example'), page('node')],
-      );
-      final state = controller.state;
-      final action = find.byKey(const Key('recall_read_explanation'));
+  testWidgets('with the page beside it the card can still be rated, once', (
+    tester,
+  ) async {
+    final (:controller, :api) = await study(
+      tester,
+      size: const Size(1200, 800),
+    );
+    await tester.tap(links);
+    await tester.pumpAndSettle();
+    expect(find.byType(PrimerContent), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.digit3);
+    await tester.pumpAndSettle();
+    expect(find.byType(PrimerContent), findsNothing);
+    expect(controller.state.reviewedThisSession, 1);
+    expect(api.applied.single['card_id'], 1);
+    expect(api.applied.single['rating'], Rating.good.value);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('several pages each get a line; reading leaves session intact', (
+    tester,
+  ) async {
+    final (:controller, :api) = await study(
+      tester,
+      tags: 'page::chat-example node::node',
+      pages: [page('chat-example'), page('node')],
+    );
+    final state = controller.state;
+    expect(tester.widgetList<Text>(links).map((line) => line.data), [
+      'Read: ${page('node').title}',
+      'Read: ${page('chat-example').title}',
+    ]);
+    for (final id in ['node', 'chat-example']) {
+      final action = find.text('Read: ${page(id).title}');
       await tester.ensureVisible(action);
       await tester.tap(action);
       await tester.pumpAndSettle();
-      final rows = tester.widgetList<ListTile>(find.byType(ListTile)).toList();
-      expect((rows.first.title as Text).data, page('node').title);
-      await tester.binding.handlePopRoute();
-      await tester.pumpAndSettle();
-      expect(controller.state, same(state));
-      await tester.tap(action);
-      await tester.pumpAndSettle();
-      await tester.tap(find.byType(ListTile).last);
-      await tester.pumpAndSettle();
       expect(
         tester.widget<PrimerScreen>(find.byType(PrimerScreen)).page.nodeId,
-        'chat-example',
+        id,
       );
-      await tester.pageBack();
+      await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
+      expect(find.byType(PrimerScreen), findsNothing);
       expect(controller.state, same(state));
-      expect(await controller.store.outbox(), isEmpty);
-      expect(api.applied, isEmpty);
-      await tester.pumpWidget(const SizedBox());
-    },
-  );
+    }
+    expect(await controller.store.outbox(), isEmpty);
+    expect(api.applied, isEmpty);
+    await tester.pumpWidget(const SizedBox());
+  });
 
   for (final (width, scale) in [(360.0, 1.0), (320.0, 2.0)]) {
     testWidgets(
-      'Read explanation lines up with the answer text at ${width}dp ${scale}x',
+      'the reading line lines up with the answer text at ${width}dp ${scale}x',
       (tester) async {
         await study(
           tester,
@@ -319,23 +359,21 @@ void main() {
           size: Size(width, 800),
           scale: scale,
         );
-        final action = find.byKey(const Key('recall_read_explanation'));
-        await tester.ensureVisible(action);
+        await tester.ensureVisible(links);
         await tester.pumpAndSettle();
         final answer = find.byWidgetPredicate(
           (widget) =>
               widget is CardFace && widget.html == 'Plain synthetic answer',
         );
-        final label = find.descendant(
-          of: action,
-          matching: find.text('Read explanation'),
-        );
         expect(
-          tester.getTopLeft(label).dx,
+          tester.getTopLeft(links).dx,
           moreOrLessEquals(tester.getTopLeft(answer).dx, epsilon: 0.5),
         );
-        expect(tester.getSize(action).height, greaterThanOrEqualTo(48));
-        expect(tester.getSize(action).width, greaterThanOrEqualTo(48));
+        final action = tester.getSize(
+          find.ancestor(of: links, matching: find.byType(InkWell)),
+        );
+        expect(action.height, greaterThanOrEqualTo(48));
+        expect(action.width, greaterThanOrEqualTo(48));
         expect(tester.takeException(), isNull);
         await tester.pumpWidget(const SizedBox());
       },
@@ -346,7 +384,8 @@ void main() {
     tester,
   ) async {
     await study(tester, tags: 'node::missing');
-    expect(find.byKey(const Key('recall_read_explanation')), findsNothing);
+    expect(studyKey('Good'), findsOneWidget);
+    expect(links, findsNothing);
     await tester.pumpWidget(const SizedBox());
   });
 

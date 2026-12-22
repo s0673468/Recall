@@ -50,10 +50,10 @@ class RunningHead extends StatelessWidget {
   static const _target = 48.0;
 
   /// Large text grows the words until the line is full, and no further: the
-  /// places, Undo and the menu always share one line.
+  /// places, Undo and the menu always share one line. Undo has its room kept,
+  /// so nothing moves when it comes and goes.
   double _scale(BuildContext context, List<String> words, double width) {
     final wanted = MediaQuery.textScalerOf(context).scale(16) / 16;
-    if (wanted <= 1) return wanted;
     var letters = 0.0;
     for (final word in words) {
       final painter = TextPainter(
@@ -64,7 +64,8 @@ class RunningHead extends StatelessWidget {
       painter.dispose();
     }
     final room = width - _target - words.length * 2 * _pad - 2;
-    return (room / letters).clamp(.85, math.min(wanted, 1.5));
+    final most = math.min(wanted, 1.5);
+    return (room / letters).clamp(math.min(.85, most), most);
   }
 
   @override
@@ -81,10 +82,7 @@ class RunningHead extends StatelessWidget {
         builder: (context, constraints) => MediaQuery(
           data: MediaQuery.of(context).copyWith(
             textScaler: TextScaler.linear(
-              _scale(context, [
-                ...labels,
-                if (onUndo != null) 'Undo',
-              ], constraints.maxWidth),
+              _scale(context, [...labels, 'Undo'], constraints.maxWidth),
             ),
           ),
           child: ConstrainedBox(
