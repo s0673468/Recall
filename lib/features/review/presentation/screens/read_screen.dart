@@ -16,6 +16,7 @@ import '../../data/card_search_index.dart';
 import '../../data/local_review_store.dart';
 import '../../data/recall_api.dart';
 import '../../domain/concept_attribution.dart';
+import '../../data/models.dart' show ReviewCard;
 import '../../domain/stats_models.dart';
 import 'card_page_screen.dart';
 import 'primer_screen.dart';
@@ -25,7 +26,6 @@ typedef _ReadData = ({
   Map<String, String> noteTags,
   List<ConceptNodeInfo> conceptNodes,
   List<ConceptPage> conceptPages,
-  List<LocalRemediationItem> remediation,
 });
 
 typedef _Chapter = ({String name, List<ConceptPage> pages});
@@ -63,6 +63,13 @@ class ReadScreenState extends State<ReadScreen> {
   final _open = <String>{};
   Future<CardSearchIndex>? _cards;
 
+  /// What he missed today and what he just had, kept up while he studies, so
+  /// the page is right the moment he opens it and nothing moves after.
+  List<LocalRemediationItem> _missed = const [];
+  int? _missedRevision;
+  final _justHad = <String>[];
+  ReviewCard? _card;
+
   bool get _searching => _query.text.trim().isNotEmpty;
 
   @override
@@ -70,6 +77,7 @@ class ReadScreenState extends State<ReadScreen> {
     super.initState();
     widget.store.completedRemediations.addListener(_onRead);
     widget.store.snapshotRevision.addListener(_onCardsSaved);
+    widget.controller?.addListener(_onStudy);
     _query.addListener(_onQuery);
     _fetch();
   }
@@ -77,6 +85,10 @@ class ReadScreenState extends State<ReadScreen> {
   @override
   void didUpdateWidget(ReadScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (widget.controller != oldWidget.controller) {
+      oldWidget.controller?.removeListener(_onStudy);
+      widget.controller?.addListener(_onStudy);
+    }
     if (widget.store == oldWidget.store) return;
     oldWidget.store.completedRemediations.removeListener(_onRead);
     oldWidget.store.snapshotRevision.removeListener(_onCardsSaved);
@@ -88,12 +100,35 @@ class ReadScreenState extends State<ReadScreen> {
   void dispose() {
     widget.store.completedRemediations.removeListener(_onRead);
     widget.store.snapshotRevision.removeListener(_onCardsSaved);
+    widget.controller?.removeListener(_onStudy);
     _query.dispose();
     _queryFocus.dispose();
     super.dispose();
   }
 
   void _onRead() => setState(_fetch);
+
+  /// Only takes note. The page is out of sight while he studies, and drawing it
+  /// again would cost the card its smooth turn.
+  void _onStudy() {
+    final controller = widget.controller!;
+    final card = controller.state.current;
+    if (card?.id != _card?.id) {
+      for (final id in ConceptAttribution.nodeTags(_card?.tags).reversed) {
+        _justHad
+          ..remove(id)
+          ..insert(0, id);
+      }
+      _card = card;
+    }
+    if (controller.remediationRevision != _missedRevision) {
+      _missedRevision = controller.remediationRevision;
+      _readMissed().ignore();
+    }
+  }
+
+  Future<void> _readMissed() async =>
+      _missed = await widget.store.remediationQueue();
 
   void _onCardsSaved() {
     if (_cards != null) setState(() => _cards = null);
@@ -124,19 +159,18 @@ class ReadScreenState extends State<ReadScreen> {
 
   void _fetch({bool refresh = false}) {
     _data = () async {
-      final results = await Future.wait<Object>([
+      final results = await Future.wait<Object?>([
         _service.loadReviewLog(refresh: refresh),
         _service.loadNoteTags(refresh: refresh),
         _service.loadConceptNodes(refresh: refresh),
         _service.loadConceptPages(refresh: refresh),
-        widget.store.remediationQueue(),
+        _readMissed(),
       ]);
       return (
         reviewLog: results[0] as List<ReviewLogEntry>,
         noteTags: results[1] as Map<String, String>,
         conceptNodes: results[2] as List<ConceptNodeInfo>,
         conceptPages: results[3] as List<ConceptPage>,
-        remediation: results[4] as List<LocalRemediationItem>,
       );
     }();
     // The page shows the failure; nothing else waits for this load.
@@ -226,7 +260,7 @@ class ReadScreenState extends State<ReadScreen> {
   List<Widget> _now(_ReadData data) {
     final now = widget.clock();
     final reread = visibleRemediationPages(
-      queue: data.remediation,
+      queue: _missed,
       conceptNodes: data.conceptNodes,
       conceptPages: data.conceptPages,
     ).take(ReadScreen.recentLimit).toList();
@@ -256,7 +290,8 @@ class ReadScreenState extends State<ReadScreen> {
     ];
   }
 
-  /// The last days' topics, the latest reviewed first.
+  /// The last days' topics, the latest first. Today's come from this device:
+  /// the server hears of them a little later.
   List<ConceptPage> _lately(_ReadData data, DateTime now) {
     final pages = ConceptAttribution.recentConceptPages(
       reviewLog: data.reviewLog,
@@ -275,10 +310,14 @@ class ReadScreenState extends State<ReadScreen> {
         if (seen == null || review.at.isAfter(seen)) last[id] = review.at;
       }
     }
-    return [...pages]..sort((a, b) {
-      final byReview = last[b.nodeId]!.compareTo(last[a.nodeId]!);
-      return byReview != 0 ? byReview : a.title.compareTo(b.title);
-    });
+    final byId = {for (final page in data.conceptPages) page.nodeId: page};
+    return {
+      for (final id in _justHad) ?byId[id],
+      ...[...pages]..sort((a, b) {
+        final byReview = last[b.nodeId]!.compareTo(last[a.nodeId]!);
+        return byReview != 0 ? byReview : a.title.compareTo(b.title);
+      }),
+    }.toList();
   }
 
   /// Chapters in order, pages without one last, chat pages after the course.

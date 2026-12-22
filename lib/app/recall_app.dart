@@ -14,6 +14,7 @@ import '../theme/recall_palette.dart';
 import '../theme/recall_theme.dart';
 import '../theme/recall_type.dart';
 import '../theme/ui_tokens.dart';
+import 'launch_picture.dart';
 import 'recall_dependencies.dart';
 
 typedef RecallDependenciesLoader = Future<RecallDependencies> Function();
@@ -22,21 +23,27 @@ typedef RecallDependenciesLoader = Future<RecallDependencies> Function();
 /// so the letter on it becomes the name without a blink in between.
 void runRecall([RecallDependenciesLoader loader = RecallDependencies.create]) {
   final binding = WidgetsFlutterBinding.ensureInitialized()..deferFirstFrame();
-  final ready = loader();
+  final launch = LaunchPicture();
+  final ready = loader().then((dependencies) async {
+    await launch.known;
+    return dependencies;
+  });
   // A start that takes this long, or fails, has its own page to show.
   ready
       .then<void>((_) {}, onError: (_) {})
-      .timeout(const Duration(seconds: 3), onTimeout: () {})
+      .timeout(const Duration(seconds: 3), onTimeout: launch.missed)
       .whenComplete(binding.allowFirstFrame);
-  runApp(RecallBootstrapApp(loader: () => ready));
+  runApp(RecallBootstrapApp(loader: () => ready, launch: launch));
 }
 
 class RecallBootstrapApp extends StatefulWidget {
   final RecallDependenciesLoader loader;
+  final LaunchPicture? launch;
 
   const RecallBootstrapApp({
     super.key,
     this.loader = RecallDependencies.create,
+    this.launch,
   });
 
   @override
@@ -74,7 +81,7 @@ class _RecallBootstrapAppState extends State<RecallBootstrapApp> {
       future: _future,
       builder: (context, snapshot) {
         if (snapshot.hasData) {
-          return RecallApp(dependencies: snapshot.data!);
+          return RecallApp(dependencies: snapshot.data!, launch: widget.launch);
         }
         return MaterialApp(
           title: recallAppName,
@@ -90,8 +97,9 @@ class _RecallBootstrapAppState extends State<RecallBootstrapApp> {
 
 class RecallApp extends StatelessWidget {
   final RecallDependencies dependencies;
+  final LaunchPicture? launch;
 
-  const RecallApp({super.key, required this.dependencies});
+  const RecallApp({super.key, required this.dependencies, this.launch});
 
   @override
   Widget build(BuildContext context) {
@@ -116,9 +124,8 @@ class RecallApp extends StatelessWidget {
         debugShowCheckedModeBanner: false,
         theme: buildRecallTheme(RecallPalette.night),
         scrollBehavior: const RecallScroll(),
-        builder: (context, child) => HouseOpening(
-          name: recallAppName,
-          letterScale: launchLetterScale,
+        builder: (context, child) => RecallOpening(
+          launch: launch,
           child: CardImageScope(
             cache: store.cardImages,
             owner: imageOwner(),

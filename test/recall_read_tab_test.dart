@@ -541,6 +541,72 @@ void main() {
         .where((days) => days == StatsService.reviewLogDays)
         .length;
 
+    testWidgets(
+      'what he just missed is there at once, and nothing moves after',
+      (tester) async {
+        ConceptPage page(String id) => ConceptPage(
+          nodeId: id,
+          title: 'About $id',
+          bodyHtml: '<p>$id</p>',
+          updatedAt: DateTime.utc(2026, 7, 29),
+        );
+        final api =
+            FakeRecallApi([
+                testCard(
+                  tags: 'node::missed',
+                  state: 2,
+                  reps: 3,
+                  stability: 10,
+                  difficulty: 5,
+                  due: DateTime.now().subtract(const Duration(days: 1)),
+                  lastReview: DateTime.now().subtract(const Duration(days: 9)),
+                ),
+                testCard(id: 2, tags: 'node::known'),
+                testCard(id: 3),
+              ])
+              ..conceptNodes = const [
+                ConceptNodeInfo(nodeId: 'missed', title: 'M', module: 'A'),
+                ConceptNodeInfo(nodeId: 'known', title: 'K', module: 'A'),
+                ConceptNodeInfo(nodeId: 'other', title: 'O', module: 'A'),
+              ]
+              ..conceptPages = [page('known'), page('missed'), page('other')]
+              ..noteTags = const {'g9': 'node::other'}
+              ..reviewLog = [
+                ReviewLogEntry(
+                  at: DateTime.now().subtract(const Duration(hours: 1)),
+                  rating: 3,
+                  guid: 'g9',
+                ),
+              ];
+        await pumpShell(tester, api);
+        for (final rating in ['Again', 'Good']) {
+          await tester.tap(find.text('Show answer'));
+          await tester.pumpAndSettle();
+          await tester.tap(find.text(rating));
+          await tester.pumpAndSettle();
+        }
+        List<double> tops() => [
+          for (final id in ['missed', 'known', 'other'])
+            tester.getTopLeft(find.byKey(ValueKey('recall_primer_row_$id'))).dy,
+        ];
+
+        await tester.tap(find.text('Read').hitTestable());
+        await tester.pump();
+        final first = tops();
+        expect(first, [...first]..sort());
+        expect(
+          first.first,
+          greaterThan(tester.getTopLeft(find.text('Reread')).dy),
+        );
+        expect(
+          first.first,
+          lessThan(tester.getTopLeft(find.text('Lately')).dy),
+        );
+        await tester.pumpAndSettle();
+        expect(tops(), first);
+      },
+    );
+
     testWidgets('Stats and Read share one read; revisits reuse it', (
       tester,
     ) async {
