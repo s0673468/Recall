@@ -175,6 +175,9 @@ class Look {
     });
   }
 
+  void write(String name, String text) =>
+      File('$_out/$name').writeAsStringSync(text);
+
   Future<void> close() async {
     await tester.pumpWidget(const SizedBox.shrink());
     deps.dispose();

@@ -76,6 +76,17 @@ class _PrimerScreenState extends State<PrimerScreen> {
                     foot: height,
                   ),
                 ),
+                // Lines scroll away under the clock, not through it.
+                Align(
+                  alignment: Alignment.topCenter,
+                  child: ColoredBox(
+                    color: palette.page,
+                    child: SizedBox(
+                      width: double.infinity,
+                      height: MediaQuery.viewPaddingOf(context).top,
+                    ),
+                  ),
+                ),
                 Align(
                   alignment: Alignment.bottomCenter,
                   child: AnimatedSlide(

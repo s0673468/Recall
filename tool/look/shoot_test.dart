@@ -84,29 +84,52 @@ void main() {
     }
   }
 
-  testWidgets('motion', (tester) async {
-    final look = Look(tester, cover, prefix: 'motion-');
-    await look.open(brightness: Brightness.light);
-    Future<void> frames(String name, int count) async {
-      for (var i = 0; i < count; i++) {
-        await look.shot('$name-${i.toString().padLeft(2, '0')}');
-        await tester.pump(const Duration(milliseconds: 33));
-      }
-      await look.settle();
-    }
+  for (final device in [cover, inner]) {
+    testWidgets('film ${device.name}.', (tester) async {
+      final look = Look(tester, device, prefix: 'film-');
+      final film = <String>['ffconcat version 1.0'];
+      var frame = 0;
+      await look.open(due: 3, brightness: Brightness.light);
 
-    await tester.tap(find.text('Show answer'));
-    await tester.pump();
-    await frames('reveal', 9);
-    await tester.tap(find.text('Good').last);
-    await tester.runAsync(() => Future<void>.delayed(Duration.zero));
-    for (var i = 0; i < 6; i++) {
-      await tester.pump();
-      await tester.runAsync(() => Future<void>.delayed(Duration.zero));
-    }
-    await frames('turn', 10);
-    await look.close();
-  });
+      Future<void> hold(double seconds) async {
+        final name = 'f${(frame++).toString().padLeft(4, '0')}';
+        await look.shot(name);
+        film.add("file 'film-$name-${device.name}.png'\nduration $seconds");
+      }
+
+      Future<void> press(Object target, {double then = 1.2}) async {
+        await tester.tap(
+          target is Finder ? target : find.text(target as String).last,
+          warnIfMissed: false,
+        );
+        // Let the save finish before the clock moves.
+        for (var i = 0; i < 6; i++) {
+          await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+          await tester.pump();
+        }
+        for (var i = 0; i < 20; i++) {
+          await hold(1 / 60);
+          await tester.pump(const Duration(microseconds: 16667));
+        }
+        await look.settle();
+        await hold(then);
+      }
+
+      await hold(1.2);
+      await press('Show answer', then: 1.4);
+      await press('Good', then: .9);
+      await press('Show answer', then: 1.1);
+      await press('Again', then: .9);
+      for (var i = 0; i < 6; i++) {
+        if (find.text('Show answer').evaluate().isEmpty) break;
+        await press('Show answer', then: .7);
+        await press('Good', then: i == 5 ? 1.5 : .6);
+      }
+      await hold(1.5);
+      look.write('film-${device.name}.txt', '${film.join('\n')}\n');
+      await look.close();
+    });
+  }
 
   testWidgets('big text', (tester) async {
     final look = Look(tester, cover, prefix: 'big-');
