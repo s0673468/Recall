@@ -168,7 +168,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
       // Settings is all there is to do here, so "…" opens it at once.
       RecallHead(
         controller: widget.controller,
-        onMenu: _openSettings,
+        onMenu: (_) => _openSettings(),
         menuLabel: 'Settings',
       ),
       Expanded(child: page),

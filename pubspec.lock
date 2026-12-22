@@ -294,8 +294,8 @@ packages:
     dependency: "direct main"
     description:
       path: flutter
-      ref: b1af01085a964bdce20c1e8eac80878771d2d614
-      resolved-ref: b1af01085a964bdce20c1e8eac80878771d2d614
+      ref: e057dc6c57218935c78236fa37c4bceccc4ffa5b
+      resolved-ref: e057dc6c57218935c78236fa37c4bceccc4ffa5b
       url: "https://github.com/s0673468/house-style.git"
     source: git
     version: "0.2.0"

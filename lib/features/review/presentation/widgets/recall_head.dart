@@ -108,7 +108,7 @@ class RecallHead extends StatelessWidget {
   });
 
   final ReviewController controller;
-  final VoidCallback onMenu;
+  final ValueChanged<BuildContext> onMenu;
   final String menuLabel;
   final VoidCallback? onUndo;
 

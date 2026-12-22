@@ -140,11 +140,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       padding: const EdgeInsets.only(top: 16),
                       child: Align(
                         alignment: AlignmentDirectional.centerStart,
-                        child: BookLink(
-                          key: const Key('recall_sign_out'),
-                          label: 'Sign out',
-                          quiet: true,
-                          onTap: _signingOut ? null : _signOut,
+                        child: Builder(
+                          builder: (button) => BookLink(
+                            key: const Key('recall_sign_out'),
+                            label: 'Sign out',
+                            quiet: true,
+                            onTap: _signingOut ? null : () => _signOut(button),
+                          ),
                         ),
                       ),
                     ),
@@ -397,9 +399,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
     );
   }
 
-  Future<void> _signOut() async {
+  Future<void> _signOut(BuildContext button) async {
     final choice = await showBookSheet(
       context,
+      under: button,
       title: 'Sign out? You can sign back in any time.',
       groups: const [
         [

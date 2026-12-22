@@ -21,7 +21,9 @@ class AppHead extends StatelessWidget {
 
   /// The word shows only while it works.
   final VoidCallback? onUndo;
-  final VoidCallback? onMenu;
+
+  /// Given the "…" itself, so a sheet can open right under it.
+  final ValueChanged<BuildContext>? onMenu;
 
   /// What the "…" is called: where it leads, when it leads to one thing.
   final String menuLabel;
@@ -43,8 +45,13 @@ class AppHead extends StatelessWidget {
             label: 'Undo',
             onPressed: onUndo,
           ),
-        if (onMenu != null)
-          HouseMoreButton(label: menuLabel, onPressed: onMenu),
+        if (onMenu case final onMenu?)
+          Builder(
+            builder: (button) => HouseMoreButton(
+              label: menuLabel,
+              onPressed: () => onMenu(button),
+            ),
+          ),
       ],
     );
   }

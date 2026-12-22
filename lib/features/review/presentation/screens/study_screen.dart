@@ -208,7 +208,7 @@ class _StudyScreenState extends State<StudyScreen> {
     return KeyEventResult.handled;
   }
 
-  Future<void> _showMenu() async {
+  Future<void> _showMenu(BuildContext button) async {
     final state = controller.state;
     final cardId = state.current?.id;
     final plan = state.catchUp;
@@ -218,6 +218,7 @@ class _StudyScreenState extends State<StudyScreen> {
     }
     final choice = await showBookSheet(
       context,
+      under: button,
       groups: [
         [
           if (cardId != null) ...[
@@ -258,7 +259,7 @@ class _StudyScreenState extends State<StudyScreen> {
         _putBack = false;
         await _absorbRefusedSave(controller.hideCurrent('dislike'));
       case 'flag' when sameCard:
-        await _showFlagSheet(cardId);
+        if (button.mounted) await _showFlagSheet(cardId, button);
       case 'deck':
         widget.onChooseDeck?.call();
       case 'refresh':
@@ -274,9 +275,10 @@ class _StudyScreenState extends State<StudyScreen> {
 
   /// Choosing a reason saves it on the device first and only then says so, in
   /// the notice line. Putting the sheet away saves nothing.
-  Future<void> _showFlagSheet(int cardId) async {
+  Future<void> _showFlagSheet(int cardId, BuildContext button) async {
     final reason = await showBookSheet(
       context,
+      under: button,
       title: 'What’s wrong with this card?',
       groups: const [_flagReasons],
     );

@@ -6,7 +6,6 @@ import 'package:house_style/house_style.dart';
 /// How the book lies open: one page on a phone or cover screen, two facing
 /// pages once there is room for both to be as wide as a phone.
 abstract final class BookLayout {
-  static const spreadFrom = 680.0;
   static const maxSpread = 1240.0;
 
   static bool isSpread(BuildContext context) {
@@ -16,11 +15,7 @@ abstract final class BookLayout {
   }
 
   /// Whether the whole window has room for two pages.
-  static bool fitsSpread(BuildContext context) {
-    final width = MediaQuery.sizeOf(context).width;
-    final scale = MediaQuery.textScalerOf(context).scale(16) / 16;
-    return width >= spreadFrom && width / scale >= 560;
-  }
+  static bool fitsSpread(BuildContext context) => HouseTwoPages.fit(context);
 
   /// Outer margin of the page. It stays clear of a camera at the side when
   /// the phone lies down.
