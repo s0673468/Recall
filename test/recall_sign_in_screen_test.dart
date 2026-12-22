@@ -5,7 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:health_anki_flutter/features/auth/presentation/recall_sign_in_screen.dart';
 import 'package:health_anki_flutter/features/review/application/review_controller.dart';
 import 'package:health_anki_flutter/features/review/application/review_state.dart';
-import 'package:health_anki_flutter/core/widgets/frame/main_button.dart';
+import 'package:house_style/house_style.dart';
 import 'package:health_anki_flutter/theme/recall_palette.dart';
 import 'package:health_anki_flutter/theme/recall_theme.dart';
 
@@ -134,7 +134,9 @@ void main() {
           } else {
             await tester.tap(_signInButton);
           }
-          await tester.pumpAndSettle();
+          // Not until all is still: the dot breathes while he waits.
+          await tester.pump();
+          await tester.pump(const Duration(seconds: 1));
         }
 
         for (final control in [_emailField, _passwordField, _signInButton]) {
@@ -148,10 +150,9 @@ void main() {
         expect(controller.submissions, [(email: email, password: password)]);
 
         final loadingButton = studyKey('Signing in…');
-        expect(tester.widget<PadKey>(loadingButton).onPressed, isNull);
+        expect(tester.widget<HouseMainButton>(loadingButton).onPressed, isNull);
         await tester.tap(loadingButton);
         await _submitFromKeyboard(tester);
-        // The dot breathes for as long as this lasts, so nothing settles.
         await tester.pump(const Duration(seconds: 1));
         expect(controller.submissions, hasLength(1));
         expect(find.semantics.byLabel('Recall, working'), findsOne);
@@ -198,7 +199,7 @@ void main() {
     await tester.enterText(_emailField, 'learner@example.invalid');
     await tester.enterText(_passwordField, 'local only');
     await tester.tap(_signInButton);
-    await tester.pumpAndSettle();
+    await tester.pump(const Duration(seconds: 1));
     final message = 'Synthetic sign-in failure. ' * 12;
     controller.failSignIn(message);
     await tester.pumpAndSettle();

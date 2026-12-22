@@ -77,7 +77,8 @@ Future<void> openFlagSheet(WidgetTester tester) async {
 }
 
 /// The page's own letters. The test font is far wider, so a check of what fits
-/// or what covers what means nothing with it.
+/// or what covers what means nothing with it. For `setUpAll`: inside a widget
+/// test time stands still, and waiting for a file there can wait for ever.
 Future<void> loadStudyFonts() async {
   await loadRecallFonts();
   final sans = FontLoader('packages/house_style/${HsType.family}')

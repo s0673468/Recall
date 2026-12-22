@@ -32,6 +32,7 @@ const _sizes = [
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  setUpAll(loadStudyFonts);
 
   Future<ReviewController> show(
     WidgetTester tester,
@@ -41,7 +42,6 @@ void main() {
     double scale = 1,
   }) async {
     SharedPreferences.setMockInitialValues({});
-    await loadStudyFonts();
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);

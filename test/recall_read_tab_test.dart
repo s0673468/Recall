@@ -29,6 +29,7 @@ void main() {
   // The former single recall_test.dart initialized the test binding for every
   // test, because it also declared testWidgets. Keep that environment.
   TestWidgetsFlutterBinding.ensureInitialized();
+  setUpAll(loadStudyFonts);
 
   group('Read', () {
     const vectors = ConceptNodeInfo(
@@ -75,7 +76,6 @@ void main() {
       GlobalKey<ReadScreenState>? key,
     }) async {
       SharedPreferences.setMockInitialValues({});
-      await loadStudyFonts();
       tester.view.physicalSize = size;
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
@@ -307,7 +307,6 @@ void main() {
       tester,
     ) async {
       SharedPreferences.setMockInitialValues({});
-      await loadStudyFonts();
       tester.view.physicalSize = const Size(390, 844);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
