@@ -75,29 +75,6 @@ abstract final class RecallType {
   static TextStyle heading(RecallPalette p) =>
       _book(24, 31, p.ink, FontWeight.w600);
 
-  static TextStyle _sans(
-    double size,
-    double line,
-    Color color, [
-    FontWeight weight = FontWeight.w400,
-    double tracking = 0,
-  ]) => HsType.label.copyWith(
-    color: color,
-    fontSize: size,
-    height: line / size,
-    fontWeight: weight,
-    letterSpacing: size * tracking,
-    // The face has a drawing for every size.
-    fontVariations: [
-      FontVariation.opticalSize(
-        size.clamp(HsType.opticalSizeMin, HsType.opticalSizeMax),
-      ),
-    ],
-  );
-
-  /// The heading of a sheet.
-  static TextStyle sheetTitle(RecallPalette p) => HsType.section;
-
   /// The word on a key.
   static TextStyle key(Color color, {bool strong = false}) =>
       (strong ? HsMainButton.labelStyle : HsSplit.labelStyle).copyWith(
@@ -105,24 +82,24 @@ abstract final class RecallType {
       );
 
   /// The one thing a page has to say, large and thin like the big number.
-  static TextStyle statement(RecallPalette p) =>
-      _sans(44, 48, p.ink, FontWeight.w300, -.035);
-  static TextStyle number(RecallPalette p) =>
-      _sans(96, 100, p.ink, FontWeight.w300, -.045);
+  static final statement = HsType.display.copyWith(
+    fontSize: 44,
+    height: 48 / 44,
+    letterSpacing: 44 * -.02,
+  );
+
+  /// The line a page leads with, and what he types.
+  static TextStyle lead(Color color) => HsType.lead.copyWith(color: color);
 
   /// One line in a list, and running text outside the book.
-  static TextStyle entry(Color color) => _sans(17, 24, color);
-  static TextStyle say(Color color) => _sans(16, 24, color);
-  static TextStyle label(RecallPalette p) =>
-      _sans(14, 20, p.quiet, FontWeight.w500);
+  static TextStyle say(Color color) => HsType.body.copyWith(color: color);
 
-  static TextStyle ui(Color color, {double size = 16, bool strong = false}) =>
-      _sans(
-        size,
-        size * 1.5,
-        color,
-        strong ? FontWeight.w600 : FontWeight.w500,
-      );
+  /// A second, softer line.
+  static TextStyle second(Color color) =>
+      HsType.supporting.copyWith(color: color);
+
+  /// A word to tap.
+  static TextStyle word(Color color) => HsType.label.copyWith(color: color);
 }
 
 /// Gets the book face from the kit and the code face from `assets/fonts/`. A

@@ -385,8 +385,7 @@ void main() {
         expect(box.height, greaterThanOrEqualTo(48));
         // The words stay on the line, also when they need two rows.
         final text = tester.getRect(find.text(words));
-        expect(box.contains(text.topLeft), isTrue);
-        expect(box.contains(text.bottomRight), isTrue);
+        expect(box.expandToInclude(text), box);
         final hide = await _boxAfterScroll(tester, 'Hide it until Sunday');
         expect(hide.right, lessThanOrEqualTo(width));
         await tester.ensureVisible(line);

@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:house_style/house_style.dart';
 
-import '../../../theme/recall_motion.dart';
 import '../../../theme/recall_palette.dart';
 import '../../../theme/recall_type.dart';
 import '../frame/app_head.dart';
@@ -189,12 +188,12 @@ class BookStatement extends StatelessWidget {
     header: true,
     child: MediaQuery.withClampedTextScaling(
       maxScaleFactor: MediaQuery.sizeOf(context).width < 370 ? 1 : 1.2,
-      child: Text(text, style: RecallType.statement(context.palette)),
+      child: Text(text, style: RecallType.statement),
     ),
   );
 }
 
-/// The small heading over a group of entries.
+/// The heading over a group of entries.
 class BookLabel extends StatelessWidget {
   const BookLabel(this.text, {super.key, this.top = 0});
 
@@ -203,11 +202,8 @@ class BookLabel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Padding(
-    padding: EdgeInsets.only(top: top, bottom: 4),
-    child: Semantics(
-      header: true,
-      child: Text(text, style: RecallType.label(context.palette)),
-    ),
+    padding: EdgeInsets.only(top: top, bottom: HsSpace.grid),
+    child: HouseSectionLabel(text),
   );
 }
 
@@ -249,7 +245,7 @@ class BookEntry extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
-    final style = RecallType.entry(quiet ? palette.soft : palette.ink);
+    final style = RecallType.say(quiet ? palette.soft : palette.ink);
     return Semantics(
       button: true,
       selected: selected,
@@ -267,7 +263,7 @@ class BookEntry extends StatelessWidget {
           ),
           child: ConstrainedBox(
             constraints: const BoxConstraints(
-              minHeight: 52,
+              minHeight: HsLayout.rowMinHeight,
               minWidth: double.infinity,
             ),
             child: Padding(
@@ -298,7 +294,7 @@ class BookEntry extends StatelessWidget {
                               overflow: maxLines == null
                                   ? null
                                   : TextOverflow.ellipsis,
-                              style: RecallType.label(palette),
+                              style: RecallType.second(palette.quiet),
                             ),
                           ),
                       ],
@@ -353,10 +349,6 @@ class BookField extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
-    OutlineInputBorder edge(Color color) => OutlineInputBorder(
-      borderRadius: const BorderRadius.all(Radius.circular(16)),
-      borderSide: BorderSide(color: color, width: 1.5),
-    );
     return Material(
       color: Colors.transparent,
       child: ListenableBuilder(
@@ -374,24 +366,14 @@ class BookField extends StatelessWidget {
           textInputAction: action,
           autofillHints: autofillHints,
           cursorColor: palette.accent,
-          style: RecallType.entry(palette.ink),
+          style: RecallType.lead(palette.ink),
+          // The rest of the field is the family's.
           decoration: InputDecoration(
-            filled: true,
-            fillColor: palette.lift,
-            isDense: true,
-            contentPadding: const EdgeInsets.symmetric(
-              horizontal: 16,
-              vertical: 14,
-            ),
-            constraints: const BoxConstraints(minHeight: 52),
             hint: Text(
               hint,
               semanticsLabel: semanticsLabel ?? hint,
-              style: RecallType.entry(palette.quiet),
+              style: RecallType.lead(palette.quiet),
             ),
-            border: edge(Colors.transparent),
-            enabledBorder: edge(Colors.transparent),
-            focusedBorder: edge(palette.washLine),
             suffixIcon: clearable && controller.text.isNotEmpty
                 ? IconButton(
                     tooltip: 'Clear',
@@ -409,146 +391,4 @@ class BookField extends StatelessWidget {
       ),
     );
   }
-}
-
-/// A word to choose. Chosen, it stands on a sand wash.
-class BookWord extends StatelessWidget {
-  const BookWord({
-    super.key,
-    required this.label,
-    required this.selected,
-    required this.onTap,
-    this.exclusive = false,
-  });
-
-  final String label;
-  final bool selected;
-  final VoidCallback? onTap;
-
-  /// Whether choosing it lets go of the others beside it.
-  final bool exclusive;
-
-  @override
-  Widget build(BuildContext context) {
-    final palette = context.palette;
-    const round = BorderRadius.all(Radius.circular(14));
-    return Semantics(
-      inMutuallyExclusiveGroup: exclusive,
-      checked: exclusive ? selected : null,
-      selected: exclusive ? null : selected,
-      button: true,
-      enabled: onTap != null,
-      label: label,
-      onTap: onTap,
-      excludeSemantics: true,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: round,
-        // The whole 48 is the target; the word's ground is a little smaller.
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 3),
-          child: AnimatedContainer(
-            duration: HouseMotion.duration(context, RecallMotion.touch),
-            constraints: const BoxConstraints(minHeight: 42, minWidth: 48),
-            padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 6),
-            foregroundDecoration: BoxDecoration(
-              borderRadius: round,
-              border: Border.all(
-                width: 1.5,
-                color: selected ? palette.washLine : Colors.transparent,
-              ),
-            ),
-            decoration: BoxDecoration(
-              borderRadius: round,
-              color: selected ? palette.wash : palette.lift,
-            ),
-            child: Align(
-              widthFactor: 1,
-              heightFactor: 1,
-              child: Text(
-                label,
-                style: RecallType.ui(
-                  onTap == null
-                      ? palette.quiet
-                      : selected
-                      ? palette.ink
-                      : palette.soft,
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// A few words to pick one from.
-class BookChoice<T extends Object> extends StatelessWidget {
-  const BookChoice({
-    super.key,
-    required this.options,
-    required this.selected,
-    required this.onChanged,
-  });
-
-  final Map<T, String> options;
-  final T selected;
-  final ValueChanged<T>? onChanged;
-
-  @override
-  Widget build(BuildContext context) => Wrap(
-    spacing: 8,
-    runSpacing: 2,
-    children: [
-      for (final option in options.entries)
-        BookWord(
-          label: option.value,
-          selected: option.key == selected,
-          exclusive: true,
-          onTap: onChanged == null ? null : () => onChanged!(option.key),
-        ),
-    ],
-  );
-}
-
-/// A line that opens to show more, in place.
-class BookFold extends StatefulWidget {
-  const BookFold({
-    super.key,
-    required this.title,
-    required this.builder,
-    this.initiallyOpen = false,
-  });
-
-  final String title;
-  final WidgetBuilder builder;
-  final bool initiallyOpen;
-
-  @override
-  State<BookFold> createState() => _BookFoldState();
-}
-
-class _BookFoldState extends State<BookFold> {
-  late bool _open = widget.initiallyOpen;
-
-  @override
-  Widget build(BuildContext context) => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      BookEntry(
-        title: widget.title,
-        expanded: _open,
-        onTap: () => setState(() => _open = !_open),
-      ),
-      AnimatedSize(
-        duration: HouseMotion.duration(context, RecallMotion.change),
-        curve: RecallMotion.curve,
-        alignment: Alignment.topCenter,
-        child: _open
-            ? widget.builder(context)
-            : const SizedBox(width: double.infinity),
-      ),
-    ],
-  );
 }

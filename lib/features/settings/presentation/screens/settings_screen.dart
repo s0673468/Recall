@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import 'package:house_style/house_style.dart';
 
 import '../../../../core/widgets/book/book_layout.dart';
 import '../../../../core/widgets/book/book_link.dart';
@@ -120,15 +121,19 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     SizedBox(height: spread ? 0 : 16),
                     if (widget.reminder case final reminder?)
                       _reminder(reminder),
-                    BookFold(
+                    const Divider(),
+                    HouseDisclosureRow(
                       title: 'New cards by deck',
-                      builder: (_) => _byDeck(),
+                      detail: Builder(builder: (_) => _byDeck()),
                     ),
-                    if (_currentSession)
-                      BookFold(
+                    const Divider(),
+                    if (_currentSession) ...[
+                      HouseDisclosureRow(
                         title: 'How your schedule works',
-                        builder: (_) => _schedule(),
+                        detail: Builder(builder: (_) => _schedule()),
                       ),
+                      const Divider(),
+                    ],
                   ],
                   if (_currentSession)
                     Padding(
@@ -152,7 +157,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     ),
   );
 
-  TextStyle get _line => RecallType.entry(context.palette.ink);
+  TextStyle get _line => RecallType.say(context.palette.ink);
 
   List<Widget> _studying() {
     final retention = _dragRetention ?? _prefs.desiredRetention;
@@ -189,7 +194,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       const SizedBox(height: 16),
       Text('Start with new cards that are', style: _line),
       const SizedBox(height: 6),
-      BookChoice<NewOrder>(
+      HouseSegmented<NewOrder>(
         options: {for (final order in NewOrder.values) order: order.label},
         selected: _prefs.newOrder,
         onChanged: (order) {
@@ -205,7 +210,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   Widget _schedule() {
     final style = RecallType.say(context.palette.soft);
     return Padding(
-      padding: const EdgeInsets.only(top: 14, bottom: 12),
+      padding: const EdgeInsets.only(bottom: 12),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -440,7 +445,7 @@ class _Stepper extends StatelessWidget {
       crossAxisAlignment: WrapCrossAlignment.center,
       spacing: 16,
       children: [
-        Text(title, style: RecallType.entry(palette.ink)),
+        Text(title, style: RecallType.say(palette.ink)),
         // The plus sign itself ends on the page's edge.
         Transform.translate(
           offset: const Offset(13, 0),
@@ -459,7 +464,7 @@ class _Stepper extends StatelessWidget {
                   '$value',
                   textAlign: TextAlign.center,
                   semanticsLabel: '$name: $value',
-                  style: RecallType.entry(palette.ink),
+                  style: RecallType.say(palette.ink),
                 ),
               ),
               IconButton(

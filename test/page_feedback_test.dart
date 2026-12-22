@@ -7,7 +7,6 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:house_style/house_style.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
-import 'package:health_anki_flutter/core/widgets/book/book_page.dart';
 import 'package:health_anki_flutter/features/review/application/page_feedback_service.dart';
 import 'package:health_anki_flutter/features/review/data/page_feedback_api.dart';
 import 'package:health_anki_flutter/features/review/domain/stats_models.dart';
@@ -139,8 +138,8 @@ void main() {
 
   void controls(WidgetTester tester, bool enabled, {String flag = 'Flag'}) {
     for (final label in ['Helpful', flag]) {
-      final word = find.widgetWithText(BookWord, label);
-      expect(tester.widget<BookWord>(word).onTap != null, enabled);
+      final word = find.widgetWithText(HouseChoiceChip, label);
+      expect(tester.widget<HouseChoiceChip>(word).onTap != null, enabled);
       // Said to a screen reader too, not only shown.
       expect(
         tester.getSemantics(word).flagsCollection.isEnabled,

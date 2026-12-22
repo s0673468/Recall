@@ -7,7 +7,6 @@ import '../../../../core/widgets/book/book_layout.dart';
 import '../../../../core/widgets/book/book_page.dart';
 import '../../../../core/widgets/frame/app_head.dart';
 import '../../../../core/widgets/frame/main_button.dart';
-import '../../../../theme/recall_motion.dart';
 import '../../../../theme/recall_palette.dart';
 import '../../../../theme/recall_type.dart';
 import '../../application/page_feedback_service.dart';
@@ -99,11 +98,8 @@ class _PrimerScreenState extends State<PrimerScreen> {
                   excluding: !_ended,
                   child: AnimatedOpacity(
                     opacity: _ended ? 1 : 0,
-                    duration: HouseMotion.duration(
-                      context,
-                      RecallMotion.change,
-                    ),
-                    curve: RecallMotion.curve,
+                    duration: HouseMotion.duration(context, HouseMotion.base),
+                    curve: HouseMotion.standard,
                     child: ConstrainedBox(
                       constraints: const BoxConstraints(maxWidth: 480),
                       child: MainButton(
@@ -464,7 +460,11 @@ class _PageFeedbackState extends State<_PageFeedback> {
     final enabled = widget.service.enabled(widget.node);
     final flag = reasons[reason];
     Widget word(String label, bool selected, VoidCallback tap) =>
-        BookWord(label: label, selected: selected, onTap: enabled ? tap : null);
+        HouseChoiceChip(
+          label: label,
+          selected: selected,
+          onTap: enabled ? tap : null,
+        );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [

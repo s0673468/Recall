@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:house_style/house_style.dart';
 
 import '../../../../core/platform/recall_platform.dart';
 import '../../../../core/widgets/book/book_layout.dart';
@@ -171,7 +172,7 @@ class StatsScreenState extends State<StatsScreen> {
                       liveRegion: true,
                       child: Text(
                         'Couldn’t load your history.',
-                        style: RecallType.sheetTitle(palette),
+                        style: HsType.section,
                       ),
                     ),
                     const SizedBox(height: 12),
@@ -256,25 +257,9 @@ class _Number extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Text('In the last four weeks', style: RecallType.say(palette.soft)),
-          MediaQuery.withClampedTextScaling(
-            maxScaleFactor: 1.2,
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.baseline,
-              textBaseline: TextBaseline.alphabetic,
-              children: [
-                Text('$value', style: RecallType.number(palette)),
-                const SizedBox(width: 10),
-                Flexible(
-                  child: Text(
-                    'of 100 cards came back',
-                    style: RecallType.say(palette.quiet),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 4),
-          Text(meaning, style: RecallType.entry(palette.ink)),
+          HouseBigNumber(value: '$value', unit: 'of 100 cards came back'),
+          const SizedBox(height: 8),
+          Text(meaning, style: RecallType.lead(palette.ink)),
         ],
       ),
     );

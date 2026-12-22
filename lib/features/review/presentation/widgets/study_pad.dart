@@ -4,7 +4,6 @@ import 'package:house_style/house_style.dart';
 
 import '../../../../core/widgets/book/book_layout.dart';
 import '../../../../core/widgets/frame/main_button.dart';
-import '../../../../theme/recall_motion.dart';
 import '../../../../theme/recall_palette.dart';
 import '../../../../theme/recall_type.dart';
 
@@ -44,7 +43,7 @@ class _StudyPadState extends State<StudyPad>
     with SingleTickerProviderStateMixin {
   late final _motion = AnimationController(
     vsync: this,
-    duration: RecallMotion.change,
+    duration: HouseMotion.base,
     value: widget.revealed ? 1 : 0,
     // Also counts the moment in which a second tap is ignored, so it runs at
     // full length when motion is reduced; then the keys just don't move.
@@ -76,6 +75,8 @@ class _StudyPadState extends State<StudyPad>
     action();
   }
 
+  static const _parts = 3 + HsSplit.mainFlex;
+
   /// The strip's four parts: Good is the widest. Large type gets two rows of
   /// two instead of smaller words.
   static List<Rect> _cells(Size size, {required bool grid}) {
@@ -88,7 +89,8 @@ class _StudyPadState extends State<StudyPad>
         Rect.fromLTWH(w, h, w, h),
       ];
     }
-    const stops = [0.0, 1 / 4.7, 2 / 4.7, 3.7 / 4.7, 1.0];
+    const main = HsSplit.mainFlex, all = _parts;
+    const stops = [0.0, 1 / all, 2 / all, (2 + main) / all, 1.0];
     return [
       for (var i = 0; i < 4; i++)
         Rect.fromLTRB(
@@ -112,7 +114,7 @@ class _StudyPadState extends State<StudyPad>
       child: LayoutBuilder(
         builder: (context, constraints) {
           final width = constraints.maxWidth;
-          final grid = 16 * scale * 3 > width / 4.7;
+          final grid = 16 * scale * 3 > width / _parts;
           final row = scale <= 1.2 ? MainAction.height : 34 + 24 * scale;
           final size = Size(width, grid ? row * 2 : row);
           final cells = _cells(size, grid: grid);

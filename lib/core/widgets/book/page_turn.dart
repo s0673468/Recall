@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:house_style/house_style.dart';
 
-import '../../../theme/recall_motion.dart';
 import '../../../theme/recall_palette.dart';
 
 /// Turns from one page to the next. The new page is complete underneath from
@@ -29,7 +28,7 @@ class PageTurn extends StatefulWidget {
 class _PageTurnState extends State<PageTurn>
     with SingleTickerProviderStateMixin {
   late final _motion =
-      AnimationController(vsync: this, duration: RecallMotion.open, value: 1)
+      AnimationController(vsync: this, duration: HouseMotion.slow, value: 1)
         ..addStatusListener((status) {
           if (status == AnimationStatus.completed && _leaving != null) {
             setState(() => _leaving = null);
@@ -80,7 +79,7 @@ class _PageTurnState extends State<PageTurn>
     return AnimatedBuilder(
       animation: _motion,
       builder: (context, _) {
-        final t = RecallMotion.curve.transform(_motion.value);
+        final t = HouseMotion.standard.transform(_motion.value);
         return ClipRect(
           child: Stack(
             fit: StackFit.expand,

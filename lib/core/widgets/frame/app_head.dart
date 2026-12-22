@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:house_style/house_style.dart';
 
-import '../../../theme/recall_motion.dart';
 import '../book/book_layout.dart';
 import 'app_frame.dart';
 
@@ -68,7 +67,7 @@ class PageHead extends StatelessWidget {
           excluding: !shown,
           child: AnimatedOpacity(
             opacity: shown ? 1 : 0,
-            duration: RecallMotion.touch,
+            duration: HouseMotion.fast,
             child: Semantics(
               header: true,
               child: Text(

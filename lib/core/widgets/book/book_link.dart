@@ -36,7 +36,7 @@ class BookLink extends StatelessWidget {
             heightFactor: 1,
             child: Text(
               label,
-              style: RecallType.ui(quiet ? palette.soft : palette.accent),
+              style: RecallType.word(quiet ? palette.soft : palette.accent),
             ),
           ),
         ),

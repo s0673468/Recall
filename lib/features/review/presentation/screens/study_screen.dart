@@ -12,7 +12,6 @@ import '../../../../core/widgets/book/book_page.dart';
 import '../../../../core/widgets/book/book_sheet.dart';
 import '../../../../core/widgets/book/page_turn.dart';
 import '../../../../core/widgets/frame/app_frame.dart';
-import '../../../../theme/recall_motion.dart';
 import '../../../../theme/recall_palette.dart';
 import '../../../../theme/recall_type.dart';
 import '../../application/review_controller.dart';
@@ -109,8 +108,8 @@ class _StudyScreenState extends State<StudyScreen> {
     unawaited(
       position.animateTo(
         target,
-        duration: RecallMotion.change,
-        curve: RecallMotion.curve,
+        duration: HouseMotion.base,
+        curve: HouseMotion.standard,
       ),
     );
   }
@@ -633,7 +632,7 @@ class _Reveal extends StatefulWidget {
 class _RevealState extends State<_Reveal> with SingleTickerProviderStateMixin {
   late final _motion = AnimationController(
     vsync: this,
-    duration: RecallMotion.change,
+    duration: HouseMotion.base,
     value: widget.shown ? 1 : 0,
   );
 
@@ -669,8 +668,8 @@ class _RevealState extends State<_Reveal> with SingleTickerProviderStateMixin {
     unawaited(
       position.animateTo(
         target,
-        duration: RecallMotion.open,
-        curve: RecallMotion.curve,
+        duration: HouseMotion.slow,
+        curve: HouseMotion.standard,
       ),
     );
   }
@@ -689,7 +688,7 @@ class _RevealState extends State<_Reveal> with SingleTickerProviderStateMixin {
       animation: _motion,
       child: widget.builder(context),
       builder: (context, child) {
-        final t = RecallMotion.curve.transform(_motion.value);
+        final t = HouseMotion.standard.transform(_motion.value);
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [

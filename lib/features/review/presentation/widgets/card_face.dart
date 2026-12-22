@@ -967,16 +967,14 @@ class _ImageFragment extends StatelessWidget {
       ),
       decoration: BoxDecoration(
         color: palette.lift,
-        border: Border.all(color: palette.rule),
+        borderRadius: const BorderRadius.all(Radius.circular(HsRadius.word)),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
           Icon(icon, size: 16, color: palette.soft),
           const SizedBox(width: HsSpace.relatedLines),
-          Flexible(
-            child: Text(label, style: RecallType.ui(palette.soft, size: 14)),
-          ),
+          Flexible(child: Text(label, style: RecallType.second(palette.soft))),
         ],
       ),
     );
