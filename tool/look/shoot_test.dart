@@ -88,7 +88,7 @@ void main() {
       final look = Look(tester, device, prefix: 'film-');
       final film = <String>['ffconcat version 1.0'];
       var frame = 0;
-      await look.open(due: 3);
+      await look.open(due: 3, opening: true);
 
       Future<void> hold(double seconds) async {
         final name = 'f${(frame++).toString().padLeft(4, '0')}';
@@ -96,17 +96,8 @@ void main() {
         film.add("file 'film-$name-${device.name}.png'\nduration $seconds");
       }
 
-      Future<void> press(Object target, {double then = 1.2}) async {
-        await tester.tap(
-          target is Finder ? target : find.text(target as String).last,
-          warnIfMissed: false,
-        );
-        // Let the save finish before the clock moves.
-        for (var i = 0; i < 6; i++) {
-          await tester.runAsync(() => Future<void>.delayed(Duration.zero));
-          await tester.pump();
-        }
-        for (var i = 0; i < 20; i++) {
+      Future<void> move(int frames, {required double then}) async {
+        for (var i = 0; i < frames; i++) {
           await hold(1 / 60);
           await tester.pump(const Duration(microseconds: 16667));
         }
@@ -114,17 +105,33 @@ void main() {
         await hold(then);
       }
 
-      await hold(1.2);
-      await press('Show answer', then: 1.4);
-      await press('Good', then: .9);
-      await press('Show answer', then: 1.1);
-      await press('Again', then: .9);
-      for (var i = 0; i < 6; i++) {
-        if (find.text('Show answer').evaluate().isEmpty) break;
-        await press('Show answer', then: .7);
-        await press('Good', then: i == 5 ? 1.5 : .6);
+      Future<void> press(Object target, {double then = 1.2}) async {
+        await tester.tap(
+          target is Finder ? target : find.text(target as String).last,
+          warnIfMissed: false,
+        );
+        await look.load();
+        // The line on Stats takes longest to draw.
+        await move(target == 'Stats' ? 44 : 22, then: then);
       }
-      await hold(1.5);
+
+      await hold(.6);
+      await move(32, then: .9);
+      await press('Show answer', then: 1.1);
+      await press('Good', then: .7);
+      await press('Show answer', then: .8);
+      await press('Again', then: .7);
+      await press('Show answer', then: .5);
+      await press(find.byKey(const Key('recall_read_explanation')), then: 1.2);
+      final close = find.byKey(const Key('recall_primer_close'));
+      await press(
+        close.evaluate().isEmpty
+            ? find.byKey(const Key('recall_primer_back'))
+            : close,
+        then: .4,
+      );
+      await press('Good', then: .6);
+      await press('Stats', then: 1);
       look.write('film-${device.name}.txt', '${film.join('\n')}\n');
       await look.close();
     });

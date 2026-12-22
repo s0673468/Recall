@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:house_style/house_style.dart';
 import 'package:health_anki_flutter/app/recall_app.dart';
 import 'package:health_anki_flutter/app/recall_dependencies.dart';
 import 'package:health_anki_flutter/features/review/application/review_controller.dart';
@@ -102,7 +103,11 @@ class Look {
     double textScale = 1,
     AcceptanceScenario scenario = AcceptanceScenario.rich,
     DateTime? now,
+    bool opening = false,
   }) async {
+    // These pictures are made by the test tool.
+    // ignore: invalid_use_of_visible_for_testing_member
+    if (opening) HouseOpening.resetForTest();
     debugDefaultTargetPlatformOverride = device.platform;
     // Phone-only plugins have nothing to answer them here.
     for (final channel in const [
@@ -144,7 +149,16 @@ class Look {
         child: RecallApp(dependencies: deps),
       ),
     );
-    await settle();
+    // The clock stands still, so the opening is at its very first picture.
+    opening ? await load() : await settle();
+  }
+
+  /// Lets reads and writes finish without moving the clock.
+  Future<void> load() async {
+    for (var i = 0; i < 12; i++) {
+      await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+      await tester.pump();
+    }
   }
 
   Future<void> settle() async {
