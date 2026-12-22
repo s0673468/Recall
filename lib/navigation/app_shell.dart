@@ -11,7 +11,6 @@ import '../core/widgets/book/running_head.dart';
 import '../features/review/application/review_controller.dart';
 import '../features/reminders/application/study_reminder_controller.dart';
 import '../features/review/data/recall_api.dart';
-import '../features/review/presentation/screens/card_search_screen.dart';
 import '../features/review/presentation/screens/decks_screen.dart';
 import '../features/review/presentation/screens/read_screen.dart';
 import '../features/review/presentation/screens/stats_screen.dart';
@@ -130,20 +129,6 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
         .ignore();
   }
 
-  void _openCardSearch() {
-    final controller = widget.controller;
-    final ownerId = controller.currentUser?.id;
-    if (ownerId == null) return;
-    Navigator.of(context).push(
-      buildRecallPageRoute<void>(
-        nativeIos: _nativeIos,
-        keyboardOutline: false,
-        builder: (_) =>
-            CardSearchScreen(controller: controller, ownerId: ownerId),
-      ),
-    );
-  }
-
   void _openSettings() {
     final ownerId = widget.controller.currentUser?.id;
     if (ownerId == null) return;
@@ -165,20 +150,16 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     Navigator.of(context).push(
       buildRecallPageRoute<void>(
         nativeIos: _nativeIos,
-        builder: (route) => _HousePage(
-          child: DecksScreen(
-            onSearchCards: _openCardSearch,
-            onOpenSettings: _openSettings,
-            store: widget.controller.store,
-            controller: widget.controller,
-            api: widget.api,
-            prefs: widget.controller.prefs,
-            onStudyDeck: (deckId) {
-              widget.controller.selectDeck(deckId);
-              Navigator.of(route).pop();
-              _selectIndex(0);
-            },
-          ),
+        builder: (route) => DecksScreen(
+          store: widget.controller.store,
+          controller: widget.controller,
+          api: widget.api,
+          prefs: widget.controller.prefs,
+          onStudyDeck: (deckId) {
+            widget.controller.selectDeck(deckId);
+            Navigator.of(route).pop();
+            _selectIndex(0);
+          },
         ),
       ),
     );
@@ -194,6 +175,18 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     if (mounted && choice == 'settings') _openSettings();
   }
 
+  Widget _place(Widget page) => Column(
+    children: [
+      SafeArea(
+        left: false,
+        right: false,
+        bottom: false,
+        child: RunningHead(onMenu: _showPlaceMenu),
+      ),
+      Expanded(child: page),
+    ],
+  );
+
   late final List<Widget> _pages = [
     StudyScreen(
       controller: widget.controller,
@@ -203,22 +196,19 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
       onChooseDeck: _openDecks,
       nativeIos: _nativeIos,
     ),
-    _HousePage(
-      head: RunningHead(actions: [HeadMenuButton(onPressed: _showPlaceMenu)]),
-      child: ReadScreen(
+    _place(
+      ReadScreen(
         key: _readKey,
         api: widget.api,
         store: widget.controller.store,
-        onOpenSettings: _openSettings,
+        controller: widget.controller,
       ),
     ),
-    _HousePage(
-      head: RunningHead(actions: [HeadMenuButton(onPressed: _showPlaceMenu)]),
-      child: StatsScreen(
+    _place(
+      StatsScreen(
         key: _statsKey,
         api: widget.api,
         controller: widget.controller,
-        onOpenSettings: _openSettings,
       ),
     ),
   ];
@@ -280,42 +270,6 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
       ),
     );
   }
-}
-
-/// A page still set in the shared family look, until it is redrawn as a page
-/// of the book. It is dark by design, whatever the phone is set to.
-class _HousePage extends StatelessWidget {
-  const _HousePage({required this.child, this.head});
-
-  final Widget child;
-  final Widget? head;
-
-  @override
-  Widget build(BuildContext context) => AnnotatedRegion<SystemUiOverlayStyle>(
-    value: recallSystemBars(HsColors.canvas),
-    child: Theme(
-      data: buildHouseTheme(),
-      child: Material(
-        color: HsColors.canvas,
-        child: SafeArea(
-          child: Column(
-            children: [
-              ?head,
-              Expanded(
-                child: Align(
-                  alignment: Alignment.topCenter,
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 820),
-                    child: child,
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    ),
-  );
 }
 
 @visibleForTesting

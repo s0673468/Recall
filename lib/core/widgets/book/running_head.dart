@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 import '../../../theme/recall_palette.dart';
@@ -31,16 +33,39 @@ class RecallPlaces extends InheritedWidget {
 class RunningHead extends StatelessWidget {
   const RunningHead({
     super.key,
-    this.actions = const [],
+    required this.onMenu,
+    this.onUndo,
     this.onEndpaper = false,
   });
 
-  final List<Widget> actions;
+  final VoidCallback onMenu;
+
+  /// The word shows only while it works.
+  final VoidCallback? onUndo;
 
   /// Set in the endpaper's own ink.
   final bool onEndpaper;
 
   static const _pad = 12.0;
+  static const _target = 48.0;
+
+  /// Large text grows the words until the line is full, and no further: the
+  /// places, Undo and the menu always share one line.
+  double _scale(BuildContext context, List<String> words, double width) {
+    final wanted = MediaQuery.textScalerOf(context).scale(16) / 16;
+    if (wanted <= 1) return wanted;
+    var letters = 0.0;
+    for (final word in words) {
+      final painter = TextPainter(
+        text: TextSpan(text: word, style: RecallType.ui(Colors.black)),
+        textDirection: TextDirection.ltr,
+      )..layout();
+      letters += painter.width;
+      painter.dispose();
+    }
+    final room = width - _target - words.length * 2 * _pad - 2;
+    return (room / letters).clamp(.85, math.min(wanted, 1.5));
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -49,25 +74,50 @@ class RunningHead extends StatelessWidget {
     final margin = BookLayout.margin(context);
     final ink = onEndpaper ? palette.onEndpaper : palette.ink;
     final soft = onEndpaper ? palette.onEndpaperSoft : palette.soft;
-    return MediaQuery.withClampedTextScaling(
-      maxScaleFactor: 1.5,
-      child: Padding(
-        padding: EdgeInsets.symmetric(horizontal: margin - _pad),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: BookLayout.headHeight),
-          child: Row(
-            children: [
-              for (final (index, label) in (places?.labels ?? const []).indexed)
-                _Place(
-                  label: label,
-                  selected: index == places!.index,
-                  color: index == places.index ? ink : soft,
-                  mark: onEndpaper ? palette.onEndpaper : palette.accent,
-                  onTap: () => places.onSelect(index),
+    final labels = places?.labels ?? const <String>[];
+    return Padding(
+      padding: EdgeInsets.symmetric(horizontal: margin - _pad),
+      child: LayoutBuilder(
+        builder: (context, constraints) => MediaQuery(
+          data: MediaQuery.of(context).copyWith(
+            textScaler: TextScaler.linear(
+              _scale(context, [
+                ...labels,
+                if (onUndo != null) 'Undo',
+              ], constraints.maxWidth),
+            ),
+          ),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: BookLayout.headHeight),
+            child: Row(
+              children: [
+                for (final (index, label) in labels.indexed)
+                  _Place(
+                    label: label,
+                    selected: index == places!.index,
+                    color: index == places.index ? ink : soft,
+                    mark: onEndpaper ? palette.onEndpaper : palette.accent,
+                    onTap: () => places.onSelect(index),
+                  ),
+                const Spacer(),
+                if (onUndo != null)
+                  HeadAction(
+                    key: const Key('recall_study_undo'),
+                    label: 'Undo',
+                    color: ink,
+                    onPressed: onUndo,
+                  ),
+                SizedBox.square(
+                  dimension: _target,
+                  child: IconButton(
+                    tooltip: 'More options',
+                    color: onEndpaper ? ink : soft,
+                    icon: const Icon(Icons.more_horiz),
+                    onPressed: onMenu,
+                  ),
                 ),
-              const Spacer(),
-              ...actions,
-            ],
+              ],
+            ),
           ),
         ),
       ),
@@ -142,23 +192,8 @@ class HeadAction extends StatelessWidget {
     onPressed: onPressed,
     style: TextButton.styleFrom(
       foregroundColor: color ?? context.palette.ink,
-      padding: const EdgeInsets.symmetric(horizontal: 10),
+      padding: const EdgeInsets.symmetric(horizontal: RunningHead._pad),
     ),
     child: Text(label),
-  );
-}
-
-class HeadMenuButton extends StatelessWidget {
-  const HeadMenuButton({super.key, required this.onPressed, this.color});
-
-  final VoidCallback onPressed;
-  final Color? color;
-
-  @override
-  Widget build(BuildContext context) => IconButton(
-    tooltip: 'More options',
-    color: color ?? context.palette.soft,
-    icon: const Icon(Icons.more_horiz),
-    onPressed: onPressed,
   );
 }

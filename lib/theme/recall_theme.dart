@@ -70,6 +70,59 @@ ThemeData buildRecallTheme(RecallPalette p) {
       modalBarrierColor: Colors.black.withValues(alpha: .5),
       shape: const RoundedRectangleBorder(),
     ),
+    scrollbarTheme: ScrollbarThemeData(
+      thumbColor: WidgetStatePropertyAll(p.soft.withValues(alpha: .5)),
+    ),
+    sliderTheme: SliderThemeData(
+      trackHeight: 2,
+      activeTrackColor: p.ink,
+      inactiveTrackColor: p.rule,
+      activeTickMarkColor: Colors.transparent,
+      inactiveTickMarkColor: Colors.transparent,
+      thumbColor: p.accent,
+      overlayColor: p.accent.withValues(alpha: .16),
+      padding: const EdgeInsets.symmetric(vertical: 14),
+    ),
+    switchTheme: SwitchThemeData(
+      thumbColor: WidgetStateProperty.resolveWith(
+        (states) => states.contains(WidgetState.selected) ? p.onAccent : p.soft,
+      ),
+      trackColor: WidgetStateProperty.resolveWith(
+        (states) => states.contains(WidgetState.selected) ? p.accent : p.key,
+      ),
+      trackOutlineColor: WidgetStateProperty.resolveWith(
+        (states) => states.contains(WidgetState.selected) ? p.accent : p.soft,
+      ),
+    ),
+    snackBarTheme: SnackBarThemeData(
+      backgroundColor: p.ink,
+      contentTextStyle: RecallType.ui(p.page),
+      actionTextColor: p.page,
+      elevation: 0,
+      shape: const RoundedRectangleBorder(),
+    ),
+    dialogTheme: DialogThemeData(
+      backgroundColor: p.page,
+      surfaceTintColor: Colors.transparent,
+      elevation: 0,
+      shape: const RoundedRectangleBorder(),
+    ),
+    timePickerTheme: TimePickerThemeData(
+      backgroundColor: p.page,
+      dialBackgroundColor: p.key,
+      dialHandColor: p.accent,
+      dialTextColor: WidgetStateColor.resolveWith(
+        (states) => states.contains(WidgetState.selected) ? p.onAccent : p.ink,
+      ),
+      hourMinuteColor: WidgetStateColor.resolveWith(
+        (states) => states.contains(WidgetState.selected) ? p.accent : p.key,
+      ),
+      hourMinuteTextColor: WidgetStateColor.resolveWith(
+        (states) => states.contains(WidgetState.selected) ? p.onAccent : p.ink,
+      ),
+      shape: const RoundedRectangleBorder(),
+      hourMinuteShape: const RoundedRectangleBorder(),
+    ),
     textSelectionTheme: TextSelectionThemeData(
       cursorColor: p.ink,
       selectionColor: p.accent.withValues(alpha: .35),
@@ -92,5 +145,22 @@ SystemUiOverlayStyle recallSystemBars(Color surface) {
     systemNavigationBarIconBrightness: icons,
     systemStatusBarContrastEnforced: false,
     systemNavigationBarContrastEnforced: false,
+  );
+}
+
+/// The kit's scrolling with a hairline for a scroll bar.
+class RecallScroll extends AppScrollBehavior {
+  const RecallScroll();
+
+  @override
+  Widget buildScrollbar(
+    BuildContext context,
+    Widget child,
+    ScrollableDetails details,
+  ) => Scrollbar(
+    controller: details.controller,
+    thickness: 3,
+    radius: const Radius.circular(2),
+    child: child,
   );
 }

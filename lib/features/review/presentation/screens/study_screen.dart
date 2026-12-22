@@ -7,6 +7,7 @@ import 'package:house_style/house_style.dart';
 
 import '../../../../core/platform/recall_platform.dart';
 import '../../../../core/widgets/book/book_layout.dart';
+import '../../../../core/widgets/book/book_page.dart';
 import '../../../../core/widgets/book/book_sheet.dart';
 import '../../../../core/widgets/book/foot_key.dart';
 import '../../../../core/widgets/book/page_edges.dart';
@@ -21,10 +22,9 @@ import '../../data/local_review_preferences.dart';
 import '../../data/local_review_store.dart';
 import '../../data/models.dart';
 import '../../data/recall_api.dart';
-import '../../domain/card_back.dart';
 import '../../domain/concept_attribution.dart';
 import '../../domain/stats_models.dart';
-import '../widgets/card_face.dart';
+import '../widgets/card_text.dart';
 import '../widgets/remediation_rows.dart';
 import '../widgets/study_pad.dart';
 import '../widgets/study_reading_action.dart';
@@ -268,22 +268,11 @@ class _StudyScreenState extends State<StudyScreen> {
     );
   }
 
-  Widget _head({bool onEndpaper = false}) {
-    final color = onEndpaper ? context.palette.onEndpaper : null;
-    return RunningHead(
-      onEndpaper: onEndpaper,
-      actions: [
-        if (_undoable)
-          HeadAction(
-            key: const Key('recall_study_undo'),
-            label: 'Undo',
-            color: color,
-            onPressed: _undo,
-          ),
-        HeadMenuButton(color: color, onPressed: _showMenu),
-      ],
-    );
-  }
+  Widget _head({bool onEndpaper = false}) => RunningHead(
+    onEndpaper: onEndpaper,
+    onUndo: _undoable ? _undo : null,
+    onMenu: _showMenu,
+  );
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
@@ -509,94 +498,6 @@ class _CardPage extends StatelessWidget {
   final Widget? beside;
   final Widget? readingAction;
 
-  static final _markup = RegExp(r'<[^>]+>|\{\{c\d+::|\}\}');
-  static final _maths = RegExp(
-    r'\\\(.+?\\\)|\\\[.+?\\\]|\$\$.+?\$\$',
-    dotAll: true,
-  );
-
-  /// Roughly how many letters [html] takes on the page.
-  static int _letters(String html) =>
-      html.replaceAll(_maths, 'xxxxxxxx').replaceAll(_markup, '').trim().length;
-
-  static bool _large(BuildContext context) =>
-      MediaQuery.textScalerOf(context).scale(16) > 21;
-
-  static bool _wide(BuildContext context) =>
-      MediaQuery.sizeOf(context).width >= 1100;
-
-  Widget _question(BuildContext context, RecallPalette palette) => CardFace(
-    html: card.front,
-    previousCardFields: const [],
-    textAlign: TextAlign.start,
-    hasLatex: card.hasLatex,
-    latexSvg: card.latexSvg,
-    cacheKey: '${card.id}:front',
-    style: RecallType.question(
-      palette,
-      _letters(card.front),
-      large: _large(context),
-      wide: _wide(context),
-    ),
-    selectable: false,
-    balanced: true,
-    // The deleted answers live in the front's {{cN::…}} markup, so the front
-    // itself fills them in on flip (the back is the extra field and is often
-    // just a summary). A no-op for non-cloze fronts.
-    revealCloze: showBack,
-  );
-
-  Widget _answer(BuildContext context, RecallPalette palette) {
-    final parts = splitCardBack(card.back);
-    Widget face(
-      String html,
-      String suffix,
-      TextStyle style, {
-      bool svg = false,
-      String? priorAnswer,
-    }) => CardFace(
-      previousCardFields: [card.front, ?priorAnswer],
-      html: html,
-      hasLatex: card.hasLatex,
-      latexSvg: svg ? card.latexSvg : null,
-      cacheKey: '${card.id}:back$suffix',
-      selectable: false,
-      textAlign: TextAlign.start,
-      style: style,
-      revealCloze: true,
-    );
-    return Column(
-      key: ValueKey('study_answer_${card.id}'),
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        if (parts == null)
-          face(card.back, '', RecallType.plainAnswer(palette), svg: true)
-        else ...[
-          face(
-            parts.answer,
-            ':answer',
-            parts.answer.replaceAll(_maths, '').trim().isEmpty
-                ? RecallType.formula(palette)
-                : RecallType.answer(
-                    palette,
-                    _letters(parts.answer),
-                    large: _large(context),
-                    wide: _wide(context),
-                  ),
-          ),
-          const SizedBox(height: 16),
-          face(
-            parts.anchor,
-            ':anchor',
-            RecallType.note(palette, wide: _wide(context)),
-            priorAnswer: parts.answer,
-          ),
-        ],
-        ?readingAction,
-      ],
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
@@ -609,11 +510,12 @@ class _CardPage extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            _question(context, palette),
+            CardQuestion(card: card, revealed: showBack),
             _Reveal(
               shown: showBack,
               rule: true,
-              builder: (context) => _answer(context, palette),
+              builder: (context) =>
+                  CardAnswer(card: card, readingAction: readingAction),
             ),
           ],
         ),
@@ -627,7 +529,7 @@ class _CardPage extends StatelessWidget {
           child: SingleChildScrollView(
             key: ValueKey('study_content_${card.id}'),
             padding: EdgeInsets.fromLTRB(margin, sink, gutter, 40),
-            child: _question(context, palette),
+            child: CardQuestion(card: card, revealed: showBack),
           ),
         ),
         ColoredBox(color: palette.rule, child: const SizedBox(width: 1)),
@@ -642,7 +544,8 @@ class _CardPage extends StatelessWidget {
                   child: _Reveal(
                     shown: showBack,
                     rule: false,
-                    builder: (context) => _answer(context, palette),
+                    builder: (context) =>
+                        CardAnswer(card: card, readingAction: readingAction),
                   ),
                 ),
           ),
@@ -814,10 +717,7 @@ class _Statement extends StatelessWidget {
     final gutter = BookLayout.gutter(context);
     final spread = BookLayout.isSpread(context);
     final sink = BookLayout.sink(context);
-    final statement = Semantics(
-      header: true,
-      child: Text(title, style: RecallType.statement(ink)),
-    );
+    final statement = BookStatement(title, color: ink);
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: recallSystemBars(ground),
       child: ColoredBox(

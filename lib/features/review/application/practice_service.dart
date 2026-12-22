@@ -13,11 +13,13 @@ typedef PracticeTopic = ({
   List<ReviewCard> cards,
 });
 
-/// The last rating can still be held locally for Undo on the finish screen.
+/// Cards he keeps missing, per topic, weakest topic first. [nodeId] asks for
+/// one topic only. The last rating can still be held locally for Undo.
 Future<List<PracticeTopic>> loadPractice({
   required RecallApi api,
   required ReviewController controller,
   required DateTime now,
+  String? nodeId,
 }) async {
   final service = StatsService(api);
   final (pending, log, tags, nodes, pages) = await (
@@ -64,7 +66,10 @@ Future<List<PracticeTopic>> loadPractice({
   };
   final candidates = {
     for (final node in ranked)
-      if (node.againCount >= 2 && byNode.containsKey(node.nodeId)) node.nodeId,
+      if (node.againCount >= 2 &&
+          (nodeId == null || node.nodeId == nodeId) &&
+          byNode.containsKey(node.nodeId))
+        node.nodeId,
   };
   if (candidates.isEmpty) return [];
   final misses = <String, Map<int, Set<DateTime>>>{};

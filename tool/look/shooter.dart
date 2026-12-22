@@ -10,6 +10,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:health_anki_flutter/app/recall_app.dart';
 import 'package:health_anki_flutter/app/recall_dependencies.dart';
 import 'package:health_anki_flutter/features/review/application/review_controller.dart';
+import 'package:health_anki_flutter/theme/recall_look.dart';
 import 'package:health_anki_flutter/theme/recall_type.dart';
 
 import '../../test/support/recall_acceptance_fixture.dart';
@@ -128,6 +129,9 @@ class Look {
     );
     tester.platformDispatcher.textScaleFactorTestValue = textScale;
     tester.platformDispatcher.platformBrightnessTestValue = brightness;
+    RecallLook.mode.value = brightness == Brightness.dark
+        ? ThemeMode.dark
+        : ThemeMode.light;
     addTearDown(tester.view.reset);
     addTearDown(tester.platformDispatcher.clearAllTestValues);
     final at = now ?? DateTime.utc(2026, 12, 22, 21, 40);
@@ -159,6 +163,16 @@ class Look {
   Future<void> tap(Object target) async {
     final finder = target is Finder ? target : find.text(target as String);
     await tester.tap(finder.first, warnIfMissed: false);
+    await settle();
+  }
+
+  /// Scrolls the page in front back to its start.
+  Future<void> toTop() async {
+    for (final state in tester.stateList<ScrollableState>(
+      find.byType(Scrollable).hitTestable(),
+    )) {
+      if (state.position.axis == Axis.vertical) state.position.jumpTo(0);
+    }
     await settle();
   }
 

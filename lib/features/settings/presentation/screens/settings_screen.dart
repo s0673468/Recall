@@ -1,21 +1,26 @@
 import 'dart:async';
 
 import 'package:flutter/cupertino.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
-import 'package:house_style/house_style.dart';
 
-import '../../../../theme/ui_tokens.dart';
+import '../../../../core/widgets/book/book_layout.dart';
+import '../../../../core/widgets/book/book_link.dart';
+import '../../../../core/widgets/book/book_page.dart';
+import '../../../../core/widgets/book/book_sheet.dart';
+import '../../../../theme/recall_look.dart';
+import '../../../../theme/recall_palette.dart';
+import '../../../../theme/recall_type.dart';
+import '../../../reminders/application/study_reminder_controller.dart';
 import '../../../review/application/fsrs_engine.dart';
+import '../../../review/application/review_controller.dart';
 import '../../../review/data/models.dart';
 import '../../../review/domain/study_day.dart';
-import '../../../review/application/review_controller.dart';
-import '../../../reminders/application/study_reminder_controller.dart';
 import '../../application/recall_prefs_controller.dart';
 import '../../domain/recall_prefs.dart';
 
-/// Recall's settings surface: scheduling
-/// (retention, new-cards/day, new-card order), per-deck new-card overrides, and
-/// the account sign-out (relocated from the Stats tab).
+/// How Recall looks and how much it asks of him. Study settings follow his
+/// account; the look stays on this device.
 class SettingsScreen extends StatefulWidget {
   final RecallPrefsController prefs;
   final ReviewController controller;
@@ -36,64 +41,24 @@ class SettingsScreen extends StatefulWidget {
   State<SettingsScreen> createState() => _SettingsScreenState();
 }
 
-/// The compact scheduler readout used in Settings. It reports the effective
-/// configuration, not merely the last row seen: suggested parameters remain
-/// visible while the engine continues to use package defaults.
-class FsrsOptimizerStatusLine extends StatelessWidget {
-  final FsrsEngine engine;
-  final Listenable? changes;
-
-  const FsrsOptimizerStatusLine({
-    super.key,
-    required this.engine,
-    this.changes,
-  });
-
-  String get label => switch (engine.configurationStatus) {
-    FsrsConfigurationStatus.packageDefaults =>
-      'Using the standard review schedule.',
-    FsrsConfigurationStatus.suggested =>
-      'A personalized schedule has been calculated. '
-          'Recall is still using the standard schedule.',
-    FsrsConfigurationStatus.applied =>
-      'Using a schedule based on your reviews.${_fittedLabel()}',
-  };
-
-  String _fittedLabel() {
-    final fittedAt = engine.fittedAt;
-    if (fittedAt == null) return '';
-    final date = fittedAt.toIso8601String().substring(0, 10);
-    return ' Last updated $date.';
-  }
-
-  Widget _line(BuildContext context) => ListTile(
-    contentPadding: EdgeInsets.zero,
-    dense: true,
-    leading: const Icon(Icons.tune, color: HsColors.textMuted),
-    title: Text(
-      label,
-      style: Theme.of(
-        context,
-      ).textTheme.bodySmall?.copyWith(color: HsColors.textSecondary),
-    ),
-  );
-
-  @override
-  Widget build(BuildContext context) {
-    final changes = this.changes;
-    if (changes == null) return _line(context);
-    return ListenableBuilder(
-      listenable: changes,
-      builder: (context, _) => _line(context),
-    );
-  }
-}
+/// What the scheduler really runs on, not merely the last row seen: a
+/// suggested schedule is named while the standard one stays in use.
+String describeSchedule(FsrsEngine engine) =>
+    switch (engine.configurationStatus) {
+      FsrsConfigurationStatus.packageDefaults =>
+        'You’re on the standard schedule.',
+      FsrsConfigurationStatus.suggested =>
+        'A schedule fitted to you is ready, but you’re still on the standard '
+            'one.',
+      FsrsConfigurationStatus.applied =>
+        'Your schedule is fitted to how you remember.',
+    };
 
 class _SettingsScreenState extends State<SettingsScreen> {
-  /// Live value while the retention slider is being dragged (committed on
-  /// change-end so we don't spam the cloud on every tick).
+  /// Live value while the slider moves; saved once it is let go.
   double? _dragRetention;
   Future<List<double>>? _stabilities;
+  bool _signingOut = false;
 
   @override
   void didUpdateWidget(SettingsScreen oldWidget) {
@@ -129,249 +94,234 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: HsColors.canvas,
-      body: Material(
-        color: HsColors.canvas,
-        child: SafeArea(
-          child: ListenableBuilder(
-            listenable: Listenable.merge([widget.prefs, widget.controller]),
-            builder: (context, _) => Align(
-              alignment: Alignment.topCenter,
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 720),
-                child: ListView(
-                  padding: EdgeInsets.fromLTRB(
-                    recallPageMargin(context),
-                    HsSpace.relatedLines,
-                    recallPageMargin(context),
-                    HsSpace.betweenSections,
-                  ),
-                  children: [
-                    const HousePushedHeader(title: 'Settings'),
-                    const SizedBox(height: HsSpace.titleToContent),
-                    if (_canEdit) ...[
-                      _schedulingCard(context),
-                      if (widget.reminder != null) ...[
-                        const SizedBox(height: (6 * HsSpace.grid)),
-                        _reminderCard(context, widget.reminder!),
-                      ],
-                      const SizedBox(height: (6 * HsSpace.grid)),
-                      _perDeckCard(context),
-                    ] else if (_currentSession)
-                      const Text('Loading study settings…')
-                    else
-                      const Text('Settings are unavailable for this session.'),
-                    if (_currentSession) ...[
-                      const SizedBox(height: (6 * HsSpace.grid)),
-                      _accountCard(context),
-                    ],
-                    const SizedBox(height: HsSpace.betweenSections),
-                  ],
+  Widget build(BuildContext context) => BookLeaf(
+    child: ListenableBuilder(
+      listenable: Listenable.merge([widget.prefs, widget.controller]),
+      builder: (context, _) {
+        final palette = context.palette;
+        final spread = BookLayout.isSpread(context);
+        return BookSpread(
+          left: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              BookStatement('Settings'),
+              const BookLabel('Look', top: 28),
+              ValueListenableBuilder(
+                valueListenable: RecallLook.mode,
+                builder: (context, mode, _) => BookChoice<ThemeMode>(
+                  options: const {
+                    ThemeMode.dark: 'Dark',
+                    ThemeMode.light: 'Light',
+                    ThemeMode.system: kIsWeb
+                        ? 'Match my device'
+                        : 'Match my phone',
+                  },
+                  selected: mode,
+                  onChanged: (next) => unawaited(RecallLook.choose(next)),
                 ),
               ),
-            ),
+            ],
           ),
-        ),
-      ),
-    );
-  }
-
-  Widget _section({
-    required String title,
-    String? subtitle,
-    required Widget child,
-  }) => Column(
-    crossAxisAlignment: CrossAxisAlignment.start,
-    children: [
-      Text(title, style: Theme.of(context).textTheme.titleMedium),
-      if (subtitle != null) ...[
-        const SizedBox(height: HsSpace.relatedLines),
-        Text(subtitle, style: Theme.of(context).textTheme.bodySmall),
-      ],
-      const SizedBox(height: HsSpace.titleToContent),
-      child,
-    ],
+          right: [
+            SliverToBoxAdapter(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (_canEdit) ...[
+                    ..._studying(spread),
+                    if (widget.reminder case final reminder?)
+                      _reminder(reminder),
+                    BookFold(
+                      title: 'New cards by deck',
+                      builder: (_) => _byDeck(),
+                    ),
+                    if (_currentSession)
+                      BookFold(
+                        title: 'How your schedule works',
+                        builder: (_) => _schedule(),
+                      ),
+                  ] else
+                    Padding(
+                      padding: EdgeInsets.only(top: spread ? 0 : 28),
+                      child: Text(
+                        _currentSession
+                            ? 'Getting your study settings.'
+                            : 'Sign in again to see your study settings.',
+                        style: RecallType.note(palette),
+                      ),
+                    ),
+                  if (_currentSession)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 28),
+                      child: Align(
+                        alignment: AlignmentDirectional.centerStart,
+                        child: BookLink(
+                          key: const Key('recall_sign_out'),
+                          label: 'Sign out',
+                          line: palette.rule,
+                          onTap: _signingOut ? null : _signOut,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ],
+        );
+      },
+    ),
   );
 
-  // ── Scheduling ──
+  TextStyle get _line => RecallType.entry(context.palette.ink);
 
-  Widget _schedulingCard(BuildContext context) {
+  List<Widget> _studying(bool spread) {
     final retention = _dragRetention ?? _prefs.desiredRetention;
-    return _section(
-      title: 'Scheduling',
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              const Expanded(
-                child: Text(
-                  'Memory target',
-                  style: TextStyle(
-                    color: HsColors.textPrimary,
-                    fontWeight: FontWeight.w500,
-                  ),
-                ),
-              ),
-              const SizedBox(width: (3 * HsSpace.grid)),
-              Text('${(retention * 100).round()}%', style: HsType.numeral),
-            ],
-          ),
-          Slider(
-            value: retention.clamp(
-              RecallPrefs.minRetention,
-              RecallPrefs.maxRetention,
-            ),
-            min: RecallPrefs.minRetention,
-            max: RecallPrefs.maxRetention,
-            divisions:
-                ((RecallPrefs.maxRetention - RecallPrefs.minRetention) / 0.01)
-                    .round(),
-            label: 'Memory target: ${(retention * 100).round()}%',
-            semanticFormatterCallback: (value) => '${(value * 100).round()}%',
-            activeColor: HsColors.accent,
-            onChanged: (v) => setState(() => _dragRetention = v),
-            onChangeEnd: (v) {
-              _apply(_prefs.copyWith(desiredRetention: v));
-              setState(() => _dragRetention = null);
-            },
-          ),
-          const Divider(color: HsColors.rule, height: HsSpace.betweenSections),
-          _stepperRow(
-            label: 'New cards / day',
-            value: _prefs.newLimitDefault,
-            onChanged: (v) => _apply(_prefs.copyWith(newLimitDefault: v)),
-          ),
-          const SizedBox(height: HsSpace.titleToContent),
-          const Text(
-            'Order of new cards',
-            style: TextStyle(
-              color: HsColors.textPrimary,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-          const SizedBox(height: HsSpace.relatedLines),
-          HouseSegmented<NewOrder>(
-            options: {for (final order in NewOrder.values) order: order.label},
-            selected: _prefs.newOrder,
-            onChanged: (order) {
-              if (order != _prefs.newOrder) {
-                _apply(_prefs.copyWith(newOrder: order));
-              }
-            },
-          ),
-          const SizedBox(height: (6 * HsSpace.grid)),
-          ExpansionTile(
-            tilePadding: EdgeInsets.zero,
-            title: const Text('Scheduler details'),
-            children: [
-              if (_currentSession)
-                FutureBuilder<List<double>>(
-                  key: ValueKey((widget.ownerId, widget.controller)),
-                  future: _stabilities ??= _loadStabilities(),
-                  builder: (context, snapshot) {
-                    final cards = snapshot.data;
-                    if (cards == null || cards.isEmpty) {
-                      return const SizedBox.shrink();
-                    }
-                    String estimate(double target) {
-                      final daily = widget.controller.engine.reviewsPerDay(
-                        cards,
-                        target,
-                      );
-                      final count = daily < .5
-                          ? '<1'
-                          : daily.round().toString();
-                      return '${(target * 100).round()}%: about $count';
-                    }
+    final percent = (retention * 100).round();
+    return [
+      Padding(
+        padding: EdgeInsets.only(top: spread ? 0 : 28),
+        child: ExcludeSemantics(
+          child: Text('Remember $percent of every 100 cards', style: _line),
+        ),
+      ),
+      Slider(
+        value: retention.clamp(
+          RecallPrefs.minRetention,
+          RecallPrefs.maxRetention,
+        ),
+        min: RecallPrefs.minRetention,
+        max: RecallPrefs.maxRetention,
+        divisions:
+            ((RecallPrefs.maxRetention - RecallPrefs.minRetention) / 0.01)
+                .round(),
+        semanticFormatterCallback: (value) =>
+            'Remember ${(value * 100).round()} of every 100 cards',
+        onChanged: (value) => setState(() => _dragRetention = value),
+        onChangeEnd: (value) {
+          _apply(_prefs.copyWith(desiredRetention: value));
+          setState(() => _dragRetention = null);
+        },
+      ),
+      const SizedBox(height: 12),
+      _Stepper(
+        title: 'New cards a day',
+        value: _prefs.newLimitDefault,
+        onChanged: (value) => _apply(_prefs.copyWith(newLimitDefault: value)),
+      ),
+      const SizedBox(height: 12),
+      Text('Start with new cards that are', style: _line),
+      BookChoice<NewOrder>(
+        options: {for (final order in NewOrder.values) order: order.label},
+        selected: _prefs.newOrder,
+        onChanged: (order) {
+          if (order != _prefs.newOrder) {
+            _apply(_prefs.copyWith(newOrder: order));
+          }
+        },
+      ),
+      const SizedBox(height: 12),
+    ];
+  }
 
-                    return Text(
-                      (retention * 100).round() == 90
-                          ? '${estimate(.9)} a day'
-                          : '${estimate(retention)} a day · ${estimate(.9)}',
-                      style: Theme.of(context).textTheme.bodySmall,
-                    );
-                  },
+  Widget _schedule() {
+    final style = RecallType.note(context.palette);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(describeSchedule(widget.controller.engine), style: style),
+          FutureBuilder<List<double>>(
+            key: ValueKey((widget.ownerId, widget.controller)),
+            future: _stabilities ??= _loadStabilities(),
+            builder: (context, snapshot) {
+              final cards = snapshot.data;
+              if (cards == null || cards.isEmpty) {
+                return const SizedBox.shrink();
+              }
+              final target = _dragRetention ?? _prefs.desiredRetention;
+              final daily = widget.controller.engine
+                  .reviewsPerDay(cards, target)
+                  .round();
+              return Padding(
+                padding: const EdgeInsets.only(top: 12),
+                child: Text(
+                  'Remembering ${(target * 100).round()} of every 100 takes '
+                  '${daily < 1 ? 'less than one card' : 'about $daily cards'} '
+                  'a day.',
+                  style: style,
                 ),
-              Text(
-                StudyDay.resetDescription,
-                style: Theme.of(context).textTheme.bodySmall,
-              ),
-              FsrsOptimizerStatusLine(
-                engine: widget.controller.engine,
-                changes: widget.controller,
-              ),
-            ],
+              );
+            },
           ),
+          const SizedBox(height: 12),
+          Text(StudyDay.resetDescription, style: style),
         ],
       ),
     );
   }
 
-  // ── Per-deck limits ──
-
-  Widget _reminderCard(BuildContext context, StudyReminderController reminder) {
-    return ListenableBuilder(
-      listenable: reminder,
-      builder: (context, _) {
-        final settings = reminder.value;
-        return _section(
-          title: 'Study reminder',
-          child: Column(
-            children: [
-              SwitchListTile.adaptive(
-                contentPadding: EdgeInsets.zero,
-                title: const Text('Daily reminder'),
-                value: settings.enabled,
-                onChanged: (enabled) async {
-                  try {
-                    final applied = await reminder.setEnabled(enabled);
-                    if (!applied && context.mounted) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(
-                          content: const Text(
-                            'Notifications are off. Enable them in system settings to use reminders.',
-                          ),
-                          action: SnackBarAction(
-                            label: 'Settings',
-                            onPressed: () =>
-                                unawaited(reminder.openNotificationSettings()),
-                          ),
-                        ),
-                      );
-                    }
-                  } catch (_) {
-                    if (context.mounted) {
-                      _showError(
-                        context,
-                        'Could not update the reminder. Try again.',
-                      );
-                    }
-                  }
-                },
-              ),
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                enabled: settings.enabled,
-                title: const Text('Reminder time'),
-                trailing: TextButton(
-                  onPressed: settings.enabled
-                      ? () => _chooseReminderTime(context, reminder)
-                      : null,
-                  child: Text(
-                    HouseFormat.time(
-                      DateTime(2026, 1, 1, settings.hour, settings.minute),
+  Widget _reminder(StudyReminderController reminder) => ListenableBuilder(
+    listenable: reminder,
+    builder: (context, _) {
+      final settings = reminder.value;
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          MergeSemantics(
+            child: InkWell(
+              onTap: () => unawaited(_setReminder(reminder, !settings.enabled)),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 56),
+                child: Row(
+                  children: [
+                    Expanded(child: Text('Remind me to study', style: _line)),
+                    Switch(
+                      value: settings.enabled,
+                      onChanged: (enabled) =>
+                          unawaited(_setReminder(reminder, enabled)),
                     ),
-                  ),
+                  ],
                 ),
               ),
-            ],
+            ),
+          ),
+          if (settings.enabled)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: BookLink(
+                key: const Key('recall_reminder_time'),
+                label: 'Every day at ${settings.formattedTime}',
+                onTap: () => _chooseReminderTime(context, reminder),
+              ),
+            ),
+        ],
+      );
+    },
+  );
+
+  Future<void> _setReminder(
+    StudyReminderController reminder,
+    bool enabled,
+  ) async {
+    try {
+      final applied = await reminder.setEnabled(enabled);
+      if (!applied && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: const Text('Notifications are off for Recall.'),
+            action: SnackBarAction(
+              label: 'Turn on',
+              onPressed: () => unawaited(reminder.openNotificationSettings()),
+            ),
           ),
         );
-      },
-    );
+      }
+    } catch (_) {
+      if (mounted) {
+        _showError(context, 'Couldn’t change the reminder. Try again.');
+      }
+    }
   }
 
   Future<void> _chooseReminderTime(
@@ -424,7 +374,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       await reminder.setTime(hour: selected.hour, minute: selected.minute);
     } catch (_) {
       if (context.mounted) {
-        _showError(context, 'Could not update the reminder time. Try again.');
+        _showError(context, 'Couldn’t change the time. Try again.');
       }
     }
   }
@@ -435,181 +385,167 @@ class _SettingsScreenState extends State<SettingsScreen> {
     ).showSnackBar(SnackBar(content: Text(message)));
   }
 
-  // ── Per-deck limits ──
-
-  Widget _perDeckCard(BuildContext context) {
-    return ListenableBuilder(
-      listenable: widget.controller,
-      builder: (context, _) {
-        final decks = widget.controller.state.decks;
-        return ExpansionTile(
-          tilePadding: EdgeInsets.zero,
-          expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
-          title: const Text('Per-deck new-card limits'),
-          children: [
-            for (var i = 0; i < decks.length; i++) ...[
-              if (i > 0) const Divider(height: (6 * HsSpace.grid)),
-              _deckOverrideRow(
-                name: decks[i].name.replaceAll('::', '  ›  '),
-                override: _prefs.perDeck[decks[i].deckId],
-                onSet: (v) =>
-                    _apply(_prefs.withDeckOverride(decks[i].deckId, v)),
-              ),
-            ],
-          ],
-        );
-      },
-    );
-  }
-
-  Widget _deckOverrideRow({
-    required String name,
-    required int? override,
-    required ValueChanged<int?> onSet,
-  }) {
-    final active = override != null;
+  Widget _byDeck() {
+    final decks = widget.controller.state.decks;
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: HsSpace.relatedLines),
+      padding: const EdgeInsets.only(left: 24, bottom: 12),
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(name, style: Theme.of(context).textTheme.bodyMedium),
-          if (active)
-            Wrap(
-              crossAxisAlignment: WrapCrossAlignment.center,
-              spacing: HsSpace.relatedLines,
-              children: [
-                _stepper(
-                  label: name,
-                  value: override,
-                  onChanged: (v) => onSet(v),
-                ),
-                TextButton(
-                  onPressed: () => onSet(null),
-                  child: Text(
-                    'Use default',
-                    semanticsLabel: 'Use default new-card limit for $name',
-                  ),
-                ),
-              ],
-            )
-          else
-            TextButton(
-              onPressed: () => onSet(_prefs.newLimitDefault),
-              child: Text(
-                'Set a limit',
-                semanticsLabel: 'Set new-card limit for $name',
-              ),
+          if (decks.isEmpty)
+            Text('No decks yet.', style: RecallType.note(context.palette)),
+          for (final deck in decks)
+            _DeckLimit(
+              name: deck.name
+                  .replaceFirst(RegExp('^opt-in::', caseSensitive: false), '')
+                  .replaceAll('::', ': '),
+              limit: _prefs.perDeck[deck.deckId],
+              onChanged: (limit) =>
+                  _apply(_prefs.withDeckOverride(deck.deckId, limit)),
+              start: _prefs.newLimitDefault,
             ),
         ],
       ),
     );
   }
 
-  // ── Account ──
-
-  Widget _accountCard(BuildContext context) {
-    return _section(
-      title: 'Account',
-      child: Align(
-        alignment: Alignment.centerLeft,
-        child: HouseSignOutButton(
-          onSignOut: () async {
-            try {
-              await widget.controller.signOut();
-              if (context.mounted) Navigator.of(context).maybePop();
-            } on PendingSyncException catch (error) {
-              if (context.mounted) _showError(context, error.userMessage);
-            } catch (_) {
-              if (context.mounted) {
-                _showError(context, 'Could not sign out. Try again.');
-              }
-            }
-          },
-        ),
-      ),
+  Future<void> _signOut() async {
+    final choice = await showBookSheet(
+      context,
+      title: 'Sign out? You can sign back in any time.',
+      groups: const [
+        [
+          (value: 'out', label: 'Sign out'),
+          (value: 'stay', label: 'Stay signed in'),
+        ],
+      ],
     );
+    if (choice != 'out' || !mounted) return;
+    setState(() => _signingOut = true);
+    try {
+      await widget.controller.signOut();
+      if (mounted) await Navigator.of(context).maybePop();
+    } on PendingSyncException catch (error) {
+      if (mounted) _showError(context, error.userMessage);
+    } catch (_) {
+      if (mounted) _showError(context, 'Couldn’t sign out. Try again.');
+    } finally {
+      if (mounted) setState(() => _signingOut = false);
+    }
   }
+}
 
-  // ── Shared stepper widgets ──
+/// A whole number to nudge up or down.
+class _Stepper extends StatelessWidget {
+  const _Stepper({
+    required this.title,
+    required this.value,
+    required this.onChanged,
+    this.about,
+  });
 
-  Widget _stepperRow({
-    required String label,
-    required int value,
-    required ValueChanged<int> onChanged,
-  }) {
-    final title = Text(
-      label,
-      style: const TextStyle(
-        color: HsColors.textPrimary,
-        fontWeight: FontWeight.w500,
-      ),
-    );
-    final control = _stepper(label: label, value: value, onChanged: onChanged);
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final largeType = MediaQuery.textScalerOf(context).scale(14) > 18;
-        if (constraints.maxWidth < 360 || largeType) {
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              title,
-              const SizedBox(height: HsSpace.relatedLines),
-              control,
-            ],
-          );
-        }
-        return Row(
-          children: [
-            Expanded(child: title),
-            control,
-          ],
-        );
-      },
-    );
-  }
+  final String title;
+  final int value;
+  final ValueChanged<int> onChanged;
 
-  Widget _stepper({
-    required String label,
-    required int value,
-    required ValueChanged<int> onChanged,
-  }) {
-    return Row(
-      mainAxisSize: MainAxisSize.min,
+  /// What the number is for, when the title alone doesn't say it aloud.
+  final String? about;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    final name = about ?? title;
+    void to(int next) => onChanged(next.clamp(0, RecallPrefs.maxNewLimit));
+    return Wrap(
+      alignment: WrapAlignment.spaceBetween,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      spacing: 16,
       children: [
-        IconButton(
-          constraints: const BoxConstraints(
-            minWidth: HsLayout.touchTarget,
-            minHeight: HsLayout.touchTarget,
+        Text(title, style: RecallType.entry(palette.ink)),
+        // The plus sign itself ends on the page's edge.
+        Transform.translate(
+          offset: const Offset(13, 0),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              IconButton(
+                tooltip: 'Fewer: $name',
+                icon: const Icon(Icons.remove, size: 22),
+                color: palette.ink,
+                onPressed: value <= 0 ? null : () => to(value - 1),
+              ),
+              ConstrainedBox(
+                constraints: const BoxConstraints(minWidth: 36),
+                child: Text(
+                  '$value',
+                  textAlign: TextAlign.center,
+                  semanticsLabel: '$name: $value',
+                  style: RecallType.entry(palette.ink),
+                ),
+              ),
+              IconButton(
+                tooltip: 'More: $name',
+                icon: const Icon(Icons.add, size: 22),
+                color: palette.ink,
+                onPressed: value >= RecallPrefs.maxNewLimit
+                    ? null
+                    : () => to(value + 1),
+              ),
+            ],
           ),
-          tooltip: 'Decrease $label',
-          icon: const Icon(Icons.remove_circle_outline),
-          color: HsColors.textMuted,
-          onPressed: value <= 0
-              ? null
-              : () => onChanged((value - 1).clamp(0, RecallPrefs.maxNewLimit)),
-        ),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: HsSpace.relatedLines),
-          child: Text(
-            '$value',
-            textAlign: TextAlign.center,
-            style: HsType.numeral,
-          ),
-        ),
-        IconButton(
-          constraints: const BoxConstraints(
-            minWidth: HsLayout.touchTarget,
-            minHeight: HsLayout.touchTarget,
-          ),
-          tooltip: 'Increase $label',
-          icon: const Icon(Icons.add_circle_outline),
-          color: HsColors.textSecondary,
-          onPressed: value >= RecallPrefs.maxNewLimit
-              ? null
-              : () => onChanged((value + 1).clamp(0, RecallPrefs.maxNewLimit)),
         ),
       ],
+    );
+  }
+}
+
+/// One deck that follows the daily number, or has its own.
+class _DeckLimit extends StatelessWidget {
+  const _DeckLimit({
+    required this.name,
+    required this.limit,
+    required this.start,
+    required this.onChanged,
+  });
+
+  final String name;
+  final int? limit;
+  final int start;
+  final ValueChanged<int?> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    final limit = this.limit;
+    if (limit == null) {
+      return BookEntry(
+        title: name,
+        quiet: true,
+        semanticsLabel: 'Give $name its own number of new cards',
+        onTap: () => onChanged(start),
+      );
+    }
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _Stepper(
+            title: name,
+            about: 'new cards a day from $name',
+            value: limit,
+            onChanged: onChanged,
+          ),
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: BookLink(
+              label: 'Same as the rest',
+              line: palette.rule,
+              onTap: () => onChanged(null),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

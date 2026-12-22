@@ -1,9 +1,16 @@
 import 'package:flutter/material.dart';
-import 'package:house_style/house_style.dart';
+import 'package:flutter/services.dart';
 
+import '../../../core/widgets/book/book_layout.dart';
+import '../../../core/widgets/book/book_page.dart';
+import '../../../core/widgets/book/foot_key.dart';
+import '../../../theme/recall_palette.dart';
+import '../../../theme/recall_theme.dart';
+import '../../../theme/recall_type.dart';
 import '../../../theme/ui_tokens.dart';
 import '../../review/application/review_controller.dart';
 
+/// The cover of the book: its name, and the key to open it.
 class RecallSignInScreen extends StatefulWidget {
   const RecallSignInScreen({super.key, required this.controller});
 
@@ -53,127 +60,117 @@ class _RecallSignInScreenState extends State<RecallSignInScreen> {
     await widget.controller.signIn(email: email, password: password);
   }
 
-  void _clearValidation() {
+  void _clearValidation(String _) {
     if (_validationMessage != null) {
       setState(() => _validationMessage = null);
     }
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    body: SafeArea(
-      child: Center(
-        child: SingleChildScrollView(
-          padding: EdgeInsets.all(recallPageMargin(context)),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 460),
-            child: ListenableBuilder(
-              listenable: widget.controller,
-              builder: (context, _) {
-                final state = widget.controller.state;
-                final error =
-                    _validationMessage ??
-                    (_dismissedAuthError ? null : state.error);
-                return Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    const HousePageHeader(
-                      title: recallAppName,
-                      contextLine: 'Spaced repetition',
-                    ),
-                    const SizedBox(height: HsSpace.titleToContent),
-                    HousePanel(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          const ExcludeSemantics(
-                            child: Text('Email', style: HsField.labelStyle),
-                          ),
-                          const SizedBox(height: HsSpace.relatedLines),
-                          Semantics(
-                            label: 'Email',
-                            textField: true,
-                            child: TextField(
-                              key: const Key('recall_sign_in_email'),
-                              controller: _email,
-                              focusNode: _emailFocus,
-                              onChanged: (_) => _clearValidation(),
-                              keyboardType: TextInputType.emailAddress,
-                              autocorrect: false,
-                              enableSuggestions: false,
-                              autofillHints: const [AutofillHints.email],
-                              textInputAction: TextInputAction.next,
-                            ),
-                          ),
-                          const SizedBox(height: HsSpace.titleToContent),
-                          const ExcludeSemantics(
-                            child: Text('Password', style: HsField.labelStyle),
-                          ),
-                          const SizedBox(height: HsSpace.relatedLines),
-                          Semantics(
-                            label: 'Password',
-                            textField: true,
-                            child: TextField(
-                              key: const Key('recall_sign_in_password'),
-                              controller: _password,
-                              focusNode: _passwordFocus,
-                              onChanged: (_) => _clearValidation(),
-                              obscureText: true,
-                              autofillHints: const [AutofillHints.password],
-                              onSubmitted: (_) => _submit(),
-                            ),
-                          ),
-                          const SizedBox(height: HsSpace.titleToContent),
-                          FilledButton(
-                            onPressed: state.authSubmitting ? null : _submit,
-                            child: Text(
-                              state.authSubmitting ? 'Signing in…' : 'Sign in',
-                            ),
-                          ),
-                          // Errors take room only while shown, so the card
-                          // ends at the button. Long errors scroll inside a
-                          // four-caption-line cap at any text scale.
-                          AnimatedSize(
-                            duration: HouseMotion.duration(
-                              context,
-                              HouseMotion.fast,
-                            ),
-                            curve: HouseMotion.standard,
-                            alignment: Alignment.topCenter,
-                            child: error == null
-                                ? const SizedBox.shrink()
-                                : ConstrainedBox(
-                                    constraints: BoxConstraints(
-                                      maxHeight:
-                                          MediaQuery.textScalerOf(
-                                            context,
-                                          ).scale(HsType.caption.fontSize!) *
-                                          HsType.caption.height! *
-                                          4,
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    final ink = palette.onEndpaper, soft = palette.onEndpaperSoft;
+    final spread = BookLayout.isSpread(context);
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: recallSystemBars(palette.endpaper),
+      child: Scaffold(
+        backgroundColor: palette.endpaper,
+        body: ListenableBuilder(
+          listenable: widget.controller,
+          builder: (context, _) {
+            final state = widget.controller.state;
+            final error =
+                _validationMessage ??
+                (_dismissedAuthError ? null : state.error);
+            return Column(
+              children: [
+                Expanded(
+                  child: SafeArea(
+                    left: false,
+                    right: false,
+                    bottom: false,
+                    child: BookSpread(
+                      fold: false,
+                      top: BookLayout.sink(context) + BookLayout.headHeight,
+                      left: BookStatement(
+                        recallAppName,
+                        color: ink,
+                        cover: true,
+                      ),
+                      right: [
+                        SliverToBoxAdapter(
+                          child: Padding(
+                            padding: EdgeInsets.only(top: spread ? 8 : 48),
+                            child: AutofillGroup(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  BookField(
+                                    fieldKey: const Key('recall_sign_in_email'),
+                                    controller: _email,
+                                    focusNode: _emailFocus,
+                                    hint: 'Email',
+                                    ink: ink,
+                                    soft: soft,
+                                    onChanged: _clearValidation,
+                                    keyboardType: TextInputType.emailAddress,
+                                    autofillHints: const [AutofillHints.email],
+                                    action: TextInputAction.next,
+                                  ),
+                                  const SizedBox(height: 16),
+                                  BookField(
+                                    fieldKey: const Key(
+                                      'recall_sign_in_password',
                                     ),
-                                    child: SingleChildScrollView(
-                                      child: Padding(
-                                        padding: const EdgeInsets.only(
-                                          top: HsSpace.relatedLines,
-                                        ),
-                                        child: HouseStatusBanner(
-                                          message: error,
-                                          status: HouseStatus.danger,
+                                    controller: _password,
+                                    focusNode: _passwordFocus,
+                                    hint: 'Password',
+                                    obscure: true,
+                                    ink: ink,
+                                    soft: soft,
+                                    onChanged: _clearValidation,
+                                    autofillHints: const [
+                                      AutofillHints.password,
+                                    ],
+                                    action: TextInputAction.done,
+                                    onSubmitted: (_) => _submit(),
+                                  ),
+                                  if (error != null)
+                                    Padding(
+                                      padding: const EdgeInsets.only(top: 20),
+                                      child: Semantics(
+                                        liveRegion: true,
+                                        child: Text(
+                                          error,
+                                          style: RecallType.ui(ink, size: 17),
                                         ),
                                       ),
                                     ),
-                                  ),
+                                ],
+                              ),
+                            ),
                           ),
-                        ],
-                      ),
+                        ),
+                      ],
                     ),
-                  ],
-                );
-              },
-            ),
-          ),
+                  ),
+                ),
+                FootKey(
+                  key: const Key('recall_sign_in_submit'),
+                  label: state.authSubmitting ? 'Signing in…' : 'Sign in',
+                  color: palette.brightness == Brightness.dark
+                      ? palette.accent
+                      : palette.onEndpaper,
+                  onColor: palette.brightness == Brightness.dark
+                      ? palette.onAccent
+                      : palette.endpaper,
+                  onPressed: state.authSubmitting ? null : _submit,
+                ),
+              ],
+            );
+          },
         ),
       ),
-    ),
-  );
+    );
+  }
 }

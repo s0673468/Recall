@@ -75,6 +75,7 @@ abstract final class RecallType {
   static TextStyle heading(RecallPalette p) =>
       _book(24, 31, p.ink, FontWeight.w600);
   static TextStyle statement(Color color) => _book(44, 50, color);
+  static TextStyle cover(Color color) => _book(72, 76, color);
   static TextStyle entry(Color color) => _book(22, 30, color);
 
   static TextStyle ui(Color color, {double size = 16, bool strong = false}) =>

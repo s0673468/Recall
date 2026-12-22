@@ -143,15 +143,84 @@ void main() {
     await look.close();
   });
 
-  testWidgets('places', (tester) async {
-    final look = Look(tester, cover, prefix: 'places-');
-    await look.open(brightness: Brightness.light);
-    await look.tap('Read');
-    await look.shot('01-read');
-    await look.tap('Stats');
-    await look.shot('02-stats');
-    await look.close();
-  });
+  for (final light in [Brightness.light, Brightness.dark]) {
+    final time = light == Brightness.light ? 'day' : 'night';
+    for (final (device, scale) in const [
+      (cover, 1.0),
+      (cover, 2.0),
+      (inner, 1.0),
+      (laptop, 1.0),
+    ]) {
+      final size = scale == 1 ? '' : ' big';
+      testWidgets('pages $time ${device.name}$size.', (tester) async {
+        final look = Look(
+          tester,
+          device,
+          prefix: 'pages-$time-${scale == 1 ? '' : 'big-'}',
+        );
+        await look.open(brightness: light, textScale: scale);
+        // He missed one today, so there is something to reread.
+        await look.tap('Show answer');
+        await look.tap('Again');
+        await look.tap('Read');
+        await look.shot('01-read');
+        final chapter = find.byKey(
+          const ValueKey('recall_chapter_Language models'),
+          skipOffstage: false,
+        );
+        await tester.scrollUntilVisible(
+          chapter,
+          300,
+          scrollable: find
+              .descendant(
+                of: find.byKey(const PageStorageKey('recall_read')),
+                matching: find.byType(Scrollable),
+              )
+              .first,
+        );
+        await look.settle();
+        await look.tap(chapter);
+        await look.shot('02-chapter');
+        await look.toTop();
+        await tester.enterText(
+          find.byKey(const Key('recall_primer_search')),
+          'temp',
+        );
+        await look.settle();
+        await look.shot('03-search');
+        await look.tap(find.byTooltip('Clear'));
+        FocusManager.instance.primaryFocus?.unfocus();
+        await look.tap('Stats');
+        await look.shot('04-stats');
+        await look.tap(find.byTooltip('More options').hitTestable());
+        await look.tap('Settings');
+        await look.shot('05-settings');
+        await look.tap(find.byKey(const Key('recall_page_back')));
+        await look.tap('Study');
+        await look.tap(find.byTooltip('More options').hitTestable());
+        await look.tap('Choose a deck');
+        await look.shot('06-decks');
+        await look.close();
+      });
+
+      testWidgets('cover $time ${device.name}$size.', (tester) async {
+        final look = Look(
+          tester,
+          device,
+          prefix: 'pages-$time-${scale == 1 ? '' : 'big-'}',
+        );
+        await look.open(
+          scenario: AcceptanceScenario.signedOut,
+          brightness: light,
+          textScale: scale,
+        );
+        await look.shot('07-sign-in');
+        await look.tap('Sign in');
+        await look.shot('08-sign-in-empty');
+        await look.close();
+      });
+    }
+  }
 
   testWidgets('states', (tester) async {
     for (final (name, scenario) in const [
@@ -193,4 +262,50 @@ void main() {
     await look.shot('04-flagged');
     await look.close();
   });
+
+  for (final light in [Brightness.light, Brightness.dark]) {
+    final time = light == Brightness.light ? 'day' : 'night';
+    testWidgets('corners $time', (tester) async {
+      final look = Look(tester, cover, prefix: 'corners-$time-');
+      await look.open(brightness: light);
+      await look.tap(find.byTooltip('More options').hitTestable());
+      await look.shot('01-menu');
+      await look.tap('Settings');
+      await look.tap('New cards by deck');
+      await look.tap('How your schedule works');
+      final list = find.byType(Scrollable).hitTestable();
+      await tester.drag(list.first, const Offset(0, -2000));
+      await look.settle();
+      await look.tap('ML');
+      await look.shot('02-settings-open');
+      await look.tap('How your schedule works');
+      await tester.drag(list.first, const Offset(0, -2000));
+      await look.settle();
+      await look.shot('02b-schedule');
+      await look.tap('Sign out');
+      await look.shot('03-sign-out');
+      await look.tap('Stay signed in');
+      await look.tap(find.byKey(const Key('recall_page_back')));
+      await look.tap('Read');
+      await tester.enterText(
+        find.byKey(const Key('recall_primer_search')),
+        'temp',
+      );
+      await look.settle();
+      await look.tap(find.textContaining('Temperature: you raise'));
+      await look.shot('04-card');
+      await look.tap(find.byKey(const Key('recall_page_back')));
+      await look.tap('Temperature');
+      await look.shot('05-explainer-from-read');
+      await tester.drag(
+        find.byType(Scrollable).hitTestable().first,
+        const Offset(0, -9000),
+      );
+      await look.settle();
+      await look.shot('06-try-it');
+      await look.tap('Show answer');
+      await look.shot('08-try-answer');
+      await look.close();
+    });
+  }
 }

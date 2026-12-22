@@ -10,9 +10,11 @@ import '../../../../theme/recall_palette.dart';
 import '../../../../theme/recall_theme.dart';
 import '../../../../theme/recall_type.dart';
 import '../../application/page_feedback_service.dart';
+import '../../domain/figure_box.dart';
 import '../../domain/primer_layout.dart';
 import '../../domain/stats_models.dart';
 import '../widgets/card_face.dart';
+import '../widgets/try_it.dart';
 
 /// One explainer, on its own page. The key back steps aside while you read on
 /// and returns when you scroll up or reach the end.
@@ -23,11 +25,16 @@ class PrimerScreen extends StatefulWidget {
   /// Opened from an answer, so the way back leads to that card.
   final bool fromCard;
 
+  /// Ends with a card or two he keeps missing here. Off during a session,
+  /// where the same card may still be coming up.
+  final bool tryIt;
+
   const PrimerScreen({
     super.key,
     required this.page,
     required this.conceptNodes,
     this.fromCard = false,
+    this.tryIt = false,
   });
 
   @override
@@ -74,6 +81,7 @@ class _PrimerScreenState extends State<PrimerScreen> {
                     page: widget.page,
                     conceptNodes: widget.conceptNodes,
                     foot: height,
+                    tryIt: widget.tryIt,
                   ),
                 ),
                 // Lines scroll away under the clock, not through it.
@@ -126,6 +134,7 @@ class PrimerContent extends StatelessWidget {
 
   /// Height kept free at the end for a key that floats over the page.
   final double foot;
+  final bool tryIt;
 
   const PrimerContent({
     super.key,
@@ -135,6 +144,7 @@ class PrimerContent extends StatelessWidget {
     this.facing = false,
     this.onClose,
     this.foot = 0,
+    this.tryIt = false,
   });
 
   // Parser caches validate the body text as well as this stable identity, so
@@ -207,8 +217,7 @@ class PrimerContent extends StatelessWidget {
             ),
         ],
       ),
-      // Figures bring their own air at the top, so the title stays close.
-      SizedBox(height: page.figureSvg == null ? 20 : 4),
+      const SizedBox(height: 20),
       if (page.figureSvg case final svg?)
         Padding(
           padding: const EdgeInsets.only(bottom: 24),
@@ -249,6 +258,13 @@ class PrimerContent extends StatelessWidget {
                 : RecallType.body(palette),
           ),
         ],
+      if (tryIt)
+        if (PracticeScope.maybeOf(context) case final practice?)
+          TryIt(
+            key: ValueKey(('recall_try_it', page.nodeId)),
+            practice: practice,
+            nodeId: page.nodeId,
+          ),
       // Feedback follows the last paragraph, where reading ends.
       if (feedback != null) ...[
         const SizedBox(height: 40),
@@ -274,18 +290,15 @@ class PrimerContent extends StatelessWidget {
                   margin < 48 ? margin : 48.0,
                   double.infinity,
                 );
-          return Scrollbar(
+          return SingleChildScrollView(
+            key: PageStorageKey('recall_primer_scroll_${page.nodeId}'),
             controller: controller,
-            child: SingleChildScrollView(
-              key: PageStorageKey('recall_primer_scroll_${page.nodeId}'),
-              controller: controller,
-              padding: pad + EdgeInsets.symmetric(horizontal: side),
-              child: KeyedSubtree(
-                key: const Key('recall_primer_hero'),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: children,
-                ),
+            padding: pad + EdgeInsets.symmetric(horizontal: side),
+            child: KeyedSubtree(
+              key: const Key('recall_primer_hero'),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: children,
               ),
             ),
           );
@@ -333,11 +346,24 @@ double _figureRatio(String svg) {
 /// A figure drawn straight on the page. Tapping it opens it large with
 /// pinch-zoom; Back closes it. Markup that fails to parse renders nothing
 /// instead of breaking the page.
-class _PrimerFigure extends StatelessWidget {
+class _PrimerFigure extends StatefulWidget {
   final String svg;
   final Key figureKey;
 
   const _PrimerFigure({required this.svg, required this.figureKey});
+
+  @override
+  State<_PrimerFigure> createState() => _PrimerFigureState();
+}
+
+class _PrimerFigureState extends State<_PrimerFigure> {
+  late String _drawing = tightFigure(widget.svg);
+
+  @override
+  void didUpdateWidget(_PrimerFigure oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.svg != widget.svg) _drawing = tightFigure(widget.svg);
+  }
 
   @override
   Widget build(BuildContext context) => Semantics(
@@ -346,13 +372,15 @@ class _PrimerFigure extends StatelessWidget {
     child: GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: () => Navigator.of(context).push(
-        MaterialPageRoute<void>(builder: (_) => FigureZoomScreen(svg: svg)),
+        MaterialPageRoute<void>(
+          builder: (_) => FigureZoomScreen(svg: widget.svg),
+        ),
       ),
       child: AspectRatio(
-        aspectRatio: _figureRatio(svg),
+        aspectRatio: _figureRatio(_drawing),
         child: SvgPicture.string(
-          svg,
-          key: figureKey,
+          _drawing,
+          key: widget.figureKey,
           fit: BoxFit.contain,
           colorMapper: _FigureInk(context.palette.figure),
           errorBuilder: (_, _, _) => const SizedBox.shrink(),

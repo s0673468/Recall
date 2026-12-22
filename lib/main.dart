@@ -8,6 +8,7 @@ import 'core/config/recall_config.dart';
 import 'core/diagnostics/operational_diagnostics.dart';
 import 'core/diagnostics/operational_diagnostics_export.dart';
 import 'core/diagnostics/recall_error_handlers.dart';
+import 'theme/recall_look.dart';
 import 'theme/recall_type.dart';
 
 Future<void> main() async {
@@ -32,7 +33,7 @@ Future<void> main() async {
   RecallDiagnostics.install(diagnostics);
   installRecallErrorHandlers(diagnostics);
 
-  await loadRecallFonts();
+  await Future.wait([loadRecallFonts(), RecallLook.load()]);
 
   runApp(const RecallBootstrapApp());
 }
