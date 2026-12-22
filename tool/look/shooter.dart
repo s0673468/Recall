@@ -170,6 +170,21 @@ class Look {
     await settle();
   }
 
+  /// Scrolls the page in front, or the one [of] names, to its very end.
+  Future<void> toEnd({Finder? of}) async {
+    for (var i = 0; i < 6; i++) {
+      final scrolls = of ?? find.byType(Scrollable).hitTestable();
+      for (final state in tester.stateList<ScrollableState>(scrolls)) {
+        final position = state.position;
+        if (position.axis == Axis.vertical) {
+          position.jumpTo(position.maxScrollExtent);
+        }
+      }
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    await settle();
+  }
+
   Future<void> shot(String name) async {
     final boundary =
         _boundary.currentContext!.findRenderObject()! as RenderRepaintBoundary;

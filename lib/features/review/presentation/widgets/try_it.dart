@@ -106,7 +106,7 @@ class _TryItState extends State<TryIt> {
                   Padding(
                     padding: const EdgeInsets.symmetric(vertical: 20),
                     child: ColoredBox(
-                      color: palette.ink,
+                      color: palette.rule,
                       child: const SizedBox(height: 1),
                     ),
                   ),

@@ -1,13 +1,14 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:house_style/house_style.dart';
 
+import '../../../../core/widgets/book/book_edges.dart';
 import '../../../../core/widgets/book/book_layout.dart';
-import '../../../../core/widgets/book/foot_key.dart';
-import '../../../../core/widgets/book/running_head.dart';
+import '../../../../core/widgets/book/book_page.dart';
+import '../../../../core/widgets/frame/app_head.dart';
+import '../../../../core/widgets/frame/main_button.dart';
+import '../../../../theme/recall_motion.dart';
 import '../../../../theme/recall_palette.dart';
-import '../../../../theme/recall_theme.dart';
 import '../../../../theme/recall_type.dart';
 import '../../application/page_feedback_service.dart';
 import '../../domain/figure_box.dart';
@@ -16,8 +17,9 @@ import '../../domain/stats_models.dart';
 import '../widgets/card_face.dart';
 import '../widgets/try_it.dart';
 
-/// One explainer, on its own page. The key back steps aside while you read on
-/// and returns when you scroll up or reach the end.
+/// One explainer, on its own page. Its title moves up beside the arrow once
+/// the large one has scrolled away. Opened from a card, the way back to it
+/// waits at the end, where the main button always is.
 class PrimerScreen extends StatefulWidget {
   final ConceptPage page;
   final List<ConceptNodeInfo> conceptNodes;
@@ -42,80 +44,79 @@ class PrimerScreen extends StatefulWidget {
 }
 
 class _PrimerScreenState extends State<PrimerScreen> {
-  bool _key = true;
+  bool _titled = false;
+  bool _ended = false;
 
-  bool _onScroll(ScrollNotification scroll) {
-    if (scroll is! ScrollUpdateNotification || scroll.depth != 0) return false;
-    final metrics = scroll.metrics;
-    final moved = scroll.scrollDelta ?? 0;
-    final key = metrics.extentAfter < 80 || metrics.extentBefore < 8
-        ? true
-        : moved.abs() < 1
-        ? _key
-        : moved < 0;
-    if (key != _key) setState(() => _key = key);
+  bool _follow(ScrollMetrics metrics) {
+    if (metrics.axis != Axis.vertical) return false;
+    final titled = metrics.pixels > 56;
+    final ended = metrics.extentAfter < 80;
+    if (titled != _titled || ended != _ended) {
+      // A first layout reports its size while the frame is still being built.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        setState(() {
+          _titled = titled;
+          _ended = ended;
+        });
+      });
+      WidgetsBinding.instance.scheduleFrame();
+    }
     return false;
   }
 
   @override
   Widget build(BuildContext context) {
-    final palette = context.palette;
-    const height = 64.0;
-    return AnnotatedRegion<SystemUiOverlayStyle>(
-      value: recallSystemBars,
-      child: CallbackShortcuts(
-        bindings: {
-          const SingleActivator(LogicalKeyboardKey.escape): () =>
-              Navigator.maybePop(context),
-        },
-        child: Focus(
-          autofocus: true,
-          child: Scaffold(
-            backgroundColor: palette.page,
-            body: Stack(
-              fit: StackFit.expand,
-              children: [
-                NotificationListener<ScrollNotification>(
-                  onNotification: _onScroll,
-                  child: PrimerContent(
-                    page: widget.page,
-                    conceptNodes: widget.conceptNodes,
-                    foot: height,
-                    tryIt: widget.tryIt,
-                  ),
+    final foot = widget.fromCard
+        ? 12 + MainAction.height + MainAction.below(context, bar: false)
+        : 0.0;
+    return BookLeaf(
+      title: widget.page.title,
+      titled: _titled,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          NotificationListener<ScrollMetricsNotification>(
+            onNotification: (n) => n.depth == 0 && _follow(n.metrics),
+            child: NotificationListener<ScrollUpdateNotification>(
+              onNotification: (n) => n.depth == 0 && _follow(n.metrics),
+              child: BookEdges(
+                child: PrimerContent(
+                  page: widget.page,
+                  conceptNodes: widget.conceptNodes,
+                  foot: foot,
+                  tryIt: widget.tryIt,
                 ),
-                // Lines scroll away under the clock, not through it.
-                Align(
-                  alignment: Alignment.topCenter,
-                  child: ColoredBox(
-                    color: palette.page,
-                    child: SizedBox(
-                      width: double.infinity,
-                      height: MediaQuery.viewPaddingOf(context).top,
-                    ),
-                  ),
-                ),
-                Align(
-                  alignment: Alignment.bottomCenter,
-                  child: AnimatedSlide(
-                    offset: Offset(0, _key ? 0 : 1),
-                    duration: HouseMotion.duration(
-                      context,
-                      const Duration(milliseconds: 180),
-                    ),
-                    curve: Curves.easeOutCubic,
-                    child: FootKey(
-                      key: const Key('recall_primer_back'),
-                      label: widget.fromCard ? 'Back to the card' : 'Back',
-                      height: height,
-                      onPressed: () => Navigator.maybePop(context),
-                    ),
-                  ),
-                ),
-              ],
+              ),
             ),
           ),
-        ),
+          if (widget.fromCard)
+            Align(
+              alignment: Alignment.bottomCenter,
+              child: IgnorePointer(
+                ignoring: !_ended,
+                child: ExcludeSemantics(
+                  excluding: !_ended,
+                  child: AnimatedOpacity(
+                    opacity: _ended ? 1 : 0,
+                    duration: HouseMotion.duration(
+                      context,
+                      RecallMotion.change,
+                    ),
+                    curve: RecallMotion.curve,
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 480),
+                      child: MainButton(
+                        buttonKey: const Key('recall_primer_back'),
+                        label: 'Back to the card',
+                        onPressed: () => Navigator.maybePop(context),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ],
       ),
     );
   }
@@ -192,7 +193,7 @@ class PrimerContent extends StatelessWidget {
       (block) => block is PrimerTextBlock && block.heading != null,
     );
     final margin = BookLayout.margin(context);
-    final sink = facing ? BookLayout.sink(context) : 28.0;
+    final sink = facing ? BookLayout.sink(context) : 8.0;
     final feedback = context
         .dependOnInheritedWidgetOfExactType<PrimerFeedbackScope>();
     var text = 0;
@@ -223,6 +224,7 @@ class PrimerContent extends StatelessWidget {
           padding: const EdgeInsets.only(bottom: 24),
           child: _PrimerFigure(
             svg: svg,
+            title: page.title,
             figureKey: ValueKey('recall_primer_figure_${page.nodeId}'),
           ),
         ),
@@ -232,6 +234,7 @@ class PrimerContent extends StatelessWidget {
             padding: const EdgeInsets.symmetric(vertical: 28),
             child: _PrimerFigure(
               svg: block.figure.svg,
+              title: page.title,
               figureKey: ValueKey(
                 'recall_primer_extra_figure_${page.nodeId}_${block.index}',
               ),
@@ -278,7 +281,12 @@ class PrimerContent extends StatelessWidget {
     final view = MediaQuery.viewPaddingOf(context);
     final pad = facing
         ? EdgeInsets.fromLTRB(BookLayout.gutter(context), sink, margin, 40)
-        : EdgeInsets.fromLTRB(0, view.top + sink, 0, view.bottom + foot + 40);
+        : EdgeInsets.fromLTRB(
+            0,
+            sink,
+            0,
+            (foot == 0 ? view.bottom : foot) + 40,
+          );
     return ColoredBox(
       color: palette.page,
       child: LayoutBuilder(
@@ -327,9 +335,14 @@ double _figureRatio(String svg) {
 /// instead of breaking the page.
 class _PrimerFigure extends StatefulWidget {
   final String svg;
+  final String title;
   final Key figureKey;
 
-  const _PrimerFigure({required this.svg, required this.figureKey});
+  const _PrimerFigure({
+    required this.svg,
+    required this.title,
+    required this.figureKey,
+  });
 
   @override
   State<_PrimerFigure> createState() => _PrimerFigureState();
@@ -352,7 +365,8 @@ class _PrimerFigureState extends State<_PrimerFigure> {
       behavior: HitTestBehavior.opaque,
       onTap: () => Navigator.of(context).push(
         MaterialPageRoute<void>(
-          builder: (_) => FigureZoomScreen(svg: widget.svg),
+          builder: (_) =>
+              FigureZoomScreen(svg: widget.svg, title: widget.title),
         ),
       ),
       child: AspectRatio(
@@ -372,43 +386,26 @@ class _PrimerFigureState extends State<_PrimerFigure> {
 class FigureZoomScreen extends StatelessWidget {
   final String svg;
 
-  const FigureZoomScreen({super.key, required this.svg});
+  /// The explainer it belongs to.
+  final String title;
+
+  const FigureZoomScreen({super.key, required this.svg, this.title = ''});
 
   @override
-  Widget build(BuildContext context) {
-    final palette = context.palette;
-    return AnnotatedRegion<SystemUiOverlayStyle>(
-      value: recallSystemBars,
-      child: Scaffold(
-        backgroundColor: palette.page,
-        body: Column(
-          children: [
-            Expanded(
-              child: SafeArea(
-                bottom: false,
-                child: InteractiveViewer(
-                  key: const Key('recall_figure_zoom'),
-                  maxScale: 5,
-                  child: SizedBox.expand(
-                    child: SvgPicture.string(
-                      svg,
-                      fit: BoxFit.contain,
-                      errorBuilder: (_, _, _) => const SizedBox.shrink(),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-            FootKey(
-              label: 'Back',
-              height: 64,
-              onPressed: () => Navigator.maybePop(context),
-            ),
-          ],
+  Widget build(BuildContext context) => BookLeaf(
+    title: title,
+    child: InteractiveViewer(
+      key: const Key('recall_figure_zoom'),
+      maxScale: 5,
+      child: SizedBox.expand(
+        child: SvgPicture.string(
+          svg,
+          fit: BoxFit.contain,
+          errorBuilder: (_, _, _) => const SizedBox.shrink(),
         ),
       ),
-    );
-  }
+    ),
+  );
 }
 
 class PrimerFeedbackScope extends InheritedWidget {
@@ -463,64 +460,40 @@ class _PageFeedbackState extends State<_PageFeedback> {
   );
 
   Widget _controls(BuildContext context) {
-    final palette = context.palette;
     final reason = widget.service.reason(widget.node);
     final enabled = widget.service.enabled(widget.node);
     final flag = reasons[reason];
-    Widget word(String label, bool selected, VoidCallback tap) => Semantics(
-      selected: selected,
-      child: TextButton(
-        style: TextButton.styleFrom(
-          minimumSize: const Size(48, 48),
-          padding: const EdgeInsets.symmetric(horizontal: 10),
-          foregroundColor: selected ? palette.ink : palette.soft,
-        ),
-        onPressed: enabled ? tap : null,
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            border: Border(
-              bottom: BorderSide(
-                color: selected ? palette.accent : Colors.transparent,
-                width: 2,
-              ),
-            ),
-          ),
-          child: Text(label),
-        ),
-      ),
-    );
+    Widget word(String label, bool selected, VoidCallback tap) =>
+        BookWord(label: label, selected: selected, onTap: enabled ? tap : null);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        ColoredBox(color: palette.rule, child: const SizedBox(height: 1)),
-        const SizedBox(height: 8),
-        Transform.translate(
-          offset: const Offset(-10, 0),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+        ColoredBox(
+          color: context.palette.rule,
+          child: const SizedBox(height: 1),
+        ),
+        const SizedBox(height: 16),
+        Wrap(
+          spacing: 8,
+          children: [
+            word('Helpful', reason == 'helpful', () => choose('helpful')),
+            word(flag ?? 'Flag', flag != null || choosing, () {
+              if (flag != null) {
+                choose(reason!);
+              } else {
+                setState(() => choosing = !choosing);
+              }
+            }),
+          ],
+        ),
+        if (choosing && enabled)
+          Wrap(
+            spacing: 8,
             children: [
-              Wrap(
-                children: [
-                  word('Helpful', reason == 'helpful', () => choose('helpful')),
-                  word(flag ?? 'Flag', flag != null || choosing, () {
-                    if (flag != null) {
-                      choose(reason!);
-                    } else {
-                      setState(() => choosing = !choosing);
-                    }
-                  }),
-                ],
-              ),
-              if (choosing && enabled)
-                Wrap(
-                  children: [
-                    for (final item in reasons.entries)
-                      word(item.value, false, () => choose(item.key)),
-                  ],
-                ),
+              for (final item in reasons.entries)
+                word(item.value, false, () => choose(item.key)),
             ],
           ),
-        ),
       ],
     );
   }

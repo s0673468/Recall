@@ -6,8 +6,9 @@ import 'package:house_style/house_style.dart';
 
 import '../core/diagnostics/operational_diagnostics.dart';
 import '../core/platform/recall_platform.dart';
+import '../core/widgets/book/book_layout.dart';
 import '../core/widgets/book/book_sheet.dart';
-import '../core/widgets/book/running_head.dart';
+import '../core/widgets/frame/app_places.dart';
 import '../features/review/application/review_controller.dart';
 import '../features/reminders/application/study_reminder_controller.dart';
 import '../features/review/data/recall_api.dart';
@@ -15,6 +16,7 @@ import '../features/review/presentation/screens/decks_screen.dart';
 import '../features/review/presentation/screens/read_screen.dart';
 import '../features/review/presentation/screens/stats_screen.dart';
 import '../features/review/presentation/screens/study_screen.dart';
+import '../features/review/presentation/widgets/recall_head.dart';
 import '../features/settings/application/recall_prefs_controller.dart';
 import '../features/settings/presentation/screens/settings_screen.dart';
 import '../theme/recall_palette.dart';
@@ -177,13 +179,8 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
 
   Widget _place(Widget page) => Column(
     children: [
-      SafeArea(
-        left: false,
-        right: false,
-        bottom: false,
-        child: RunningHead(onMenu: _showPlaceMenu),
-      ),
-      Expanded(child: page),
+      RecallHead(controller: widget.controller, onMenu: _showPlaceMenu),
+      Expanded(child: BookBody(child: page)),
     ],
   );
 
@@ -202,6 +199,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
         api: widget.api,
         store: widget.controller.store,
         controller: widget.controller,
+        clock: widget.controller.clock,
       ),
     ),
     _place(
@@ -209,6 +207,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
         key: _statsKey,
         api: widget.api,
         controller: widget.controller,
+        clock: widget.controller.clock,
       ),
     ),
   ];
@@ -251,15 +250,16 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
       child: AnnotatedRegion<SystemUiOverlayStyle>(
         key: const Key('recall_system_bars'),
         value: recallSystemBars,
-        child: RecallPlaces(
-          labels: const ['Study', 'Read', 'Stats'],
-          index: _index,
-          onSelect: _selectIndex,
-          child: Scaffold(
-            backgroundColor: palette.page,
-            resizeToAvoidBottomInset: false,
-            body: KeyboardFocusOutline(
+        child: Scaffold(
+          backgroundColor: palette.page,
+          resizeToAvoidBottomInset: false,
+          body: KeyboardFocusOutline(
+            child: AppFrame(
+              labels: const ['Study', 'Read', 'Stats'],
+              index: _index,
+              onSelect: _selectIndex,
               child: SmoothIndexedStack(
+                key: const Key('recall_places'),
                 index: _index,
                 duration: Duration.zero,
                 children: _pages,

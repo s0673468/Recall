@@ -151,7 +151,15 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.byType(PrimerScreen), findsOneWidget);
-      expect(find.text('Vector geometry primer'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byType(PrimerContent),
+          matching: find.text('Vector geometry primer'),
+        ),
+        findsOneWidget,
+      );
+      // The small copy beside the arrow stays silent until it takes over.
+      expect(find.semantics.byLabel('Vector geometry primer'), findsOne);
       expect(find.text('M00'), findsNothing);
       expect(find.byType(Math), findsOneWidget);
       expect(find.byType(SvgPicture), findsOneWidget);

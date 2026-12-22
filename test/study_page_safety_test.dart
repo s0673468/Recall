@@ -4,17 +4,21 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fsrs/fsrs.dart' show Rating;
-import 'package:house_style/house_style.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' show PostgrestException;
 
-import 'package:health_anki_flutter/core/widgets/book/running_head.dart';
+import 'package:health_anki_flutter/core/widgets/frame/app_name.dart';
+import 'package:health_anki_flutter/core/widgets/frame/app_places.dart';
 import 'package:health_anki_flutter/features/review/application/fsrs_engine.dart';
 import 'package:health_anki_flutter/features/review/application/review_controller.dart';
 import 'package:health_anki_flutter/features/review/data/local_review_store.dart';
 import 'package:health_anki_flutter/features/review/domain/stats_models.dart';
 import 'package:health_anki_flutter/features/review/presentation/screens/primer_screen.dart';
 import 'package:health_anki_flutter/features/review/presentation/screens/study_screen.dart';
+import 'package:health_anki_flutter/features/review/presentation/widgets/study_pad.dart';
+import 'package:health_anki_flutter/theme/recall_palette.dart';
+import 'package:health_anki_flutter/theme/recall_theme.dart';
+import 'package:health_anki_flutter/features/review/presentation/widgets/recall_head.dart';
 
 import 'support/recall_test_harness.dart';
 import 'support/study_page.dart';
@@ -80,7 +84,7 @@ Future<({ReviewController controller, FakeRecallApi api})> _study(
   final study = StudyScreen(controller: controller, api: api, nativeIos: false);
   await tester.pumpWidget(
     MaterialApp(
-      theme: buildHouseTheme(),
+      theme: buildRecallTheme(RecallPalette.night),
       home: MediaQuery(
         data: MediaQueryData(
           size: size,
@@ -89,7 +93,7 @@ Future<({ReviewController controller, FakeRecallApi api})> _study(
         ),
         child: Scaffold(
           body: places
-              ? RecallPlaces(
+              ? AppFrame(
                   labels: const ['Study', 'Read', 'Stats'],
                   index: 0,
                   onSelect: (_) {},
@@ -261,48 +265,60 @@ void main() {
   );
 
   for (final scale in [1.0, 2.0]) {
-    testWidgets(
-      'the line about unsent reviews leaves the end of an answer readable '
-      'at ${scale}x',
-      (tester) async {
-        final (:controller, :api) = await _study(
-          tester,
-          back: '${'Synthetic paragraph.<br>' * 60}Last line',
-          tags: 'node::invented',
-          cards: 2,
-          scale: scale,
-          offline: false,
-        );
-        // The server refuses the first rating for good, so the line stays.
-        api.beforeApplyReview = () async => throw const PostgrestException(
-          message: 'invented refusal',
-          code: '23514',
-        );
-        controller.flip();
-        await controller.rate(Rating.good);
-        await controller.syncPending();
-        controller.flip();
-        await tester.pumpAndSettle();
-        final notice = find.text('Some reviews couldn’t sync');
-        expect(notice, findsOneWidget);
-        final content = find.byKey(const ValueKey('study_content_2'));
-        final position = tester
-            .state<ScrollableState>(
-              find.descendant(of: content, matching: find.byType(Scrollable)),
-            )
-            .position;
-        position.jumpTo(position.maxScrollExtent);
-        await tester.pumpAndSettle();
-        final answer = tester.getRect(
-          find.byKey(const ValueKey('study_answer_2')),
-        );
-        final cover = tester.getRect(
-          find.ancestor(of: notice, matching: find.byType(DecoratedBox)).first,
-        );
-        expect(answer.bottom, lessThanOrEqualTo(cover.top));
-        await tester.pumpWidget(const SizedBox());
-      },
-    );
+    testWidgets('unsent reviews colour the dot, the name tells why, and an '
+        'answer stays readable to its end at ${scale}x', (tester) async {
+      final semantics = tester.ensureSemantics();
+      final (:controller, :api) = await _study(
+        tester,
+        back: '${'Synthetic paragraph.<br>' * 60}Last line',
+        tags: 'node::invented',
+        cards: 2,
+        scale: scale,
+        offline: false,
+      );
+      expect(find.semantics.byLabel('Recall'), findsOne);
+      // The server refuses the first rating for good, so it stays unsent.
+      api.beforeApplyReview = () async => throw const PostgrestException(
+        message: 'invented refusal',
+        code: '23514',
+      );
+      controller.flip();
+      await controller.rate(Rating.good);
+      await controller.syncPending();
+      controller.flip();
+      await tester.pumpAndSettle();
+
+      expect(find.semantics.byLabel('Recall. ${RecallHead.unsent}'), findsOne);
+      expect(find.text(RecallHead.unsent), findsNothing);
+      await tester.tap(find.byType(AppName));
+      await tester.pumpAndSettle();
+      final said = find.text(RecallHead.unsent);
+      expect(said, findsOneWidget);
+      // It never lies on the keys he is about to press.
+      expect(
+        tester.getRect(said).bottom,
+        lessThanOrEqualTo(tester.getRect(studyKey('Good')).top),
+      );
+      await tester.pump(const Duration(seconds: 10));
+      await tester.pumpAndSettle();
+      expect(said, findsNothing);
+
+      final content = find.byKey(const ValueKey('study_content_2'));
+      final position = tester
+          .state<ScrollableState>(
+            find.descendant(of: content, matching: find.byType(Scrollable)),
+          )
+          .position;
+      position.jumpTo(position.maxScrollExtent);
+      await tester.pumpAndSettle();
+      expect(
+        tester.getRect(find.byKey(const ValueKey('study_answer_2'))).bottom,
+        lessThanOrEqualTo(tester.getRect(find.byType(StudyPad)).top),
+      );
+      expect(tester.takeException(), isNull);
+      semantics.dispose();
+      await tester.pumpWidget(const SizedBox());
+    });
   }
 
   testWidgets('Back puts the facing explainer away and stays on the card', (
@@ -354,7 +370,7 @@ void main() {
   });
 
   for (final (width, scale) in [(320.0, 1.0), (360.0, 1.5), (393.0, 2.0)]) {
-    testWidgets('Undo fits the top line without moving the other words at '
+    testWidgets('Undo fits the top line without moving anything else at '
         '${width}dp ${scale}x', (tester) async {
       final (:controller, api: _) = await _study(
         tester,
@@ -364,6 +380,7 @@ void main() {
       );
       List<Rect> head() => [
         for (final part in [
+          find.byType(AppName),
           for (final label in ['Study', 'Read', 'Stats']) find.text(label),
           find.byTooltip('More options'),
         ])

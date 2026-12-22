@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:house_style/house_style.dart';
 
+import '../../../theme/recall_motion.dart';
 import '../../../theme/recall_palette.dart';
 
 /// Turns from one page to the next. The new page is complete underneath from
@@ -12,7 +13,6 @@ class PageTurn extends StatefulWidget {
     required this.pageKey,
     required this.child,
     this.putBack = false,
-    this.background,
   });
 
   /// A new key turns the page. The same key only updates it.
@@ -21,7 +21,6 @@ class PageTurn extends StatefulWidget {
 
   /// Whether the page being left goes back into the pages still to come.
   final bool putBack;
-  final Color? background;
 
   @override
   State<PageTurn> createState() => _PageTurnState();
@@ -29,9 +28,8 @@ class PageTurn extends StatefulWidget {
 
 class _PageTurnState extends State<PageTurn>
     with SingleTickerProviderStateMixin {
-  static const _turn = Duration(milliseconds: 260);
   late final _motion =
-      AnimationController(vsync: this, duration: _turn, value: 1)
+      AnimationController(vsync: this, duration: RecallMotion.open, value: 1)
         ..addStatusListener((status) {
           if (status == AnimationStatus.completed && _leaving != null) {
             setState(() => _leaving = null);
@@ -39,7 +37,7 @@ class _PageTurnState extends State<PageTurn>
         });
   // Each page keeps its own state, scroll position included, as it leaves.
   GlobalKey _page = GlobalKey();
-  ({GlobalKey key, Widget child, Color? background})? _leaving;
+  ({GlobalKey key, Widget child})? _leaving;
   bool _putBack = false;
 
   @override
@@ -53,7 +51,7 @@ class _PageTurnState extends State<PageTurn>
       _motion.value = 1;
       return;
     }
-    _leaving = (key: before, child: old.child, background: old.background);
+    _leaving = (key: before, child: old.child);
     _putBack = widget.putBack;
     _motion.forward(from: 0);
   }
@@ -64,21 +62,17 @@ class _PageTurnState extends State<PageTurn>
     super.dispose();
   }
 
-  Widget _sheet(GlobalKey key, Widget child, Color? background, bool live) =>
-      IgnorePointer(
-        key: key,
-        ignoring: !live,
-        child: ExcludeFocus(
-          excluding: !live,
-          child: ExcludeSemantics(
-            excluding: !live,
-            child: ColoredBox(
-              color: background ?? context.palette.page,
-              child: child,
-            ),
-          ),
-        ),
-      );
+  Widget _sheet(GlobalKey key, Widget child, bool live) => IgnorePointer(
+    key: key,
+    ignoring: !live,
+    child: ExcludeFocus(
+      excluding: !live,
+      child: ExcludeSemantics(
+        excluding: !live,
+        child: ColoredBox(color: context.palette.page, child: child),
+      ),
+    ),
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -86,23 +80,17 @@ class _PageTurnState extends State<PageTurn>
     return AnimatedBuilder(
       animation: _motion,
       builder: (context, _) {
-        final t = Curves.easeOutCubic.transform(_motion.value);
+        final t = RecallMotion.curve.transform(_motion.value);
         return ClipRect(
           child: Stack(
             fit: StackFit.expand,
             children: [
-              _sheet(_page, widget.child, widget.background, true),
+              _sheet(_page, widget.child, true),
               if (leaving != null)
                 _LiftedPage(
                   progress: t,
                   putBack: _putBack,
-                  shade: .45,
-                  child: _sheet(
-                    leaving.key,
-                    leaving.child,
-                    leaving.background,
-                    false,
-                  ),
+                  child: _sheet(leaving.key, leaving.child, false),
                 ),
             ],
           ),
@@ -116,13 +104,11 @@ class _LiftedPage extends StatelessWidget {
   const _LiftedPage({
     required this.progress,
     required this.putBack,
-    required this.shade,
     required this.child,
   });
 
   final double progress;
   final bool putBack;
-  final double shade;
   final Widget child;
 
   @override
@@ -146,7 +132,7 @@ class _LiftedPage extends StatelessWidget {
                   begin: putBack ? Alignment.centerRight : Alignment.centerLeft,
                   end: putBack ? Alignment.centerLeft : Alignment.centerRight,
                   colors: [
-                    Colors.black.withValues(alpha: shade * (1 - progress)),
+                    Colors.black.withValues(alpha: .45 * (1 - progress)),
                     Colors.transparent,
                   ],
                 ),

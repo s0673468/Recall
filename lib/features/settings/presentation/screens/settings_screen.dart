@@ -93,23 +93,31 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   @override
   Widget build(BuildContext context) => BookLeaf(
+    title: 'Settings',
     child: ListenableBuilder(
       listenable: Listenable.merge([widget.prefs, widget.controller]),
       builder: (context, _) {
-        final palette = context.palette;
         final spread = BookLayout.isSpread(context);
         return BookSpread(
-          left: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [BookStatement('Settings')],
-          ),
+          top: 8,
+          left: _canEdit
+              ? Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: _studying(),
+                )
+              : Text(
+                  _currentSession
+                      ? 'Getting your study settings.'
+                      : 'Sign in again to see your study settings.',
+                  style: RecallType.say(context.palette.soft),
+                ),
           right: [
             SliverToBoxAdapter(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   if (_canEdit) ...[
-                    ..._studying(spread),
+                    SizedBox(height: spread ? 0 : 16),
                     if (widget.reminder case final reminder?)
                       _reminder(reminder),
                     BookFold(
@@ -121,25 +129,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         title: 'How your schedule works',
                         builder: (_) => _schedule(),
                       ),
-                  ] else
-                    Padding(
-                      padding: EdgeInsets.only(top: spread ? 0 : 28),
-                      child: Text(
-                        _currentSession
-                            ? 'Getting your study settings.'
-                            : 'Sign in again to see your study settings.',
-                        style: RecallType.note(palette),
-                      ),
-                    ),
+                  ],
                   if (_currentSession)
                     Padding(
-                      padding: const EdgeInsets.only(top: 28),
+                      padding: const EdgeInsets.only(top: 16),
                       child: Align(
                         alignment: AlignmentDirectional.centerStart,
                         child: BookLink(
                           key: const Key('recall_sign_out'),
                           label: 'Sign out',
-                          line: palette.rule,
+                          quiet: true,
                           onTap: _signingOut ? null : _signOut,
                         ),
                       ),
@@ -155,15 +154,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   TextStyle get _line => RecallType.entry(context.palette.ink);
 
-  List<Widget> _studying(bool spread) {
+  List<Widget> _studying() {
     final retention = _dragRetention ?? _prefs.desiredRetention;
     final percent = (retention * 100).round();
     return [
-      Padding(
-        padding: EdgeInsets.only(top: spread ? 0 : 28),
-        child: ExcludeSemantics(
-          child: Text('Remember $percent of every 100 cards', style: _line),
-        ),
+      const SizedBox(height: 8),
+      ExcludeSemantics(
+        child: Text('Remember $percent of every 100 cards', style: _line),
       ),
       Slider(
         value: retention.clamp(
@@ -189,8 +186,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
         value: _prefs.newLimitDefault,
         onChanged: (value) => _apply(_prefs.copyWith(newLimitDefault: value)),
       ),
-      const SizedBox(height: 12),
+      const SizedBox(height: 16),
       Text('Start with new cards that are', style: _line),
+      const SizedBox(height: 6),
       BookChoice<NewOrder>(
         options: {for (final order in NewOrder.values) order: order.label},
         selected: _prefs.newOrder,
@@ -205,9 +203,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   Widget _schedule() {
-    final style = RecallType.note(context.palette);
+    final style = RecallType.say(context.palette.soft);
     return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.only(top: 14, bottom: 12),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -374,7 +372,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           if (decks.isEmpty)
-            Text('No decks yet.', style: RecallType.note(context.palette)),
+            Text('No decks yet.', style: RecallType.say(context.palette.soft)),
           for (final deck in decks)
             _DeckLimit(
               name: deck.name
@@ -496,7 +494,6 @@ class _DeckLimit extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final palette = context.palette;
     final limit = this.limit;
     if (limit == null) {
       return BookEntry(
@@ -521,7 +518,7 @@ class _DeckLimit extends StatelessWidget {
             alignment: AlignmentDirectional.centerStart,
             child: BookLink(
               label: 'Same as the rest',
-              line: palette.rule,
+              quiet: true,
               onTap: () => onChanged(null),
             ),
           ),

@@ -14,6 +14,7 @@ class CardPageScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => BookLeaf(
+    title: 'Card',
     child: LayoutBuilder(
       builder: (context, _) => BookSpread(
         left: CardQuestion(card: card, revealed: true),
@@ -24,9 +25,9 @@ class CardPageScreen extends StatelessWidget {
               children: [
                 if (!BookLayout.isSpread(context))
                   Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 26),
+                    padding: const EdgeInsets.symmetric(vertical: 27),
                     child: ColoredBox(
-                      color: context.palette.ink,
+                      color: context.palette.rule,
                       child: const SizedBox(height: 1),
                     ),
                   ),

@@ -3,13 +3,19 @@ import 'package:flutter/services.dart' show FontLoader, rootBundle;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:house_style/house_style.dart';
 
-import 'package:health_anki_flutter/core/widgets/book/foot_key.dart';
+import 'package:health_anki_flutter/core/widgets/frame/app_places.dart';
+import 'package:health_anki_flutter/core/widgets/frame/main_button.dart';
 import 'package:health_anki_flutter/theme/recall_type.dart';
 
 /// Finds and does things on the study page by the words a person sees there.
 
-/// A key at the foot of the page, by its word: Show answer, Again, Good.
+/// The main button or a part of it, by its word: Show answer, Again, Good.
 Finder studyKey(String word) => find.widgetWithText(PadKey, word);
+
+/// Study, Read or Stats, wherever this screen puts the words.
+Finder placeWord(String label) => find
+    .descendant(of: find.byType(AppPlaces), matching: find.text(label))
+    .hitTestable();
 
 /// One line of an open sheet, the whole of what a thumb can hit.
 Finder sheetLine(String words) => find.widgetWithText(InkWell, words);

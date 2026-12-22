@@ -11,6 +11,7 @@ import 'package:health_anki_flutter/features/review/application/fsrs_engine.dart
 import 'package:health_anki_flutter/features/review/application/review_controller.dart';
 import 'package:health_anki_flutter/features/review/data/local_review_store.dart';
 import 'package:health_anki_flutter/features/review/presentation/screens/study_screen.dart';
+import 'package:health_anki_flutter/theme/recall_motion.dart';
 
 import 'support/recall_test_harness.dart';
 
@@ -228,7 +229,7 @@ void main() {
         expect(controller.rateInFlight, isFalse);
         expect(await LocalReviewStore().outbox(), hasLength(1));
         // Once the page has turned nothing of the old card is left.
-        await tester.pump(const Duration(milliseconds: 300));
+        await tester.pump(RecallMotion.open + const Duration(milliseconds: 1));
         await tester.pump();
         _expectImmediateFront(
           tester,

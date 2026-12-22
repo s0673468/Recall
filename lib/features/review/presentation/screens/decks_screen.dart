@@ -88,6 +88,7 @@ class _DecksScreenState extends State<DecksScreen> {
 
   @override
   Widget build(BuildContext context) => BookLeaf(
+    title: 'Choose a deck',
     child: ListenableBuilder(
       listenable: widget.controller,
       builder: (context, _) {
@@ -117,11 +118,10 @@ class _DecksScreenState extends State<DecksScreen> {
           ],
         ];
         return BookSpread(
+          top: 8,
           left: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              BookStatement('Choose a deck'),
-              const SizedBox(height: 20),
               BookEntry(
                 key: const Key('recall_deck_row_automatic'),
                 title: 'Let Recall choose',
@@ -147,7 +147,7 @@ class _DecksScreenState extends State<DecksScreen> {
                   padding: EdgeInsets.only(top: spread ? 0 : 20),
                   child: Text(
                     decks.isEmpty ? 'No decks yet.' : 'No deck with that name.',
-                    style: RecallType.note(palette),
+                    style: RecallType.say(palette.soft),
                   ),
                 ),
               )

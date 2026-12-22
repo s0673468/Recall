@@ -6,15 +6,14 @@ import 'package:fsrs/fsrs.dart' show Rating;
 import 'package:house_style/house_style.dart';
 
 import '../../../../core/platform/recall_platform.dart';
+import '../../../../core/widgets/book/book_edges.dart';
 import '../../../../core/widgets/book/book_layout.dart';
 import '../../../../core/widgets/book/book_page.dart';
 import '../../../../core/widgets/book/book_sheet.dart';
-import '../../../../core/widgets/book/foot_key.dart';
-import '../../../../core/widgets/book/page_edges.dart';
 import '../../../../core/widgets/book/page_turn.dart';
-import '../../../../core/widgets/book/running_head.dart';
+import '../../../../core/widgets/frame/app_places.dart';
+import '../../../../theme/recall_motion.dart';
 import '../../../../theme/recall_palette.dart';
-import '../../../../theme/recall_theme.dart';
 import '../../../../theme/recall_type.dart';
 import '../../application/review_controller.dart';
 import '../../application/review_state.dart';
@@ -25,13 +24,14 @@ import '../../data/recall_api.dart';
 import '../../domain/concept_attribution.dart';
 import '../../domain/stats_models.dart';
 import '../widgets/card_text.dart';
+import '../widgets/recall_head.dart';
 import '../widgets/remediation_rows.dart';
 import '../widgets/study_pad.dart';
 import '../widgets/study_reading_action.dart';
 import 'primer_screen.dart';
 
-/// The open page: a question, its answer, and one row of keys. A session is a
-/// run of pages that ends on the coloured sheet at the back of the book.
+/// The open page: a question, its answer, and the one main button. A session
+/// is a run of pages that ends on one that says so.
 class StudyScreen extends StatefulWidget {
   final ReviewController controller;
   final RecallApi? api;
@@ -59,6 +59,7 @@ class _StudyScreenState extends State<StudyScreen> {
   /// away still holds its own, so every page gets a new one.
   ({Object page, GlobalKey<StudyReadingActionState> key})? _reading;
   final _explainerScroll = ScrollController();
+  final _pad = GlobalKey();
 
   /// The page beside the card on a spread, and the card it was opened from.
   ({int cardId, ConceptPage page, List<ConceptNodeInfo> nodes})? _beside;
@@ -108,8 +109,8 @@ class _StudyScreenState extends State<StudyScreen> {
     unawaited(
       position.animateTo(
         target,
-        duration: const Duration(milliseconds: 220),
-        curve: Curves.easeOutCubic,
+        duration: RecallMotion.change,
+        curve: RecallMotion.curve,
       ),
     );
   }
@@ -274,12 +275,6 @@ class _StudyScreenState extends State<StudyScreen> {
     );
   }
 
-  Widget _head({bool onEndpaper = false}) => RunningHead(
-    onEndpaper: onEndpaper,
-    onUndo: _undoable ? _undo : null,
-    onMenu: _showMenu,
-  );
-
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: controller,
@@ -298,19 +293,21 @@ class _StudyScreenState extends State<StudyScreen> {
       final reading = spread && _beside != null;
       void rate(Rating rating) => _rate(card!, intervals, rating);
 
-      final (String place, Widget page) = s.loading
+      final (:turn, :page, :pad) = s.loading
           ? (
-              'loading',
-              _Opening(key: const ValueKey('study_loading'), head: _head()),
+              turn: 'loading' as Object,
+              page: const _Opening(key: ValueKey('study_loading')) as Widget,
+              pad: null,
             )
           : s.error != null && s.queue.isEmpty
-          ? ('error', _error(s.error!))
+          ? _error(s.error!)
           : card == null
-          ? ('end', _endpaper(s))
-          : ('session', _session(s, card, spread: spread, onRate: rate));
+          ? _end(s)
+          : _session(s, card, spread: spread, onRate: rate);
+      final notice = controller.flagNotice;
 
       // On a spread Back closes the explainer first, as it does on one page.
-      final here = (RecallPlaces.maybeOf(context)?.index ?? 0) == 0;
+      final here = (AppPlace.maybeOf(context) ?? 0) == 0;
       return PopScope(
         canPop: !(reading && here),
         onPopInvokedWithResult: (didPop, _) {
@@ -329,13 +326,31 @@ class _StudyScreenState extends State<StudyScreen> {
             builder: (focusContext) => Listener(
               behavior: HitTestBehavior.opaque,
               // A click back into Study restores its shortcuts without
-              // revealing. Web text fields unfocus on pointer-down outside their
-              // input, so take focus afterward.
+              // revealing. Web text fields unfocus on pointer-down outside
+              // their input, so take focus afterward.
               onPointerUp: (_) => Focus.of(focusContext).requestFocus(),
-              child: PageTurn(
-                pageKey: place,
-                putBack: _putBack && place == 'session',
-                child: page,
+              child: Column(
+                children: [
+                  RecallHead(
+                    controller: controller,
+                    onUndo: _undoable ? _undo : null,
+                    onMenu: _showMenu,
+                  ),
+                  Expanded(
+                    child: BookBody(
+                      child: _Spread(
+                        fold: spread && card != null,
+                        spread: spread,
+                        page: PageTurn(
+                          pageKey: turn,
+                          putBack: _putBack && card != null,
+                          child: page,
+                        ),
+                        foot: [if (notice != null) _Notice(notice), ?pad],
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ),
           ),
@@ -344,7 +359,7 @@ class _StudyScreenState extends State<StudyScreen> {
     },
   );
 
-  Widget _session(
+  _Page _session(
     ReviewState s,
     ReviewCard card, {
     required bool spread,
@@ -356,85 +371,72 @@ class _StudyScreenState extends State<StudyScreen> {
         s.showBack &&
         widget.api != null &&
         ConceptAttribution.readingPageIds(card.tags).isNotEmpty;
-    final page = _CardPage(
-      key: ValueKey('study_card_${card.id}'),
-      card: card,
-      showBack: s.showBack,
-      spread: spread,
-      beside: _beside == null
-          ? null
-          : PrimerContent(
-              page: _beside!.page,
-              conceptNodes: _beside!.nodes,
-              controller: _explainerScroll,
-              facing: true,
-              onClose: _closeBeside,
-            ),
-      readingAction: !linked
-          ? null
-          : StudyReadingAction(
-              key: _reading!.key,
-              store: widget.store,
-              api: widget.api!,
-              tags: card.tags,
-              nativeIos: _nativeIos,
-              onOpen: !spread
-                  ? null
-                  : (page, nodes) => setState(
-                      () =>
-                          _beside = (cardId: card.id, page: page, nodes: nodes),
-                    ),
-            ),
-    );
-    final notice =
-        controller.flagNotice ??
-        (s.syncErrors > 0 ? 'Some reviews couldn’t sync' : null);
-    return AnnotatedRegion<SystemUiOverlayStyle>(
-      value: recallSystemBars,
-      child: Column(
-        children: [
-          SafeArea(left: false, right: false, bottom: false, child: _head()),
-          Expanded(
-            child: Stack(
-              fit: StackFit.expand,
-              children: [
-                PageTurn(pageKey: turn, putBack: _putBack, child: page),
-                if (spread)
-                  IgnorePointer(
-                    child: PageEdges(
-                      done: s.reviewedThisSession,
-                      left: s.remaining,
-                    ),
-                  ),
-              ],
-            ),
-          ),
-          if (notice != null) _Notice(notice),
-          StudyPad(
-            revealed: s.showBack,
-            enabled: !controller.rateInFlight,
-            onReveal: controller.flip,
-            onRate: onRate,
-          ),
-        ],
+    return (
+      turn: turn,
+      page: _CardPage(
+        key: ValueKey('study_card_${card.id}'),
+        card: card,
+        showBack: s.showBack,
+        spread: spread,
+        beside: _beside == null
+            ? null
+            : PrimerContent(
+                page: _beside!.page,
+                conceptNodes: _beside!.nodes,
+                controller: _explainerScroll,
+                facing: true,
+                onClose: _closeBeside,
+              ),
+        readingAction: !linked
+            ? null
+            : StudyReadingAction(
+                key: _reading!.key,
+                store: widget.store,
+                api: widget.api!,
+                tags: card.tags,
+                nativeIos: _nativeIos,
+                onOpen: !spread
+                    ? null
+                    : (page, nodes) => setState(
+                        () => _beside = (
+                          cardId: card.id,
+                          page: page,
+                          nodes: nodes,
+                        ),
+                      ),
+              ),
+      ),
+      pad: StudyPad(
+        key: _pad,
+        revealed: s.showBack,
+        enabled: !controller.rateInFlight,
+        onReveal: controller.flip,
+        onRate: onRate,
       ),
     );
   }
 
-  Widget _error(String message) => _Statement(
-    key: const ValueKey('study_error'),
-    head: _head(),
-    title: 'Couldn’t load your cards.',
-    foot: FootKey(
-      label: 'Try again',
-      primary: true,
-      onPressed: controller.refresh,
-    ),
-    children: [Text(message, style: RecallType.note(context.palette))],
+  /// One key that is not about a card: go on, or try again.
+  StudyPad _key(String label, VoidCallback onPressed) => StudyPad(
+    key: _pad,
+    label: label,
+    revealed: false,
+    enabled: true,
+    onReveal: onPressed,
+    onRate: (_) {},
   );
 
-  Widget _endpaper(ReviewState s) {
-    final palette = context.palette;
+  _Page _error(String message) => (
+    turn: 'error',
+    page: _Statement(
+      key: const ValueKey('study_error'),
+      title: 'Couldn’t load your cards.',
+      children: [Text(message, style: RecallType.say(context.palette.soft))],
+    ),
+    pad: _key('Try again', controller.refresh),
+  );
+
+  _Page _end(ReviewState s) {
     // An account without any decks has nothing to keep going with, so it gets
     // a plain empty state instead of a key that silently finds nothing.
     final noCards = s.decks.isEmpty && s.reviewedThisSession == 0;
@@ -447,41 +449,88 @@ class _StudyScreenState extends State<StudyScreen> {
         !s.aheadExhausted &&
         !s.offline &&
         !noCards;
-    final notice = controller.flagNotice;
-    return _Statement(
-      key: ValueKey(paused ? 'study_catch_up_paused' : 'study_done'),
-      endpaper: !noCards,
-      head: _head(onEndpaper: !noCards),
-      title: noCards
-          ? 'No cards yet.'
-          : paused
-          ? 'Enough for today.'
-          : 'Done for today.',
-      foot: FootKey(
-        label: paused || canKeepGoing ? 'Keep going' : 'Refresh',
-        color: noCards ? null : palette.endpaperKey,
-        onColor: noCards ? null : palette.onEndpaper,
-        onPressed: paused
-            ? () => controller.continueCatchUp(s.catchUp)
-            : canKeepGoing
-            ? controller.keepGoing
-            : controller.refresh,
+    return (
+      turn: 'end',
+      page: _Statement(
+        key: ValueKey(paused ? 'study_catch_up_paused' : 'study_done'),
+        title: noCards
+            ? 'No cards yet.'
+            : paused
+            ? 'Enough for today.'
+            : 'Done for today.',
+        children: [
+          if (widget.api != null && widget.store != null)
+            RemediationSection(
+              api: widget.api!,
+              store: widget.store!,
+              revision: controller.remediationRevision,
+            ),
+        ],
       ),
+      pad: paused
+          ? _key('Keep going', () => controller.continueCatchUp(s.catchUp))
+          : canKeepGoing
+          ? _key('Keep going', controller.keepGoing)
+          : _key('Refresh', controller.refresh),
+    );
+  }
+}
+
+/// What the study place shows now: a page, what turns it, and its main button.
+typedef _Page = ({Object turn, Widget page, StudyPad? pad});
+
+/// The page over its main button. On a spread the button belongs to the right
+/// page, and the fold runs on beside it.
+class _Spread extends StatelessWidget {
+  const _Spread({
+    required this.spread,
+    required this.fold,
+    required this.page,
+    required this.foot,
+  });
+
+  final bool spread;
+  final bool fold;
+  final Widget page;
+  final List<Widget> foot;
+
+  @override
+  Widget build(BuildContext context) {
+    final foot = Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: this.foot,
+    );
+    if (!spread) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Expanded(child: page),
+          foot,
+        ],
+      );
+    }
+    return Stack(
+      fit: StackFit.expand,
       children: [
-        if (notice != null)
-          Semantics(
-            liveRegion: true,
-            child: Text(
-              notice,
-              style: RecallType.ui(palette.onEndpaper, size: 17),
+        if (fold)
+          Center(
+            child: ColoredBox(
+              color: context.palette.rule,
+              child: const SizedBox(width: 1, height: double.infinity),
             ),
           ),
-        if (widget.api != null && widget.store != null)
-          RemediationSection(
-            api: widget.api!,
-            store: widget.store!,
-            revision: controller.remediationRevision,
-          ),
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Expanded(child: page),
+            FractionallySizedBox(
+              alignment: Alignment.centerRight,
+              widthFactor: .5,
+              child: foot,
+            ),
+          ],
+        ),
       ],
     );
   }
@@ -510,20 +559,23 @@ class _CardPage extends StatelessWidget {
     final margin = BookLayout.margin(context);
     final sink = BookLayout.sink(context);
     if (!spread) {
-      return SingleChildScrollView(
-        key: ValueKey('study_content_${card.id}'),
-        padding: EdgeInsets.fromLTRB(margin, sink, margin, 40),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            CardQuestion(card: card, revealed: showBack),
-            _Reveal(
-              shown: showBack,
-              rule: true,
-              builder: (context) =>
-                  CardAnswer(card: card, readingAction: readingAction),
-            ),
-          ],
+      return BookEdges(
+        foot: true,
+        child: SingleChildScrollView(
+          key: ValueKey('study_content_${card.id}'),
+          padding: EdgeInsets.fromLTRB(margin, sink, margin, 40),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              CardQuestion(card: card, revealed: showBack),
+              _Reveal(
+                shown: showBack,
+                rule: true,
+                builder: (context) =>
+                    CardAnswer(card: card, readingAction: readingAction),
+              ),
+            ],
+          ),
         ),
       );
     }
@@ -532,28 +584,34 @@ class _CardPage extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Expanded(
-          child: SingleChildScrollView(
-            key: ValueKey('study_content_${card.id}'),
-            padding: EdgeInsets.fromLTRB(margin, sink, gutter, 40),
-            child: CardQuestion(card: card, revealed: showBack),
+          child: BookEdges(
+            foot: true,
+            child: SingleChildScrollView(
+              key: ValueKey('study_content_${card.id}'),
+              padding: EdgeInsets.fromLTRB(margin, sink, gutter, 40),
+              child: CardQuestion(card: card, revealed: showBack),
+            ),
           ),
         ),
         ColoredBox(color: palette.rule, child: const SizedBox(width: 1)),
         Expanded(
-          child: PageTurn(
-            pageKey: beside == null ? 'answer' : 'explainer',
-            putBack: beside == null,
-            child:
-                beside ??
-                SingleChildScrollView(
-                  padding: EdgeInsets.fromLTRB(gutter, sink, margin, 40),
-                  child: _Reveal(
-                    shown: showBack,
-                    rule: false,
-                    builder: (context) =>
-                        CardAnswer(card: card, readingAction: readingAction),
+          child: BookEdges(
+            foot: true,
+            child: PageTurn(
+              pageKey: beside == null ? 'answer' : 'explainer',
+              putBack: beside == null,
+              child:
+                  beside ??
+                  SingleChildScrollView(
+                    padding: EdgeInsets.fromLTRB(gutter, sink, margin, 40),
+                    child: _Reveal(
+                      shown: showBack,
+                      rule: false,
+                      builder: (context) =>
+                          CardAnswer(card: card, readingAction: readingAction),
+                    ),
                   ),
-                ),
+            ),
           ),
         ),
       ],
@@ -581,7 +639,7 @@ class _Reveal extends StatefulWidget {
 class _RevealState extends State<_Reveal> with SingleTickerProviderStateMixin {
   late final _motion = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 220),
+    duration: RecallMotion.change,
     value: widget.shown ? 1 : 0,
   );
 
@@ -617,8 +675,8 @@ class _RevealState extends State<_Reveal> with SingleTickerProviderStateMixin {
     unawaited(
       position.animateTo(
         target,
-        duration: const Duration(milliseconds: 260),
-        curve: Curves.easeOutCubic,
+        duration: RecallMotion.open,
+        curve: RecallMotion.curve,
       ),
     );
   }
@@ -637,20 +695,20 @@ class _RevealState extends State<_Reveal> with SingleTickerProviderStateMixin {
       animation: _motion,
       child: widget.builder(context),
       builder: (context, child) {
-        final t = Curves.easeOutCubic.transform(_motion.value);
+        final t = RecallMotion.curve.transform(_motion.value);
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             if (widget.rule)
               Padding(
-                padding: const EdgeInsets.symmetric(vertical: 26),
+                padding: const EdgeInsets.symmetric(vertical: 27),
                 child: Align(
                   alignment: AlignmentDirectional.centerStart,
                   heightFactor: 1,
                   child: FractionallySizedBox(
                     widthFactor: t,
                     child: ColoredBox(
-                      color: palette.ink,
+                      color: palette.rule,
                       child: const SizedBox(height: 1),
                     ),
                   ),
@@ -670,112 +728,66 @@ class _RevealState extends State<_Reveal> with SingleTickerProviderStateMixin {
   }
 }
 
-/// One line, just above the keys, that leaves by itself.
+/// One line, just above the main button, that leaves by itself.
 class _Notice extends StatelessWidget {
   const _Notice(this.text);
   final String text;
 
   @override
-  Widget build(BuildContext context) {
-    final palette = context.palette;
-    return Semantics(
-      liveRegion: true,
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          color: palette.page,
-          border: Border(top: BorderSide(color: palette.rule)),
-        ),
-        child: Padding(
-          padding: EdgeInsets.symmetric(
-            horizontal: BookLayout.margin(context),
-            vertical: 14,
-          ),
-          child: Text(text, style: RecallType.ui(palette.ink)),
-        ),
+  Widget build(BuildContext context) => Semantics(
+    liveRegion: true,
+    child: Padding(
+      padding: EdgeInsets.fromLTRB(
+        BookLayout.isSpread(context)
+            ? BookLayout.gutter(context)
+            : BookLayout.margin(context),
+        8,
+        BookLayout.margin(context),
+        0,
       ),
-    );
-  }
+      child: Text(text, style: RecallType.say(context.palette.soft)),
+    ),
+  );
 }
 
 /// A page that says one thing: the end of a session, or a problem.
 class _Statement extends StatelessWidget {
-  const _Statement({
-    super.key,
-    required this.head,
-    required this.title,
-    required this.foot,
-    this.children = const [],
-    this.endpaper = false,
-  });
+  const _Statement({super.key, required this.title, this.children = const []});
 
-  final Widget head;
   final String title;
-  final Widget foot;
   final List<Widget> children;
-  final bool endpaper;
 
   @override
   Widget build(BuildContext context) {
-    final palette = context.palette;
-    final ground = endpaper ? palette.endpaper : palette.page;
-    final ink = endpaper ? palette.onEndpaper : palette.ink;
     final margin = BookLayout.margin(context);
-    final gutter = BookLayout.gutter(context);
-    final spread = BookLayout.isSpread(context);
     final sink = BookLayout.sink(context);
-    final statement = BookStatement(title, color: ink);
-    return AnnotatedRegion<SystemUiOverlayStyle>(
-      value: recallSystemBars,
-      child: ColoredBox(
-        color: ground,
-        child: Column(
-          children: [
-            SafeArea(left: false, right: false, bottom: false, child: head),
-            Expanded(
-              child: spread
-                  ? Row(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Expanded(
-                          child: SingleChildScrollView(
-                            padding: EdgeInsets.fromLTRB(
-                              margin,
-                              sink,
-                              gutter,
-                              40,
-                            ),
-                            child: Align(
-                              alignment: AlignmentDirectional.topStart,
-                              child: statement,
-                            ),
-                          ),
-                        ),
-                        Expanded(
-                          child: ListView(
-                            padding: EdgeInsets.fromLTRB(
-                              gutter,
-                              sink + 10,
-                              margin,
-                              40,
-                            ),
-                            children: children,
-                          ),
-                        ),
-                      ],
-                    )
-                  : ListView(
-                      padding: EdgeInsets.fromLTRB(margin, sink, margin, 40),
-                      children: [
-                        statement,
-                        const SizedBox(height: 40),
-                        ...children,
-                      ],
-                    ),
+    final statement = BookStatement(title);
+    if (!BookLayout.isSpread(context)) {
+      return ListView(
+        padding: EdgeInsets.fromLTRB(margin, sink, margin, 40),
+        children: [statement, const SizedBox(height: 32), ...children],
+      );
+    }
+    final gutter = BookLayout.gutter(context);
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Expanded(
+          child: SingleChildScrollView(
+            padding: EdgeInsets.fromLTRB(margin, sink, gutter, 40),
+            child: Align(
+              alignment: AlignmentDirectional.topStart,
+              child: statement,
             ),
-            SizedBox(width: double.infinity, child: foot),
-          ],
+          ),
         ),
-      ),
+        Expanded(
+          child: ListView(
+            padding: EdgeInsets.fromLTRB(gutter, sink + 8, margin, 40),
+            children: children,
+          ),
+        ),
+      ],
     );
   }
 }
@@ -783,8 +795,7 @@ class _Statement extends StatelessWidget {
 /// The page before the first card. Cards kept on the device arrive before
 /// anyone could read a message, so the line only appears when they don't.
 class _Opening extends StatefulWidget {
-  const _Opening({super.key, required this.head});
-  final Widget head;
+  const _Opening({super.key});
 
   @override
   State<_Opening> createState() => _OpeningState();
@@ -809,42 +820,23 @@ class _OpeningState extends State<_Opening> {
   }
 
   @override
-  Widget build(BuildContext context) {
-    final palette = context.palette;
-    return AnnotatedRegion<SystemUiOverlayStyle>(
-      value: recallSystemBars,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          SafeArea(
-            left: false,
-            right: false,
-            bottom: false,
-            child: widget.head,
+  Widget build(BuildContext context) => !_slow
+      ? const SizedBox.expand()
+      : Padding(
+          padding: EdgeInsets.fromLTRB(
+            BookLayout.margin(context),
+            BookLayout.sink(context),
+            BookLayout.margin(context),
+            0,
           ),
-          if (_slow)
-            Padding(
-              padding: EdgeInsets.fromLTRB(
-                BookLayout.margin(context),
-                BookLayout.sink(context),
-                BookLayout.margin(context),
-                0,
-              ),
-              child: Semantics(
-                liveRegion: true,
-                child: Text(
-                  'Getting your cards.',
-                  style: RecallType.question(
-                    palette,
-                    0,
-                  ).copyWith(color: palette.soft),
-                ),
-              ),
+          child: Semantics(
+            liveRegion: true,
+            child: Text(
+              'Getting your cards.',
+              style: RecallType.say(context.palette.soft),
             ),
-        ],
-      ),
-    );
-  }
+          ),
+        );
 }
 
 /// The flag reasons, in display order. The value maps to the note_flags CHECK

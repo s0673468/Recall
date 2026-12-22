@@ -5,7 +5,6 @@ import 'package:flutter/semantics.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import 'package:health_anki_flutter/core/widgets/book/running_head.dart';
 import 'package:health_anki_flutter/features/review/application/fsrs_engine.dart';
 import 'package:health_anki_flutter/features/review/application/review_controller.dart';
 import 'package:health_anki_flutter/features/review/data/local_review_store.dart';
@@ -134,11 +133,7 @@ void main() {
   }
 
   Future<void> select(WidgetTester tester, String label) async {
-    await tester.tap(
-      find
-          .descendant(of: find.byType(RunningHead), matching: find.text(label))
-          .hitTestable(),
-    );
+    await tester.tap(placeWord(label));
     await tester.pumpAndSettle();
   }
 
@@ -198,13 +193,7 @@ void main() {
     ]) {
       await pumpShell(tester, size: size, textScale: scale);
       for (final place in ['Study', 'Read', 'Stats']) {
-        final word = find
-            .descendant(
-              of: find.byType(RunningHead),
-              matching: find.text(place),
-            )
-            .hitTestable();
-        final target = tester.getSemantics(word);
+        final target = tester.getSemantics(placeWord(place));
         expect(target.rect.width, greaterThanOrEqualTo(48), reason: place);
         expect(target.rect.height, greaterThanOrEqualTo(48), reason: place);
         final data = target.getSemanticsData();

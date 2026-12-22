@@ -1,14 +1,16 @@
 import 'package:flutter/material.dart';
 import 'package:house_style/house_style.dart';
 
+import '../../../theme/recall_motion.dart';
 import '../../../theme/recall_palette.dart';
 import '../../../theme/recall_type.dart';
+import '../frame/app_places.dart';
 import 'book_layout.dart';
 
 typedef SheetItem = ({String value, String label});
 
-/// A short list of things to do, on a slip of paper laid over the page: at the
-/// foot of a phone, under the "…" on a spread. Groups are separated by a rule;
+/// A short list of things to do, on a lifted sheet over the page: at the foot of
+/// a phone, under the "…" on a spread. Groups are separated by a rule;
 /// Back, a swipe or a tap outside puts it away.
 Future<String?> showBookSheet(
   BuildContext context, {
@@ -22,9 +24,7 @@ Future<String?> showBookSheet(
       barrierDismissible: true,
       barrierLabel: MaterialLocalizations.of(context).modalBarrierDismissLabel,
       barrierColor: Colors.black.withValues(alpha: .28),
-      transitionDuration: still
-          ? Duration.zero
-          : const Duration(milliseconds: 160),
+      transitionDuration: still ? Duration.zero : RecallMotion.touch,
       transitionBuilder: (_, motion, _, child) =>
           FadeTransition(opacity: motion, child: child),
       pageBuilder: (dialog, _, _) => SafeArea(
@@ -33,14 +33,16 @@ Future<String?> showBookSheet(
           child: Padding(
             padding: EdgeInsets.only(
               top: BookLayout.headHeight,
-              right: BookLayout.margin(dialog) - 12,
+              right: AppPlaces.margin + MediaQuery.viewPaddingOf(dialog).right,
               bottom: 16,
             ),
             child: SizedBox(
               width: 340,
               child: Material(
-                color: dialog.palette.page,
-                child: _Slip(title: title, groups: groups, margin: 28),
+                color: dialog.palette.lift,
+                borderRadius: const BorderRadius.all(Radius.circular(22)),
+                clipBehavior: Clip.antiAlias,
+                child: _Slip(title: title, groups: groups, margin: 22),
               ),
             ),
           ),
@@ -54,8 +56,9 @@ Future<String?> showBookSheet(
     sheetAnimationStyle: still
         ? AnimationStyle.noAnimation
         : const AnimationStyle(
-            duration: Duration(milliseconds: 220),
-            reverseDuration: Duration(milliseconds: 160),
+            curve: RecallMotion.curve,
+            duration: RecallMotion.open,
+            reverseDuration: RecallMotion.touch,
           ),
     builder: (sheet) => ConstrainedBox(
       constraints: BoxConstraints(
@@ -96,7 +99,7 @@ class _Slip extends StatelessWidget {
           if (title case final title?)
             Padding(
               padding: EdgeInsets.fromLTRB(margin, 12, margin, 12),
-              child: Text(title, style: RecallType.lede(palette)),
+              child: Text(title, style: RecallType.pageTitle(palette)),
             ),
           for (final (index, group)
               in groups.where((group) => group.isNotEmpty).indexed) ...[
@@ -104,7 +107,7 @@ class _Slip extends StatelessWidget {
               Padding(
                 padding: EdgeInsets.symmetric(horizontal: margin, vertical: 8),
                 child: ColoredBox(
-                  color: palette.rule,
+                  color: palette.liftDown,
                   child: const SizedBox(height: 1),
                 ),
               ),
@@ -123,7 +126,7 @@ class _Slip extends StatelessWidget {
                       heightFactor: 1,
                       child: Text(
                         item.label,
-                        style: RecallType.ui(palette.ink, size: 18),
+                        style: RecallType.entry(palette.ink),
                       ),
                     ),
                   ),

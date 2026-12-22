@@ -119,24 +119,18 @@ class StatsScreenState extends State<StatsScreen> {
     );
   }
 
-  static String _headline(MemoryTrend trend) => switch (trend.direction) {
-    MemoryDirection.more => 'You’re remembering more.',
-    MemoryDirection.same => 'You’re remembering as much as before.',
-    MemoryDirection.less => 'You’re remembering a little less.',
-    MemoryDirection.unknown => 'Too early to tell.',
-  };
-
-  static String _detail(MemoryTrend trend) {
-    final now = trend.now.ofHundred, before = trend.before.ofHundred;
-    if (now == null) {
-      return 'After a few weeks of studying, this page shows whether more of '
-          'it stays with you.';
-    }
-    final recent =
-        'In the last four weeks, $now of every 100 cards came back right.';
-    if (before == null) return recent;
+  /// What the number means, against where the line starts.
+  static String _meaning(MemoryTrend trend) {
+    final before = trend.before.ofHundred;
+    if (before == null) return 'Too early to compare with before.';
     final then = _months[trend.before.day.month - 1];
-    return '$recent In $then it was\u00A0${before == now ? 'the\u00A0same' : before}.';
+    return switch (trend.direction) {
+      MemoryDirection.more =>
+        'You’re remembering more. In $then it was\u00A0$before.',
+      MemoryDirection.less =>
+        'You’re remembering a little less. In $then it was\u00A0$before.',
+      _ => 'You’re remembering as much as in\u00A0$then.',
+    };
   }
 
   static const _months = [
@@ -167,6 +161,7 @@ class StatsScreenState extends State<StatsScreen> {
             snapshot.connectionState == ConnectionState.done;
         return BookSpread(
           storageKey: 'recall_stats',
+          top: spread ? null : 16,
           onRefresh: () => reload(refresh: true),
           left: failed
               ? Column(
@@ -176,7 +171,7 @@ class StatsScreenState extends State<StatsScreen> {
                       liveRegion: true,
                       child: Text(
                         'Couldn’t load your history.',
-                        style: RecallType.title(palette),
+                        style: RecallType.pageTitle(palette),
                       ),
                     ),
                     const SizedBox(height: 12),
@@ -189,20 +184,20 @@ class StatsScreenState extends State<StatsScreen> {
                 )
               : trend == null
               ? Semantics(label: 'Loading', child: const SizedBox(height: 1))
-              : Column(
+              : trend.now.ofHundred == null
+              ? Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    BookStatement(_headline(trend)),
-                    const SizedBox(height: 18),
+                    const BookStatement('Too early to tell.'),
+                    const SizedBox(height: 14),
                     Text(
-                      _detail(trend),
-                      style: RecallType.note(
-                        palette,
-                        wide: MediaQuery.sizeOf(context).width >= 1100,
-                      ),
+                      'After a few weeks of studying, this page shows whether '
+                      'more of it stays with you.',
+                      style: RecallType.say(palette.soft),
                     ),
                   ],
-                ),
+                )
+              : _Number(value: trend.now.ofHundred!, meaning: _meaning(trend)),
           right: [
             if (trend != null && trend.now.rate != null)
               SliverToBoxAdapter(
@@ -238,4 +233,54 @@ class StatsScreenState extends State<StatsScreen> {
       );
     },
   );
+}
+
+/// The answer in one number, large and thin, and what it means.
+class _Number extends StatelessWidget {
+  const _Number({required this.value, required this.meaning});
+
+  final int value;
+  final String meaning;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    return Semantics(
+      container: true,
+      header: true,
+      label:
+          'In the last four weeks, $value of every 100 cards came back right. '
+          '$meaning',
+      excludeSemantics: true,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text('In the last four weeks', style: RecallType.say(palette.soft)),
+          MediaQuery.withClampedTextScaling(
+            maxScaleFactor: 1.2,
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.baseline,
+              textBaseline: TextBaseline.alphabetic,
+              children: [
+                // The thin numeral carries air on its left; the margin doesn't.
+                Transform.translate(
+                  offset: const Offset(-5, 0),
+                  child: Text('$value', style: RecallType.number(palette)),
+                ),
+                const SizedBox(width: 4),
+                Flexible(
+                  child: Text(
+                    'of 100 cards came back',
+                    style: RecallType.say(palette.quiet),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(meaning, style: RecallType.entry(palette.ink)),
+        ],
+      ),
+    );
+  }
 }

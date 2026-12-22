@@ -271,6 +271,7 @@ void main() {
       scale: scale,
     );
     final weak = find.text(topic.title);
+    const better = 'You’re remembering more. In July it was\u00A082.';
 
     testWidgets('answers in a sentence, a line and what to read again', (
       tester,
@@ -278,11 +279,12 @@ void main() {
       final semantics = tester.ensureSemantics();
       final api = history();
       await open(tester, api);
-      expect(find.text('You’re remembering more.'), findsOneWidget);
+      expect(find.text('90'), findsOneWidget);
+      expect(find.text(better), findsOneWidget);
       expect(
-        find.text(
+        find.bySemanticsLabel(
           'In the last four weeks, 90 of every 100 cards came back right. '
-          'In July it was\u00A082.',
+          '$better',
         ),
         findsOneWidget,
       );
@@ -317,12 +319,7 @@ void main() {
       tester,
     ) async {
       await open(tester, history()..reviewLog = day(5, 40, 36));
-      expect(
-        find.text(
-          'In the last four weeks, 90 of every 100 cards came back right.',
-        ),
-        findsOneWidget,
-      );
+      expect(find.text('90'), findsOneWidget);
       expect(find.textContaining('it was'), findsNothing);
     });
 
@@ -334,13 +331,13 @@ void main() {
       api.failReviewLog = false;
       await tester.tap(find.byKey(const Key('recall_stats_retry')));
       await tester.pumpAndSettle();
-      expect(find.text('You’re remembering more.'), findsOneWidget);
+      expect(find.text(better), findsOneWidget);
       expect(find.text('Couldn’t load your history.'), findsNothing);
     });
 
     testWidgets('failed topics leave the answer standing', (tester) async {
       await open(tester, history()..failPages = true);
-      expect(find.text('You’re remembering more.'), findsOneWidget);
+      expect(find.text(better), findsOneWidget);
       expect(find.byType(MemoryChart), findsOneWidget);
       expect(find.text('Worth reading again'), findsNothing);
       expect(tester.takeException(), isNull);

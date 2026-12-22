@@ -966,7 +966,7 @@ class _ImageFragment extends StatelessWidget {
         vertical: HsSpace.grid,
       ),
       decoration: BoxDecoration(
-        color: palette.key,
+        color: palette.lift,
         border: Border.all(color: palette.rule),
       ),
       child: Row(

@@ -34,13 +34,11 @@ void main() {
         );
         await look.settle();
         await look.shot('04-explainer-lower');
-        await tester.drag(
-          scroll.evaluate().isEmpty
+        await look.toEnd(
+          of: scroll.evaluate().isEmpty
               ? find.byType(Scrollable).last
               : scroll.first,
-          const Offset(0, -6000),
         );
-        await look.settle();
         await look.shot('05-explainer-end');
         final back = find.byKey(const Key('recall_primer_back'));
         await look.tap(

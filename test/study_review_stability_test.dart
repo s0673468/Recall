@@ -5,7 +5,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fsrs/fsrs.dart' show Rating;
 
-import 'package:health_anki_flutter/core/widgets/book/running_head.dart';
+import 'package:health_anki_flutter/core/widgets/frame/app_name.dart';
+import 'package:health_anki_flutter/core/widgets/frame/app_places.dart';
 import 'package:health_anki_flutter/features/review/application/review_controller.dart';
 import 'package:health_anki_flutter/features/review/application/review_state.dart';
 import 'package:health_anki_flutter/features/review/data/models.dart';
@@ -139,7 +140,7 @@ void main() {
           key: const Key('study_capture'),
           child: Scaffold(
             body: places
-                ? RecallPlaces(
+                ? AppFrame(
                     labels: const ['Study', 'Read', 'Stats'],
                     index: 0,
                     onSelect: (_) {},
@@ -294,15 +295,15 @@ void main() {
     );
   }
 
-  group('running head', () {
+  group('frame', () {
+    final name = find.byType(AppName);
     final words = [
       for (final label in ['Study', 'Read', 'Stats'])
         find.widgetWithText(InkWell, label),
     ];
 
-    // Larger text than this does move them: see study_page_safety_test.
-    for (final (width, scale) in [(360.0, 1.0), (412.0, 1.3)]) {
-      testWidgets('Undo appearing and going leaves the head in place at '
+    for (final (width, scale) in [(360.0, 1.0), (412.0, 1.3), (320.0, 2.0)]) {
+      testWidgets('Undo appearing and going leaves the frame in place at '
           '${width}dp ${scale}x', (tester) async {
         final controller = await pumpStudy(
           tester,
@@ -310,18 +311,18 @@ void main() {
           scale: scale,
           places: true,
         );
-        List<Rect> head() => [
-          for (final part in [...words, menu]) tester.getRect(part),
+        List<Rect> frame() => [
+          for (final part in [name, menu, ...words]) tester.getRect(part),
         ];
-        final before = head();
+        final before = frame();
         expect(undo, findsNothing);
         controller.flip();
         await tester.pumpAndSettle();
-        expect(head(), before);
+        expect(frame(), before);
         await controller.rate(Rating.good);
         await tester.pumpAndSettle();
         expect(undo, findsOneWidget);
-        expect(head(), before);
+        expect(frame(), before);
         expect(tester.takeException(), isNull);
         await tester.pumpWidget(const SizedBox());
       });
@@ -334,7 +335,8 @@ void main() {
       (320.0, 2.0),
     ]) {
       testWidgets(
-        'the places, Undo and the menu share one line at ${width}dp ${scale}x',
+        'the name, Undo and the menu share one line, the places another, at '
+        '${width}dp ${scale}x',
         (tester) async {
           await pumpStudy(
             tester,
@@ -343,16 +345,19 @@ void main() {
             index: 1,
             places: true,
           );
-          final line = [
-            for (final part in [...words, undo, menu]) tester.getRect(part),
-          ];
-          expect(line.first.left, greaterThanOrEqualTo(0));
-          expect(line.last.right, lessThanOrEqualTo(width));
-          for (final (index, part) in line.indexed) {
-            expect(part.shortestSide, greaterThanOrEqualTo(48));
-            expect(part.center.dy, moreOrLessEquals(line.first.center.dy));
-            if (index > 0) {
-              expect(part.left, greaterThanOrEqualTo(line[index - 1].right));
+          for (final parts in [
+            [name, undo, menu],
+            words,
+          ]) {
+            final line = [for (final part in parts) tester.getRect(part)];
+            expect(line.first.left, greaterThanOrEqualTo(0));
+            expect(line.last.right, lessThanOrEqualTo(width));
+            for (final (index, part) in line.indexed) {
+              expect(part.shortestSide, greaterThanOrEqualTo(48));
+              expect(part.center.dy, moreOrLessEquals(line.first.center.dy));
+              if (index > 0) {
+                expect(part.left, greaterThanOrEqualTo(line[index - 1].right));
+              }
             }
           }
           expect(tester.takeException(), isNull);

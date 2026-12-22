@@ -5,14 +5,18 @@ import 'package:house_style/house_style.dart';
 import 'recall_palette.dart';
 import 'recall_type.dart';
 
-/// The kit's theme with Recall's paper and ink laid over it.
+const _round = Radius.circular(22);
+const _object = BorderRadius.all(_round);
+const _soft = BorderRadius.all(Radius.circular(14));
+
+/// The kit's theme in the family's night colours.
 ThemeData buildRecallTheme(RecallPalette p) {
   final base = buildHouseTheme(accent: p.accent);
   final scheme = ColorScheme(
     brightness: Brightness.dark,
     primary: p.accent,
     onPrimary: p.onAccent,
-    primaryContainer: p.key,
+    primaryContainer: p.lift,
     onPrimaryContainer: p.ink,
     secondary: p.soft,
     onSecondary: p.page,
@@ -21,15 +25,15 @@ ThemeData buildRecallTheme(RecallPalette p) {
     onSurfaceVariant: p.soft,
     surfaceContainerLowest: p.page,
     surfaceContainerLow: p.page,
-    surfaceContainer: p.key,
-    surfaceContainerHigh: p.key,
-    surfaceContainerHighest: p.keyDown,
+    surfaceContainer: p.lift,
+    surfaceContainerHigh: p.lift,
+    surfaceContainerHighest: p.liftDown,
     surfaceTint: Colors.transparent,
     shadow: Colors.transparent,
     scrim: Colors.black,
     outline: p.soft,
     outlineVariant: p.rule,
-    error: p.warning,
+    error: p.care,
     onError: p.page,
   );
   return base.copyWith(
@@ -38,7 +42,7 @@ ThemeData buildRecallTheme(RecallPalette p) {
     scaffoldBackgroundColor: p.page,
     canvasColor: p.page,
     dividerColor: p.rule,
-    disabledColor: p.faint,
+    disabledColor: p.quiet,
     highlightColor: p.ink.withValues(alpha: .06),
     hoverColor: p.ink.withValues(alpha: .04),
     focusColor: p.ink.withValues(alpha: .08),
@@ -59,23 +63,25 @@ ThemeData buildRecallTheme(RecallPalette p) {
         foregroundColor: p.ink,
         minimumSize: const Size.square(48),
         textStyle: RecallType.ui(p.ink),
-        shape: const RoundedRectangleBorder(),
+        shape: const RoundedRectangleBorder(borderRadius: _soft),
       ),
     ),
     bottomSheetTheme: BottomSheetThemeData(
-      backgroundColor: p.page,
-      modalBackgroundColor: p.page,
+      backgroundColor: p.lift,
+      modalBackgroundColor: p.lift,
       surfaceTintColor: Colors.transparent,
       elevation: 0,
       modalBarrierColor: Colors.black.withValues(alpha: .5),
-      shape: const RoundedRectangleBorder(),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: _round),
+      ),
     ),
     scrollbarTheme: ScrollbarThemeData(
       thumbColor: WidgetStatePropertyAll(p.soft.withValues(alpha: .5)),
     ),
     sliderTheme: SliderThemeData(
       trackHeight: 2,
-      activeTrackColor: p.ink,
+      activeTrackColor: p.accent,
       inactiveTrackColor: p.rule,
       activeTickMarkColor: Colors.transparent,
       inactiveTickMarkColor: Colors.transparent,
@@ -88,40 +94,45 @@ ThemeData buildRecallTheme(RecallPalette p) {
         (states) => states.contains(WidgetState.selected) ? p.onAccent : p.soft,
       ),
       trackColor: WidgetStateProperty.resolveWith(
-        (states) => states.contains(WidgetState.selected) ? p.accent : p.key,
+        (states) =>
+            states.contains(WidgetState.selected) ? p.accent : p.liftDown,
       ),
       trackOutlineColor: WidgetStateProperty.resolveWith(
-        (states) => states.contains(WidgetState.selected) ? p.accent : p.soft,
+        (states) => states.contains(WidgetState.selected) ? p.accent : p.quiet,
       ),
     ),
     snackBarTheme: SnackBarThemeData(
-      backgroundColor: p.ink,
-      contentTextStyle: RecallType.ui(p.page),
-      actionTextColor: p.page,
+      behavior: SnackBarBehavior.floating,
+      backgroundColor: p.liftDown,
+      contentTextStyle: RecallType.say(p.ink),
+      actionTextColor: p.accent,
       elevation: 0,
-      shape: const RoundedRectangleBorder(),
+      // Above the main button, wherever there is one.
+      insetPadding: const EdgeInsets.fromLTRB(22, 0, 22, 176),
+      shape: const RoundedRectangleBorder(borderRadius: _object),
     ),
     dialogTheme: DialogThemeData(
-      backgroundColor: p.page,
+      backgroundColor: p.lift,
       surfaceTintColor: Colors.transparent,
       elevation: 0,
-      shape: const RoundedRectangleBorder(),
+      shape: const RoundedRectangleBorder(borderRadius: _object),
     ),
     timePickerTheme: TimePickerThemeData(
-      backgroundColor: p.page,
-      dialBackgroundColor: p.key,
+      backgroundColor: p.lift,
+      dialBackgroundColor: p.liftDown,
       dialHandColor: p.accent,
       dialTextColor: WidgetStateColor.resolveWith(
         (states) => states.contains(WidgetState.selected) ? p.onAccent : p.ink,
       ),
       hourMinuteColor: WidgetStateColor.resolveWith(
-        (states) => states.contains(WidgetState.selected) ? p.accent : p.key,
+        (states) =>
+            states.contains(WidgetState.selected) ? p.accent : p.liftDown,
       ),
       hourMinuteTextColor: WidgetStateColor.resolveWith(
         (states) => states.contains(WidgetState.selected) ? p.onAccent : p.ink,
       ),
-      shape: const RoundedRectangleBorder(),
-      hourMinuteShape: const RoundedRectangleBorder(),
+      shape: const RoundedRectangleBorder(borderRadius: _object),
+      hourMinuteShape: const RoundedRectangleBorder(borderRadius: _soft),
     ),
     textSelectionTheme: TextSelectionThemeData(
       cursorColor: p.ink,

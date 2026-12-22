@@ -183,7 +183,7 @@ class ReadScreenState extends State<ReadScreen> {
       return BookSpread(
         storageKey: 'recall_read',
         onRefresh: () => reload(refresh: true),
-        top: BookLayout.isSpread(context) ? null : 12,
+        top: 8,
         left: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -325,7 +325,7 @@ class ReadScreenState extends State<ReadScreen> {
             padding: EdgeInsets.only(top: spread ? 0 : 28),
             child: Text(
               'Nothing to read yet.',
-              style: RecallType.note(context.palette),
+              style: RecallType.say(context.palette.soft),
             ),
           ),
         ),
@@ -422,7 +422,7 @@ class ReadScreenState extends State<ReadScreen> {
                         liveRegion: true,
                         child: Text(
                           'Nothing with those words.',
-                          style: RecallType.note(context.palette),
+                          style: RecallType.say(context.palette.soft),
                         ),
                       ),
                     ),
@@ -472,7 +472,7 @@ class _Problem extends StatelessWidget {
           liveRegion: true,
           child: Text(
             'Couldn’t load the explainers.',
-            style: RecallType.note(context.palette),
+            style: RecallType.say(context.palette.soft),
           ),
         ),
         const SizedBox(height: 4),
