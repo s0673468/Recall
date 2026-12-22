@@ -36,7 +36,7 @@ Future<String?> showBookSheet(
             bottom: HsSpace.titleToContent,
           ),
           child: SizedBox(
-            width: 340,
+            width: 352,
             child: Material(
               color: HsColors.lift,
               borderRadius: const BorderRadius.all(
