@@ -6,7 +6,6 @@ import 'package:house_style/house_style.dart';
 
 import '../core/diagnostics/operational_diagnostics.dart';
 import '../core/platform/recall_platform.dart';
-import '../core/widgets/book/book_sheet.dart';
 import '../core/widgets/frame/app_frame.dart';
 import '../features/review/application/review_controller.dart';
 import '../features/reminders/application/study_reminder_controller.dart';
@@ -164,19 +163,14 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     );
   }
 
-  Future<void> _showPlaceMenu() async {
-    final choice = await showBookSheet(
-      context,
-      groups: const [
-        [(value: 'settings', label: 'Settings')],
-      ],
-    );
-    if (mounted && choice == 'settings') _openSettings();
-  }
-
   Widget _place(Widget page) => Column(
     children: [
-      RecallHead(controller: widget.controller, onMenu: _showPlaceMenu),
+      // Settings is all there is to do here, so "…" opens it at once.
+      RecallHead(
+        controller: widget.controller,
+        onMenu: _openSettings,
+        menuLabel: 'Settings',
+      ),
       Expanded(child: page),
     ],
   );

@@ -57,7 +57,7 @@ are places; everything else is a page opened over them.
 | Sign in | Signed-out launch | Email and password accept input; the password is obscured; Sign in has a pending state; success opens Study; a failure stays on the form in words. The button stays above the keyboard. | Empty field; invalid credentials; double submit; restored session; external sign-out. |
 | Study | Default place and `recall://study` | Study is the initial route. The only accepted deep link selects Study. Unknown schemes, hosts, paths, queries, and ports do nothing. | Cold link; warm link from another place; repeated link; malformed link. |
 | Read, Stats | Their word | Choosing another place refreshes it without replacing the card in progress. Choosing the current one does nothing and keeps scroll and search. | One part fails; empty library; long list. |
-| Settings, Choose a deck | "…" on any place | Opens a page; back returns to the same place and card. | Back during an update; long deck list; large text. |
+| Settings, Choose a deck | "…" on Study; on Read and Stats it opens Settings at once | Opens a page; back returns to the same place and card. | Back during an update; long deck list; large text. |
 | Explainer | A row in Read or Stats, or "Read: …" under an answer | Opens one explainer; back returns to its source without changing review state. Opened from an answer, its end offers "Back to the card". Figures fit the width; tapping one opens it large with pinch-zoom. | Missing SVG; long title or body; unsupported markup. |
 | System back | Android back gesture, Escape on a laptop | From Read or Stats, first back selects Study. From a page, back closes that page. On two pages, back first puts the facing explainer away. | Back during a page turn; repeated back. |
 

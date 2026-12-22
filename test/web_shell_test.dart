@@ -155,7 +155,8 @@ void main() {
 
     for (final place in ['Read', 'Stats', 'Study']) {
       await select(tester, place);
-      final more = find.byTooltip('More options').hitTestable();
+      final label = place == 'Study' ? 'More options' : 'Settings';
+      final more = find.byTooltip(label).hitTestable();
       expect(more, findsOneWidget, reason: place);
       expect(tester.getSize(more).shortestSide, greaterThanOrEqualTo(48));
       expect(
@@ -167,11 +168,13 @@ void main() {
       );
       await tester.tap(more);
       await tester.pumpAndSettle();
-      final settings = sheetLine('Settings');
-      await tester.ensureVisible(settings);
-      await tester.pumpAndSettle();
-      await tester.tap(settings);
-      await tester.pumpAndSettle();
+      if (place == 'Study') {
+        final settings = sheetLine('Settings');
+        await tester.ensureVisible(settings);
+        await tester.pumpAndSettle();
+        await tester.tap(settings);
+        await tester.pumpAndSettle();
+      }
       expect(find.byType(SettingsScreen), findsOneWidget);
       expect(find.byType(Slider), findsOneWidget);
       await tester.tap(find.byKey(const Key('recall_page_back')));

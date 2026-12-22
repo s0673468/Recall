@@ -7,7 +7,13 @@ import 'app_frame.dart';
 /// The top of a place: the name and its dot, always in the same corner, and at
 /// most two quiet things to do on the right. It stays while the page scrolls.
 class AppHead extends StatelessWidget {
-  const AppHead({super.key, this.name, this.onUndo, this.onMenu});
+  const AppHead({
+    super.key,
+    this.name,
+    this.onUndo,
+    this.onMenu,
+    this.menuLabel = 'More options',
+  });
 
   /// Left out inside an `AppFrame`, which knows it and may have it beside the
   /// page.
@@ -16,6 +22,9 @@ class AppHead extends StatelessWidget {
   /// The word shows only while it works.
   final VoidCallback? onUndo;
   final VoidCallback? onMenu;
+
+  /// What the "…" is called: where it leads, when it leads to one thing.
+  final String menuLabel;
 
   @override
   Widget build(BuildContext context) {
@@ -35,7 +44,7 @@ class AppHead extends StatelessWidget {
             onPressed: onUndo,
           ),
         if (onMenu != null)
-          HouseMoreButton(label: 'More options', onPressed: onMenu),
+          HouseMoreButton(label: menuLabel, onPressed: onMenu),
       ],
     );
   }

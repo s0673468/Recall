@@ -103,11 +103,13 @@ class RecallHead extends StatelessWidget {
     super.key,
     required this.controller,
     required this.onMenu,
+    this.menuLabel = 'More options',
     this.onUndo,
   });
 
   final ReviewController controller;
   final VoidCallback onMenu;
+  final String menuLabel;
   final VoidCallback? onUndo;
 
   @override
@@ -116,12 +118,16 @@ class RecallHead extends StatelessWidget {
     right: false,
     bottom: false,
     child: AppFrameName.maybeOf(context) != null
-        ? AppHead(onMenu: onMenu, onUndo: onUndo)
+        ? AppHead(onMenu: onMenu, menuLabel: menuLabel, onUndo: onUndo)
         // On its own, without the words around it.
         : RecallName(
             controller: controller,
-            builder: (_, name) =>
-                AppHead(name: name, onMenu: onMenu, onUndo: onUndo),
+            builder: (_, name) => AppHead(
+              name: name,
+              onMenu: onMenu,
+              menuLabel: menuLabel,
+              onUndo: onUndo,
+            ),
           ),
   );
 }

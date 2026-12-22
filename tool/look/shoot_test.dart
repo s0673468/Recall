@@ -198,8 +198,7 @@ void main() {
         FocusManager.instance.primaryFocus?.unfocus();
         await look.tap('Stats');
         await look.shot('04-stats');
-        await look.tap(find.byTooltip('More options').hitTestable());
-        await look.tap('Settings');
+        await look.tap(find.byTooltip('Settings').hitTestable());
         await look.shot('05-settings');
         await look.tap(find.byKey(const Key('recall_page_back')));
         await look.tap('Study');

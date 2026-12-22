@@ -777,7 +777,9 @@ Future<RecallDependencies> createSanitizedAcceptanceDependencies({
   );
 
   if (ownerId != null) {
-    if (scenario == AcceptanceScenario.offline) {
+    // What an earlier start kept stays, as on a real phone.
+    if (scenario == AcceptanceScenario.offline &&
+        (resetPreferences || await store.loadSnapshot() == null)) {
       final automaticIds = automaticReviewDeckIds(dataset.decks);
       final snapshotQueue = dataset.cards
           .where(
