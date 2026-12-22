@@ -13,14 +13,12 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await loadRecallFonts();
   final now = DateTime.now().toUtc();
-  runApp(
-    RecallApp(
-      dependencies: await createSanitizedAcceptanceDependencies(
-        scenario: AcceptanceScenario.rich,
-        now: now,
-        reviewSyncDelay: ReviewController.interactiveReviewSyncDelay,
-        library: demoLibrary(now: now, due: 40),
-      ),
+  runRecall(
+    () => createSanitizedAcceptanceDependencies(
+      scenario: AcceptanceScenario.rich,
+      now: now,
+      reviewSyncDelay: ReviewController.interactiveReviewSyncDelay,
+      library: demoLibrary(now: now, due: 40),
     ),
   );
 }

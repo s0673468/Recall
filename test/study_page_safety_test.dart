@@ -7,8 +7,7 @@ import 'package:fsrs/fsrs.dart' show Rating;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' show PostgrestException;
 
-import 'package:health_anki_flutter/core/widgets/frame/app_name.dart';
-import 'package:health_anki_flutter/core/widgets/frame/app_places.dart';
+import 'package:house_style/house_style.dart';
 import 'package:health_anki_flutter/features/review/application/fsrs_engine.dart';
 import 'package:health_anki_flutter/features/review/application/review_controller.dart';
 import 'package:health_anki_flutter/features/review/data/local_review_store.dart';
@@ -91,16 +90,7 @@ Future<({ReviewController controller, FakeRecallApi api})> _study(
           disableAnimations: still,
           textScaler: TextScaler.linear(scale),
         ),
-        child: Scaffold(
-          body: places
-              ? AppFrame(
-                  labels: const ['Study', 'Read', 'Stats'],
-                  index: 0,
-                  onSelect: (_) {},
-                  child: study,
-                )
-              : study,
-        ),
+        child: Scaffold(body: places ? inFrame(controller, study) : study),
       ),
     ),
   );
@@ -276,7 +266,7 @@ void main() {
         scale: scale,
         offline: false,
       );
-      expect(find.semantics.byLabel('Recall'), findsOne);
+      expect(find.semantics.byLabel('Recall, all well'), findsOne);
       // The server refuses the first rating for good, so it stays unsent.
       api.beforeApplyReview = () async => throw const PostgrestException(
         message: 'invented refusal',
@@ -288,20 +278,20 @@ void main() {
       controller.flip();
       await tester.pumpAndSettle();
 
-      expect(find.semantics.byLabel('Recall. ${RecallHead.unsent}'), findsOne);
-      expect(find.text(RecallHead.unsent), findsNothing);
-      await tester.tap(find.byType(AppName));
-      await tester.pumpAndSettle();
-      final said = find.text(RecallHead.unsent);
-      expect(said, findsOneWidget);
-      // It never lies on the keys he is about to press.
       expect(
-        tester.getRect(said).bottom,
-        lessThanOrEqualTo(tester.getRect(studyKey('Good')).top),
+        find.semantics.byLabel('Recall, needs you. ${RecallName.unsent}'),
+        findsOne,
       );
-      await tester.pump(const Duration(seconds: 10));
+      final said = find.text(RecallName.unsent);
+      expect(said, findsNothing);
+      await tester.tap(find.byType(HouseName));
+      await tester.pumpAndSettle();
+      expect(said, findsOneWidget);
+      // A tap beside it puts it away, and the card is as he left it.
+      await tester.tapAt(const Offset(200, 20));
       await tester.pumpAndSettle();
       expect(said, findsNothing);
+      expect(studyKey('Good').hitTestable(), findsOneWidget);
 
       final content = find.byKey(const ValueKey('study_content_2'));
       final position = tester
@@ -380,7 +370,7 @@ void main() {
       );
       List<Rect> head() => [
         for (final part in [
-          find.byType(AppName),
+          find.byType(HouseName),
           for (final label in ['Study', 'Read', 'Stats']) find.text(label),
           find.byTooltip('More options'),
         ])

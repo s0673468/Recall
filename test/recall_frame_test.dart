@@ -1,10 +1,11 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:house_style/house_style.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import 'package:health_anki_flutter/core/widgets/frame/app_name.dart';
-import 'package:health_anki_flutter/core/widgets/frame/app_places.dart';
-import 'package:health_anki_flutter/core/widgets/frame/main_button.dart';
+import 'package:health_anki_flutter/core/widgets/frame/app_frame.dart';
 import 'package:health_anki_flutter/features/auth/presentation/recall_sign_in_screen.dart';
 import 'package:health_anki_flutter/features/review/application/fsrs_engine.dart';
 import 'package:health_anki_flutter/features/review/application/review_controller.dart';
@@ -12,6 +13,7 @@ import 'package:health_anki_flutter/features/review/data/local_review_store.dart
 import 'package:health_anki_flutter/features/review/domain/stats_models.dart';
 import 'package:health_anki_flutter/features/review/presentation/screens/primer_screen.dart';
 import 'package:health_anki_flutter/features/review/presentation/screens/study_screen.dart';
+import 'package:health_anki_flutter/features/review/presentation/widgets/recall_head.dart';
 import 'package:health_anki_flutter/theme/recall_palette.dart';
 import 'package:health_anki_flutter/theme/recall_theme.dart';
 
@@ -51,77 +53,48 @@ void main() {
   }
 
   group('the dot', () {
-    BoxDecoration dot(WidgetTester tester) =>
-        tester
-                .widget<DecoratedBox>(
-                  find.descendant(
-                    of: find.byType(AppName),
-                    matching: find.byType(DecoratedBox),
-                  ),
-                )
-                .decoration
-            as BoxDecoration;
-
-    testWidgets('stands on the line of the name', (tester) async {
-      await show(tester, const Scaffold(body: Center(child: AppName())));
-      final text = find.descendant(
-        of: find.byType(AppName),
-        matching: find.byType(RichText),
+    // How it is drawn is the kit's business; when it says what is Recall's.
+    Future<(ReviewController, FakeRecallApi)> name(WidgetTester tester) async {
+      final api = FakeRecallApi([testCard(id: 1, front: 'Q', back: 'A')]);
+      final controller = ReviewController(
+        api: api,
+        engine: FsrsEngine(),
+        store: LocalReviewStore(),
+        clock: () => DateTime.utc(2026, 12, 22, 12),
       );
-      final paragraph = tester.renderObject<RenderBox>(text.first);
-      final line =
-          tester.getTopLeft(text.first).dy +
-          paragraph.getDryBaseline(
-            paragraph.constraints,
-            TextBaseline.alphabetic,
-          )!;
-      final box = tester.getRect(
-        find.descendant(
-          of: find.byType(AppName),
-          matching: find.byType(DecoratedBox),
+      addTearDown(controller.dispose);
+      await show(
+        tester,
+        Scaffold(
+          body: RecallName(controller: controller, builder: (_, name) => name),
         ),
       );
-      expect(box.size, const Size(6, 6));
-      expect(box.bottom, moreOrLessEquals(line, epsilon: .6));
-    });
-
-    testWidgets('is still when all is well, and says only the name', (
-      tester,
-    ) async {
-      final semantics = tester.ensureSemantics();
-      await show(tester, const Scaffold(body: AppName()));
-      await tester.pump(const Duration(seconds: 3));
-      expect(tester.hasRunningAnimations, isFalse);
-      expect(dot(tester).boxShadow, isEmpty);
-      expect(dot(tester).color, RecallPalette.night.accent);
-      expect(find.semantics.byLabel('Recall'), findsOne);
-      semantics.dispose();
-    });
-
-    for (final still in [false, true]) {
-      testWidgets(
-        'breathes only once a wait lasts${still ? ', and glows without '
-                  'moving when motion is off' : ''}',
-        (tester) async {
-          final semantics = tester.ensureSemantics();
-          const name = Scaffold(body: AppName(pulse: AppPulse.working));
-          await show(tester, name, still: still);
-          await tester.pump(const Duration(milliseconds: 300));
-          expect(dot(tester).boxShadow, isEmpty);
-          await tester.pump(const Duration(milliseconds: 200));
-          await tester.pump(const Duration(milliseconds: 700));
-          expect(dot(tester).boxShadow, isNotEmpty);
-          expect(tester.hasRunningAnimations, !still);
-          expect(find.semantics.byLabel('Recall, working'), findsOne);
-          await show(tester, const Scaffold(body: AppName()), still: still);
-          await tester.pump(const Duration(milliseconds: 400));
-          await tester.pump();
-          expect(dot(tester).boxShadow, isEmpty);
-          expect(tester.hasRunningAnimations, isFalse);
-          semantics.dispose();
-        },
-      );
+      return (controller, api);
     }
+
+    HouseDot dot(WidgetTester tester) =>
+        tester.widget<HouseName>(find.byType(HouseName)).dot;
+
+    testWidgets('breathes only once a wait lasts', (tester) async {
+      final (controller, api) = await name(tester);
+      await controller.load();
+      await tester.pump(const Duration(seconds: 1));
+      expect(dot(tester), HouseDot.still);
+
+      final held = Completer<void>();
+      api.beforeQueue = () => held.future;
+      final load = controller.load();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(controller.state.loading, isTrue);
+      expect(dot(tester), HouseDot.still);
+      await tester.pump(const Duration(milliseconds: 200));
+      await tester.pump();
+      expect(dot(tester), HouseDot.working);
+      held.complete();
+      await load;
+      await tester.pump();
+      expect(dot(tester), HouseDot.still);
+    });
   });
 
   group('the main button', () {
@@ -162,11 +135,9 @@ void main() {
         await show(
           tester,
           Scaffold(
-            body: AppFrame(
-              labels: const ['Study', 'Read', 'Stats'],
-              index: 0,
-              onSelect: (_) {},
-              child: StudyScreen(controller: controller, nativeIos: false),
+            body: inFrame(
+              controller,
+              StudyScreen(controller: controller, nativeIos: false),
             ),
           ),
           size: size,
@@ -211,6 +182,7 @@ void main() {
       StatefulBuilder(
         builder: (context, setState) => Scaffold(
           body: AppFrame(
+            name: const HouseName('Recall'),
             labels: const ['Study', 'Read', 'Stats'],
             index: index,
             onSelect: (value) => setState(() => index = value),
@@ -220,8 +192,8 @@ void main() {
       ),
     );
     final mark = find.descendant(
-      of: find.byType(AppPlaces),
-      matching: find.byType(AnimatedPositioned),
+      of: find.byType(HouseWordsBar),
+      matching: find.byKey(const ValueKey('mark')),
     );
     double off(String word) =>
         (tester.getCenter(mark).dx - tester.getCenter(find.text(word)).dx)
@@ -234,6 +206,5 @@ void main() {
     expect(off('Stats'), greaterThan(1));
     await tester.pumpAndSettle();
     expect(off('Stats'), lessThan(1));
-    expect(MainAction.height, 62);
   });
 }

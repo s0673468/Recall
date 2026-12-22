@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:house_style/house_style.dart';
 
 import 'app/recall_app.dart';
 import 'core/background/android_reminder_proof.dart';
@@ -8,12 +9,11 @@ import 'core/config/recall_config.dart';
 import 'core/diagnostics/operational_diagnostics.dart';
 import 'core/diagnostics/operational_diagnostics_export.dart';
 import 'core/diagnostics/recall_error_handlers.dart';
-import 'theme/recall_theme.dart';
 import 'theme/recall_type.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  SystemChrome.setSystemUIOverlayStyle(recallSystemBars);
+  SystemChrome.setSystemUIOverlayStyle(houseSystemBars);
 
   // Nothing here waits for anything else, so a cold start waits only once.
   final (diagnostics, _, _) = await (
@@ -26,7 +26,7 @@ Future<void> main() async {
   RecallDiagnostics.install(diagnostics);
   installRecallErrorHandlers(diagnostics);
 
-  runApp(const RecallBootstrapApp());
+  runRecall();
 }
 
 /// WorkManager starts this entrypoint in a headless Android Flutter engine.

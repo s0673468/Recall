@@ -30,10 +30,7 @@ class _MemoryChartState extends State<MemoryChart>
   int? _picked;
 
   /// Waits by itself while the page is kept behind another one.
-  late final _draw = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 900),
-  );
+  late final _draw = AnimationController(vsync: this, duration: HsMotion.draw);
 
   @override
   void didChangeDependencies() {
@@ -229,10 +226,13 @@ class _MemoryPainter extends CustomPainter {
         line,
         Paint()
           ..shader = LinearGradient(
-            colors: [palette.sea.withValues(alpha: .3), palette.sea],
+            colors: [
+              palette.sea.withValues(alpha: HsChart.lineStartOpacity),
+              palette.sea,
+            ],
           ).createShader(Rect.fromLTRB(plot.x(0), 0, edge, 0))
           ..style = PaintingStyle.stroke
-          ..strokeWidth = 2.5
+          ..strokeWidth = HsChart.lineWidth
           ..strokeJoin = StrokeJoin.round
           ..strokeCap = StrokeCap.round,
       )
@@ -248,14 +248,16 @@ class _MemoryPainter extends CustomPainter {
         hair,
       );
     } else {
-      const reach = 24.0;
+      const reach = HsChart.glowRadius;
       canvas.drawCircle(
         at,
         reach,
         Paint()
           ..shader = RadialGradient(
             colors: [
-              palette.sea.withValues(alpha: .5 * (drawn.value - .6) / .4),
+              palette.sea.withValues(
+                alpha: HsChart.glowOpacity * (drawn.value - .6) / .4,
+              ),
               palette.sea.withValues(alpha: 0),
             ],
           ).createShader(Rect.fromCircle(center: at, radius: reach)),

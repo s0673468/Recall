@@ -17,7 +17,7 @@ dependencies:
     git:
       url: https://github.com/s0673468/house-style.git
       path: flutter
-      ref: 08aa9eaa89a09012cb9ea1f12c31b99c3f73caf1
+      ref: d404a175f034a0e2aff694f93f1bd24919a26e11
   intl: ^0.20.2
   shared_preferences: ^2.5.4
   shared_preferences_platform_interface: ^2.4.2
@@ -44,5 +44,5 @@ dev_dependencies:
 flutter:
   uses-material-design: true
   assets:
-    # Kept for the native benchmark and visual test fixtures.
+    # The code face. The others come with the kit.
     - assets/fonts/

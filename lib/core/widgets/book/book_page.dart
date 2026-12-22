@@ -4,7 +4,6 @@ import 'package:house_style/house_style.dart';
 
 import '../../../theme/recall_motion.dart';
 import '../../../theme/recall_palette.dart';
-import '../../../theme/recall_theme.dart';
 import '../../../theme/recall_type.dart';
 import '../frame/app_head.dart';
 import 'book_edges.dart';
@@ -88,10 +87,7 @@ class BookSpread extends StatelessWidget {
             ),
           ),
         ),
-        ColoredBox(
-          color: fold ? context.palette.rule : Colors.transparent,
-          child: const SizedBox(width: 1),
-        ),
+        if (fold) const FoldLine() else const SizedBox(width: HsStroke.rule),
         Expanded(
           child: BookEdges(
             child: pull(
@@ -118,6 +114,21 @@ class BookSpread extends StatelessWidget {
   }
 }
 
+/// The line between two facing pages. It ends where the one beside the places
+/// does.
+class FoldLine extends StatelessWidget {
+  const FoldLine({super.key});
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(bottom: HsBar.lineInset),
+    child: ColoredBox(
+      color: context.palette.rule,
+      child: const SizedBox(width: HsStroke.rule, height: double.infinity),
+    ),
+  );
+}
+
 /// A page opened over another one: the way back and its title on top. The back
 /// gesture and Escape do the same as the arrow.
 class BookLeaf extends StatelessWidget {
@@ -136,7 +147,7 @@ class BookLeaf extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => AnnotatedRegion<SystemUiOverlayStyle>(
-    value: recallSystemBars,
+    value: houseSystemBars,
     child: CallbackShortcuts(
       bindings: {
         const SingleActivator(LogicalKeyboardKey.escape): () =>

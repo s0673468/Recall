@@ -1,14 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:house_style/house_style.dart';
 
 import '../../../core/widgets/book/book_layout.dart';
 import '../../../core/widgets/book/book_page.dart';
-import '../../../core/widgets/frame/app_name.dart';
-import '../../../core/widgets/frame/app_places.dart';
+import '../../../core/widgets/frame/app_head.dart';
 import '../../../core/widgets/frame/main_button.dart';
 import '../../../theme/recall_palette.dart';
-import '../../../theme/recall_theme.dart';
 import '../../../theme/recall_type.dart';
+import '../../../theme/ui_tokens.dart';
 import '../../review/application/review_controller.dart';
 
 /// The cover of the book: its name, and the key to open it.
@@ -73,7 +73,7 @@ class _RecallSignInScreenState extends State<RecallSignInScreen> {
     final spread = BookLayout.isSpread(context);
     final typing = MediaQuery.viewInsetsOf(context).bottom > 0;
     return AnnotatedRegion<SystemUiOverlayStyle>(
-      value: recallSystemBars,
+      value: houseSystemBars,
       child: Scaffold(
         backgroundColor: palette.page,
         body: ListenableBuilder(
@@ -90,28 +90,12 @@ class _RecallSignInScreenState extends State<RecallSignInScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Padding(
-                    padding: EdgeInsets.symmetric(
-                      horizontal:
-                          AppPlaces.margin +
-                          MediaQuery.viewPaddingOf(context).left,
-                    ),
-                    child: MediaQuery.withClampedTextScaling(
-                      maxScaleFactor: 1.5,
-                      child: ConstrainedBox(
-                        constraints: const BoxConstraints(
-                          minHeight: BookLayout.headHeight,
-                        ),
-                        child: Align(
-                          alignment: AlignmentDirectional.centerStart,
-                          heightFactor: 1,
-                          child: AppName(
-                            pulse: state.authSubmitting
-                                ? AppPulse.working
-                                : AppPulse.well,
-                          ),
-                        ),
-                      ),
+                  AppHead(
+                    name: HouseName(
+                      recallAppName,
+                      dot: state.authSubmitting
+                          ? HouseDot.working
+                          : HouseDot.still,
                     ),
                   ),
                   Expanded(

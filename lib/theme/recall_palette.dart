@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:house_style/house_style.dart';
 
 /// The family's night shore: dark quiet ground, sand for what you touch, sea
 /// light for what is measured. Recall has no light look.
@@ -55,21 +56,21 @@ class RecallPalette extends ThemeExtension<RecallPalette> {
   final Color care;
 
   static const night = RecallPalette(
-    page: Color(0xFF131517),
-    lift: Color(0xFF1C1F21),
-    liftDown: Color(0xFF262A2C),
-    rule: Color(0xFF2C3033),
-    ink: Color(0xFFEEEDE8),
-    soft: Color(0xFFB7BDC0),
-    quiet: Color(0xFF8F979B),
-    accent: Color(0xFFD9C590),
+    page: HsColors.ground,
+    lift: HsColors.lift,
+    liftDown: HsColors.lift2,
+    rule: HsColors.line,
+    ink: HsColors.text,
+    soft: HsColors.soft,
+    quiet: HsColors.quiet,
+    accent: HsColors.sand,
     accentDown: Color(0xFFC7B27C),
-    onAccent: Color(0xFF17181A),
-    wash: Color(0xFF2E2C26),
-    washLine: Color(0xFF8F8260),
-    sea: Color(0xFF9CCBDD),
-    now: Color(0xFFDDF1F8),
-    care: Color(0xFFDDA88F),
+    onAccent: HsColors.onSand,
+    wash: HsColors.sandWash,
+    washLine: HsColors.sandLine,
+    sea: HsColors.sea,
+    now: HsColors.seaLight,
+    care: HsColors.care,
   );
 
   static RecallPalette of(BuildContext context) =>

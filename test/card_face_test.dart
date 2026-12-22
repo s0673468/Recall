@@ -77,12 +77,12 @@ void main() {
   test('the book and code faces are bundled and load', () async {
     TestWidgetsFlutterBinding.ensureInitialized();
     for (final face in const [
-      'STIXTwoText-Regular',
-      'STIXTwoText-SemiBold',
-      'STIXTwoText-Italic',
-      'IBMPlexMono-Regular',
+      'packages/house_style/fonts/STIXTwoText-Regular',
+      'packages/house_style/fonts/STIXTwoText-SemiBold',
+      'packages/house_style/fonts/STIXTwoText-Italic',
+      'assets/fonts/IBMPlexMono-Regular',
     ]) {
-      final data = await rootBundle.load('assets/fonts/$face.ttf');
+      final data = await rootBundle.load('$face.ttf');
       expect(data.lengthInBytes, greaterThan(10000));
     }
     await loadRecallFonts();

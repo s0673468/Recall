@@ -6,9 +6,8 @@ import 'package:house_style/house_style.dart';
 
 import '../core/diagnostics/operational_diagnostics.dart';
 import '../core/platform/recall_platform.dart';
-import '../core/widgets/book/book_layout.dart';
 import '../core/widgets/book/book_sheet.dart';
-import '../core/widgets/frame/app_places.dart';
+import '../core/widgets/frame/app_frame.dart';
 import '../features/review/application/review_controller.dart';
 import '../features/reminders/application/study_reminder_controller.dart';
 import '../features/review/data/recall_api.dart';
@@ -19,8 +18,6 @@ import '../features/review/presentation/screens/study_screen.dart';
 import '../features/review/presentation/widgets/recall_head.dart';
 import '../features/settings/application/recall_prefs_controller.dart';
 import '../features/settings/presentation/screens/settings_screen.dart';
-import '../theme/recall_palette.dart';
-import '../theme/recall_theme.dart';
 import 'recall_deep_links.dart';
 import 'recall_page_route.dart';
 
@@ -180,7 +177,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   Widget _place(Widget page) => Column(
     children: [
       RecallHead(controller: widget.controller, onMenu: _showPlaceMenu),
-      Expanded(child: BookBody(child: page)),
+      Expanded(child: page),
     ],
   );
 
@@ -239,7 +236,12 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
-    final palette = context.palette;
+    final places = SmoothIndexedStack(
+      key: const Key('recall_places'),
+      index: _index,
+      duration: Duration.zero,
+      children: _pages,
+    );
     return PopScope(
       canPop: _index == 0,
       onPopInvokedWithResult: (didPop, _) {
@@ -249,20 +251,18 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
       },
       child: AnnotatedRegion<SystemUiOverlayStyle>(
         key: const Key('recall_system_bars'),
-        value: recallSystemBars,
+        value: houseSystemBars,
         child: Scaffold(
-          backgroundColor: palette.page,
           resizeToAvoidBottomInset: false,
           body: KeyboardFocusOutline(
-            child: AppFrame(
-              labels: const ['Study', 'Read', 'Stats'],
-              index: _index,
-              onSelect: _selectIndex,
-              child: SmoothIndexedStack(
-                key: const Key('recall_places'),
+            child: RecallName(
+              controller: widget.controller,
+              builder: (_, name) => AppFrame(
+                name: name,
+                labels: const ['Study', 'Read', 'Stats'],
                 index: _index,
-                duration: Duration.zero,
-                children: _pages,
+                onSelect: _selectIndex,
+                child: places,
               ),
             ),
           ),

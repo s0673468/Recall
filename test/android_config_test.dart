@@ -2,7 +2,7 @@ import 'dart:io';
 
 import 'package:flutter/material.dart' show Colors;
 import 'package:flutter_test/flutter_test.dart';
-import 'package:health_anki_flutter/theme/recall_theme.dart';
+import 'package:house_style/house_style.dart';
 
 void main() {
   final manifest = File('android/app/src/main/AndroidManifest.xml');
@@ -226,9 +226,9 @@ void main() {
     final bootstrap = dartMain.readAsStringSync();
     expect(bootstrap, contains('SystemUiMode.edgeToEdge'));
     // The value itself, so it holds wherever the constant is written.
-    expect(bootstrap, contains('setSystemUIOverlayStyle(recallSystemBars)'));
-    expect(recallSystemBars.statusBarColor, Colors.transparent);
-    expect(recallSystemBars.systemNavigationBarColor, Colors.transparent);
+    expect(bootstrap, contains('setSystemUIOverlayStyle(houseSystemBars)'));
+    expect(houseSystemBars.statusBarColor, Colors.transparent);
+    expect(houseSystemBars.systemNavigationBarColor, Colors.transparent);
   });
 
   test('Android native bridges expose only the maintained Recall channels', () {

@@ -6,6 +6,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart' show FontLoader, rootBundle;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:house_style/house_style.dart';
 import 'package:fsrs/fsrs.dart' show Rating;
 import 'package:supabase_flutter/supabase_flutter.dart'
     show AuthState, SupabaseClient, User;
@@ -746,18 +747,8 @@ User testUser(String id) => User(
 );
 
 Future<void> loadVisualFonts() async {
-  final outfit = FontLoader('Outfit')
-    ..addFont(rootBundle.load('assets/fonts/Outfit-Regular.ttf'))
-    ..addFont(rootBundle.load('assets/fonts/Outfit-Medium.ttf'))
-    ..addFont(rootBundle.load('assets/fonts/Outfit-SemiBold.ttf'))
-    ..addFont(rootBundle.load('assets/fonts/Outfit-Bold.ttf'));
-  final dmSans = FontLoader('DM Sans')
-    ..addFont(rootBundle.load('assets/fonts/DMSans-Regular.ttf'))
-    ..addFont(rootBundle.load('assets/fonts/DMSans-Medium.ttf'))
-    ..addFont(rootBundle.load('assets/fonts/DMSans-SemiBold.ttf'))
-    ..addFont(rootBundle.load('assets/fonts/DMSans-Bold.ttf'));
-  final readingSerif = FontLoader('Georgia')
-    ..addFont(rootBundle.load('assets/fonts/DMSans-Regular.ttf'));
+  final sans = FontLoader('packages/house_style/${HsType.family}')
+    ..addFont(rootBundle.load('packages/house_style/fonts/DMSans.ttf'));
   FontLoader katex(String family, List<String> files) {
     final loader = FontLoader(family);
     for (final file in files) {
@@ -785,12 +776,7 @@ Future<void> loadVisualFonts() async {
     for (var size = 1; size <= 4; size++)
       katex('KaTeX_Size$size', ['KaTeX_Size$size-Regular.ttf']),
   ];
-  await Future.wait([
-    outfit.load(),
-    dmSans.load(),
-    readingSerif.load(),
-    for (final font in mathFonts) font.load(),
-  ]);
+  await Future.wait([sans.load(), for (final font in mathFonts) font.load()]);
 }
 
 Future<bool> captureVisual(WidgetTester tester, String name) async {

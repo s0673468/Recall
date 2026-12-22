@@ -8,7 +8,7 @@ import 'recall_palette.dart';
 /// scientific books, so prose and formulas share one page. Everything to tap,
 /// scan or measure is in the family's DM Sans.
 abstract final class RecallType {
-  static const book = 'STIX Two Text';
+  static const book = 'packages/house_style/${HsType.readingFamily}';
   static const mono = 'IBM Plex Mono';
 
   /// TeX's italics look slightly small beside the book face.
@@ -87,21 +87,22 @@ abstract final class RecallType {
     height: line / size,
     fontWeight: weight,
     letterSpacing: size * tracking,
+    // The face has a drawing for every size.
+    fontVariations: [
+      FontVariation.opticalSize(
+        size.clamp(HsType.opticalSizeMin, HsType.opticalSizeMax),
+      ),
+    ],
   );
 
-  /// The app's name, and the title of a page opened over another one.
-  static TextStyle name(RecallPalette p) =>
-      _sans(21, 26, p.ink, FontWeight.w600, -.01);
-  static TextStyle pageTitle(RecallPalette p) =>
-      _sans(18, 24, p.ink, FontWeight.w600, -.005);
-
-  /// The words that lead between places.
-  static TextStyle place(Color color) => _sans(15, 20, color, FontWeight.w500);
+  /// The heading of a sheet.
+  static TextStyle sheetTitle(RecallPalette p) => HsType.section;
 
   /// The word on a key.
-  static TextStyle key(Color color, {bool strong = false}) => strong
-      ? _sans(17, 24, color, FontWeight.w600)
-      : _sans(16, 24, color, FontWeight.w500);
+  static TextStyle key(Color color, {bool strong = false}) =>
+      (strong ? HsMainButton.labelStyle : HsSplit.labelStyle).copyWith(
+        color: color,
+      );
 
   /// The one thing a page has to say, large and thin like the big number.
   static TextStyle statement(RecallPalette p) =>
@@ -124,26 +125,15 @@ abstract final class RecallType {
       );
 }
 
-/// Registers the book and code faces from `assets/fonts/`. Like the Greek
-/// face, they skip a pubspec `fonts:` entry because the benchmark pins that
-/// file. A slow load is capped so it can never hold back the first card.
+/// Gets the book face from the kit and the code face from `assets/fonts/`. A
+/// slow load is capped so it can never hold back the first card.
 Future<void> loadRecallFonts() async {
-  Future<void> family(String name, List<String> files) async {
-    final loader = FontLoader(name);
-    for (final file in files) {
-      loader.addFont(rootBundle.load('assets/fonts/$file.ttf'));
-    }
-    await loader.load();
-  }
-
   try {
     await Future.wait([
-      family(RecallType.book, const [
-        'STIXTwoText-Regular',
-        'STIXTwoText-SemiBold',
-        'STIXTwoText-Italic',
-      ]),
-      family(RecallType.mono, const ['IBMPlexMono-Regular']),
+      loadHouseReadingFont(),
+      (FontLoader(RecallType.mono)
+            ..addFont(rootBundle.load('assets/fonts/IBMPlexMono-Regular.ttf')))
+          .load(),
     ]).timeout(const Duration(seconds: 2));
   } catch (_) {}
 }

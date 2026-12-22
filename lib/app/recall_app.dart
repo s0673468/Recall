@@ -18,6 +18,19 @@ import 'recall_dependencies.dart';
 
 typedef RecallDependenciesLoader = Future<RecallDependencies> Function();
 
+/// Starts Recall and leaves the launch screen up until there is a page to show,
+/// so the letter on it becomes the name without a blink in between.
+void runRecall([RecallDependenciesLoader loader = RecallDependencies.create]) {
+  final binding = WidgetsFlutterBinding.ensureInitialized()..deferFirstFrame();
+  final ready = loader();
+  // A start that takes this long, or fails, has its own page to show.
+  ready
+      .then<void>((_) {}, onError: (_) {})
+      .timeout(const Duration(seconds: 3), onTimeout: () {})
+      .whenComplete(binding.allowFirstFrame);
+  runApp(RecallBootstrapApp(loader: () => ready));
+}
+
 class RecallBootstrapApp extends StatefulWidget {
   final RecallDependenciesLoader loader;
 
@@ -103,18 +116,22 @@ class RecallApp extends StatelessWidget {
         debugShowCheckedModeBanner: false,
         theme: buildRecallTheme(RecallPalette.night),
         scrollBehavior: const RecallScroll(),
-        builder: (context, child) => CardImageScope(
-          cache: store.cardImages,
-          owner: imageOwner(),
-          child: PracticeScope(
-            controller: controller,
-            api: dependencies.api,
-            child: dependencies.pageFeedback == null
-                ? child!
-                : PrimerFeedbackScope(
-                    service: dependencies.pageFeedback!,
-                    child: child!,
-                  ),
+        builder: (context, child) => HouseOpening(
+          name: recallAppName,
+          letterScale: launchLetterScale,
+          child: CardImageScope(
+            cache: store.cardImages,
+            owner: imageOwner(),
+            child: PracticeScope(
+              controller: controller,
+              api: dependencies.api,
+              child: dependencies.pageFeedback == null
+                  ? child!
+                  : PrimerFeedbackScope(
+                      service: dependencies.pageFeedback!,
+                      child: child!,
+                    ),
+            ),
           ),
         ),
         home: _RecallRoot(dependencies: dependencies),

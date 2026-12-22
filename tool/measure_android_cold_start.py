@@ -26,7 +26,7 @@ MANIFEST = Path('android/app/src/main/AndroidManifest.xml')
 BASE_GRADLE_SHA = 'af73b717602c1baa9a2655293dcd00a0ed0e0fb670cb3dd4e18ea80dbe3ebff4'
 # The manifest pins house_style and Unicode normalization.
 # Continue pinning every non-version byte, including dependencies and assets.
-BASE_PUBSPEC_SHA = '15674fe41de9fa28a3baecfc45af6f3f1b39ceb0db36d9716f75725d976377d5'
+BASE_PUBSPEC_SHA = 'e25fe9932050b267b3e2eeebe37849e8a981ec8fd547e3cdb1ffbe6a89ed28e2'
 SENTINEL = 'RECALL_ANDROID_BENCH_JSON '
 SCHEMA = 'recall-synthetic-android/v1'
 FIXTURE_FAILURE_CODES = {'fixture_build_required', 'synthetic_phase_failed'}
@@ -421,7 +421,7 @@ def self_test() -> dict:
     assert not permitted_source(Path('assets/cards/private.json'))
     assert not permitted_source(Path('android/key.properties'))
     assert not permitted_source(Path('android/local.properties'))
-    assert permitted_source(Path('assets/fonts/Outfit-Regular.ttf'))
+    assert permitted_source(Path('assets/fonts/IBMPlexMono-Regular.ttf'))
     assert permitted_source(Path('android/app/src/main/AndroidManifest.xml'))
     assert permitted_source(Path('android/app/src/main/res/drawable-hdpi/ic_launcher_foreground_bitmap.png'))
     assert not permitted_source(Path('android/app/src/main/res/drawable-hdpi/private_article.png'))

@@ -171,7 +171,7 @@ class StatsScreenState extends State<StatsScreen> {
                       liveRegion: true,
                       child: Text(
                         'Couldn’t load your history.',
-                        style: RecallType.pageTitle(palette),
+                        style: RecallType.sheetTitle(palette),
                       ),
                     ),
                     const SizedBox(height: 12),
@@ -262,12 +262,8 @@ class _Number extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.baseline,
               textBaseline: TextBaseline.alphabetic,
               children: [
-                // The thin numeral carries air on its left; the margin doesn't.
-                Transform.translate(
-                  offset: const Offset(-5, 0),
-                  child: Text('$value', style: RecallType.number(palette)),
-                ),
-                const SizedBox(width: 4),
+                Text('$value', style: RecallType.number(palette)),
+                const SizedBox(width: 10),
                 Flexible(
                   child: Text(
                     'of 100 cards came back',

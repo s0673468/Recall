@@ -5,8 +5,6 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fsrs/fsrs.dart' show Rating;
 
-import 'package:health_anki_flutter/core/widgets/frame/app_name.dart';
-import 'package:health_anki_flutter/core/widgets/frame/app_places.dart';
 import 'package:health_anki_flutter/features/review/application/review_controller.dart';
 import 'package:health_anki_flutter/features/review/application/review_state.dart';
 import 'package:health_anki_flutter/features/review/data/models.dart';
@@ -138,16 +136,7 @@ void main() {
         ),
         home: RepaintBoundary(
           key: const Key('study_capture'),
-          child: Scaffold(
-            body: places
-                ? AppFrame(
-                    labels: const ['Study', 'Read', 'Stats'],
-                    index: 0,
-                    onSelect: (_) {},
-                    child: study,
-                  )
-                : study,
-          ),
+          child: Scaffold(body: places ? inFrame(controller, study) : study),
         ),
       ),
     );
@@ -296,7 +285,7 @@ void main() {
   }
 
   group('frame', () {
-    final name = find.byType(AppName);
+    final name = find.byType(HouseName);
     final words = [
       for (final label in ['Study', 'Read', 'Stats'])
         find.widgetWithText(InkWell, label),

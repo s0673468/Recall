@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:health_anki_flutter/core/widgets/frame/app_name.dart';
+import 'package:house_style/house_style.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' show PostgrestException;
 
 import '../../test/support/recall_acceptance_fixture.dart';
@@ -245,7 +245,7 @@ void main() {
     await look.settle();
     await look.tap('Show answer');
     await look.shot('01-dot');
-    await tester.tap(find.byType(AppName).hitTestable());
+    await tester.tap(find.byType(HouseName).hitTestable());
     for (var i = 0; i < 5; i++) {
       await tester.pump(const Duration(milliseconds: 80));
     }

@@ -4,7 +4,6 @@ import 'package:house_style/house_style.dart';
 import '../../../theme/recall_motion.dart';
 import '../../../theme/recall_palette.dart';
 import '../../../theme/recall_type.dart';
-import '../frame/app_places.dart';
 import 'book_layout.dart';
 
 typedef SheetItem = ({String value, String label});
@@ -23,7 +22,7 @@ Future<String?> showBookSheet(
       context: context,
       barrierDismissible: true,
       barrierLabel: MaterialLocalizations.of(context).modalBarrierDismissLabel,
-      barrierColor: Colors.black.withValues(alpha: .28),
+      barrierColor: HsColors.scrim,
       transitionDuration: still ? Duration.zero : RecallMotion.touch,
       transitionBuilder: (_, motion, _, child) =>
           FadeTransition(opacity: motion, child: child),
@@ -32,17 +31,24 @@ Future<String?> showBookSheet(
           alignment: Alignment.topRight,
           child: Padding(
             padding: EdgeInsets.only(
-              top: BookLayout.headHeight,
-              right: AppPlaces.margin + MediaQuery.viewPaddingOf(dialog).right,
+              top: BookLayout.aboveHead(dialog) + HsLayout.touchTarget,
+              right:
+                  HsLayout.pageMargin + MediaQuery.viewPaddingOf(dialog).right,
               bottom: 16,
             ),
             child: SizedBox(
               width: 340,
               child: Material(
                 color: dialog.palette.lift,
-                borderRadius: const BorderRadius.all(Radius.circular(22)),
+                borderRadius: const BorderRadius.all(
+                  Radius.circular(HsRadius.sheet),
+                ),
                 clipBehavior: Clip.antiAlias,
-                child: _Slip(title: title, groups: groups, margin: 22),
+                child: _Slip(
+                  title: title,
+                  groups: groups,
+                  margin: HsLayout.pageMargin,
+                ),
               ),
             ),
           ),
@@ -99,7 +105,7 @@ class _Slip extends StatelessWidget {
           if (title case final title?)
             Padding(
               padding: EdgeInsets.fromLTRB(margin, 12, margin, 12),
-              child: Text(title, style: RecallType.pageTitle(palette)),
+              child: Text(title, style: RecallType.sheetTitle(palette)),
             ),
           for (final (index, group)
               in groups.where((group) => group.isNotEmpty).indexed) ...[

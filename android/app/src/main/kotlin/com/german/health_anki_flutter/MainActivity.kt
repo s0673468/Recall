@@ -5,6 +5,8 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
+import android.os.Build
+import android.os.Bundle
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.EventChannel
@@ -23,6 +25,15 @@ class MainActivity : FlutterActivity() {
     private var reviewEngine: FlutterEngine? = null
     private var reviewEngineLocks: ReviewEngineLocks? = null
     private val reviewUploadSchedule by lazy { ReviewUploadSchedule(applicationContext) }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        // The page draws the launch screen's letter itself from its first frame
+        // on, so the system's copy goes at once instead of fading over it.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            splashScreen.setOnExitAnimationListener { it.remove() }
+        }
+    }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         registerMaintainedPlugins(flutterEngine)

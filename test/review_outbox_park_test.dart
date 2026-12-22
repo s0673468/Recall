@@ -4,12 +4,12 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fsrs/fsrs.dart' show Rating;
+import 'package:house_style/house_style.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
-import 'package:health_anki_flutter/core/widgets/frame/app_name.dart';
 import 'package:health_anki_flutter/features/review/application/fsrs_engine.dart';
 import 'package:health_anki_flutter/features/review/application/review_controller.dart';
 import 'package:health_anki_flutter/features/review/application/review_haptics.dart';
@@ -211,10 +211,13 @@ Future<T> _bounded<T>(Future<T> future) => future.timeout(_waitLimit);
 
 /// The dot after the name is the one light; it is said in words as well.
 void _expectNeedsYou(WidgetTester tester) {
-  final name = tester.widget<AppName>(find.byType(AppName));
-  expect(name.pulse, AppPulse.needsYou);
-  expect(name.message, RecallHead.unsent);
-  expect(find.bySemanticsLabel('Recall. ${RecallHead.unsent}'), findsOneWidget);
+  final name = tester.widget<HouseName>(find.byType(HouseName));
+  expect(name.dot, HouseDot.needsYou);
+  expect(name.says, RecallName.unsent);
+  expect(
+    find.bySemanticsLabel('Recall, needs you. ${RecallName.unsent}'),
+    findsOneWidget,
+  );
 }
 
 void main() {
@@ -572,9 +575,9 @@ void main() {
     await pump(1, 1);
     _expectNeedsYou(tester);
     await pump(2, 0);
-    final name = tester.widget<AppName>(find.byType(AppName));
-    expect(name.pulse, AppPulse.well);
-    expect(find.bySemanticsLabel('Recall'), findsOneWidget);
+    final name = tester.widget<HouseName>(find.byType(HouseName));
+    expect(name.dot, HouseDot.still);
+    expect(find.bySemanticsLabel('Recall, all well'), findsOneWidget);
     expect(find.text('Show answer'), findsOneWidget);
     expect(
       find.textContaining(RegExp(r'due ·| done|sync|waiting|Review|New')),

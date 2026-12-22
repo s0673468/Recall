@@ -52,12 +52,7 @@ void main() {
   setUpAll(() async {
     if (output == null) return;
     await (FontLoader('packages/house_style/${HsType.family}')
-          ..addFont(
-            rootBundle.load('packages/house_style/fonts/DMSans-Regular.ttf'),
-          )
-          ..addFont(
-            rootBundle.load('packages/house_style/fonts/DMSans-SemiBold.ttf'),
-          ))
+          ..addFont(rootBundle.load('packages/house_style/fonts/DMSans.ttf')))
         .load();
     await (FontLoader(
       'MaterialIcons',

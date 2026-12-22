@@ -11,7 +11,7 @@ import '../../../../core/widgets/book/book_layout.dart';
 import '../../../../core/widgets/book/book_page.dart';
 import '../../../../core/widgets/book/book_sheet.dart';
 import '../../../../core/widgets/book/page_turn.dart';
-import '../../../../core/widgets/frame/app_places.dart';
+import '../../../../core/widgets/frame/app_frame.dart';
 import '../../../../theme/recall_motion.dart';
 import '../../../../theme/recall_palette.dart';
 import '../../../../theme/recall_type.dart';
@@ -337,17 +337,15 @@ class _StudyScreenState extends State<StudyScreen> {
                     onMenu: _showMenu,
                   ),
                   Expanded(
-                    child: BookBody(
-                      child: _Spread(
-                        fold: spread && card != null,
-                        spread: spread,
-                        page: PageTurn(
-                          pageKey: turn,
-                          putBack: _putBack && card != null,
-                          child: page,
-                        ),
-                        foot: [if (notice != null) _Notice(notice), ?pad],
+                    child: _Spread(
+                      fold: spread && card != null,
+                      spread: spread,
+                      page: PageTurn(
+                        pageKey: turn,
+                        putBack: _putBack && card != null,
+                        child: page,
                       ),
+                      foot: [if (notice != null) _Notice(notice), ?pad],
                     ),
                   ),
                 ],
@@ -513,13 +511,7 @@ class _Spread extends StatelessWidget {
     return Stack(
       fit: StackFit.expand,
       children: [
-        if (fold)
-          Center(
-            child: ColoredBox(
-              color: context.palette.rule,
-              child: const SizedBox(width: 1, height: double.infinity),
-            ),
-          ),
+        if (fold) const Center(child: FoldLine()),
         Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
