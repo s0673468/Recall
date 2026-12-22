@@ -175,15 +175,12 @@ adb shell dumpsys package com.german.health_anki_flutter
   work.
 - Backup and cleartext traffic are disabled. The diagnostics mirror is bounded,
   value-free, private, atomic, and excluded from backup.
-- Android 16+ edge-to-edge and predictive back are enabled. Narrow screens use a
-  Material navigation bar; wide windows use a navigation rail and remain
-  resizable across rotation and large-screen layouts.
-- On unfolded landscape windows with a short side of at least 600 logical pixels,
-  Study automatically shows the card beside its related Reading companion when
-  both panes have at least 340 logical pixels of width (scaled for larger text).
-  Portrait, narrow windows and very large text use one Study column. Rotating or
-  folding preserves the current card, reveal state, open primer and reading
-  position. The separate Read tab remains available in every layout.
+- Android 16+ edge-to-edge and predictive back are enabled. Study, Read and
+  Stats are words along the bottom of one page and down the left side of two.
+- Two pages show from 680 logical pixels of width unless large text leaves too
+  little room: the question left, its answer or explainer right. Rotating or
+  folding preserves the card, its answer, the open explainer and the reading
+  position.
 - Study haptics use platform feedback only for reveal, rating, undo, and queue
   completion. Android's system haptic setting is respected; no vibration
   permission is requested.
@@ -221,10 +218,9 @@ method-channel contract:
   foreground, background, and monochrome layers so launcher masks and themed
   icons remain native.
 
-The visible differences are intentional platform conventions. iOS uses
-Cupertino tabs, sheets, time selection, and page transitions. Android uses
-Material navigation, bottom sheets, the system time picker, navigation rail on
-wide windows, edge-to-edge system bars, and predictive back. These differences
+The visible differences are platform conventions: Android has edge-to-edge
+system bars, predictive back and its own time picker; iOS its own page
+transitions and time selection. The pages themselves are the same. They
 do not change Recall's data, scheduling, or offline guarantees.
 
 On Android 17, target-SDK 36 apps receive `ACCESS_LOCAL_NETWORK` implicitly
