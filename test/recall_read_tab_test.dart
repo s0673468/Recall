@@ -25,6 +25,15 @@ import 'package:health_anki_flutter/theme/recall_theme.dart';
 import 'support/recall_test_harness.dart';
 import 'support/study_page.dart';
 
+class _UnreadableCards extends LocalReviewStore {
+  bool readable = false;
+
+  @override
+  Future<List<String>> searchSnapshots(String ownerId) => readable
+      ? super.searchSnapshots(ownerId)
+      : throw StateError('unreadable');
+}
+
 void main() {
   // The former single recall_test.dart initialized the test binding for every
   // test, because it also declared testWidgets. Keep that environment.
@@ -356,6 +365,38 @@ void main() {
       expect(api.applied, isEmpty);
     });
 
+    testWidgets('cards that can’t be read are not called missing', (
+      tester,
+    ) async {
+      SharedPreferences.setMockInitialValues({});
+      final api = library()..user = testUser('first');
+      final store = _UnreadableCards();
+      final controller = ReviewController(
+        api: api,
+        engine: FsrsEngine(),
+        store: store,
+      );
+      addTearDown(controller.dispose);
+      await store.activateOwner('first');
+      await controller.load();
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildRecallTheme(RecallPalette.night),
+          home: Scaffold(
+            body: ReadScreen(api: api, store: store, controller: controller),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await type(tester, 'zebra');
+      expect(find.text('Nothing with those words.'), findsNothing);
+      expect(find.textContaining('couldn’t be searched'), findsOneWidget);
+
+      store.readable = true;
+      await type(tester, 'zebras');
+      expect(find.text('Nothing with those words.'), findsOneWidget);
+    });
+
     testWidgets('a failed refresh keeps the page and what he typed', (
       tester,
     ) async {
@@ -465,6 +506,13 @@ void main() {
       expect(controller.state.showBack, isFalse);
       expect(controller.state.reviewedThisSession, 0);
       expect(api.applied, isEmpty);
+
+      // Back in Study the same keys work at once, without a touch first.
+      await tester.tap(find.text('Study'));
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.space);
+      await tester.pumpAndSettle();
+      expect(controller.state.showBack, isTrue);
     });
   });
 
@@ -500,8 +548,9 @@ void main() {
   group('Shared read cache', () {
     Future<ReviewController> pumpShell(
       WidgetTester tester,
-      FakeRecallApi api,
-    ) async {
+      FakeRecallApi api, {
+      Duration sendsAfter = Duration.zero,
+    }) async {
       tester.view.physicalSize = const Size(412, 915);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.resetPhysicalSize);
@@ -511,6 +560,7 @@ void main() {
         api: api,
         engine: FsrsEngine(),
         store: LocalReviewStore(),
+        reviewSyncDelay: sendsAfter,
       );
       final prefs = RecallPrefsController(api: api);
       addTearDown(controller.dispose);
@@ -606,6 +656,49 @@ void main() {
         expect(tops(), first);
       },
     );
+
+    testWidgets('an unanswered card does not give its topic away', (
+      tester,
+    ) async {
+      final api =
+          FakeRecallApi([
+              testCard(tags: 'node::first'),
+              testCard(id: 2, tags: 'node::second'),
+            ])
+            ..conceptNodes = const [
+              ConceptNodeInfo(nodeId: 'first', title: 'F', module: 'A'),
+              ConceptNodeInfo(nodeId: 'second', title: 'S', module: 'A'),
+            ]
+            ..conceptPages = [
+              for (final id in ['first', 'second'])
+                ConceptPage(
+                  nodeId: id,
+                  title: 'About $id',
+                  bodyHtml: '<p>$id</p>',
+                  updatedAt: DateTime.utc(2026, 7, 29),
+                ),
+            ];
+      final controller = await pumpShell(
+        tester,
+        api,
+        sendsAfter: ReviewController.interactiveReviewSyncDelay,
+      );
+      await tester.tap(find.text('Show answer'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Good'));
+      await tester.pumpAndSettle();
+      expect(controller.state.current?.id, 2);
+      await tester.tap(find.text('Undo'));
+      await tester.pumpAndSettle();
+      expect(controller.state.current?.id, 1);
+
+      await openTab(tester, 'Read');
+      expect(find.byKey(const ValueKey('recall_primer_row_first')), findsOne);
+      expect(
+        find.byKey(const ValueKey('recall_primer_row_second')),
+        findsNothing,
+      );
+    });
 
     testWidgets('Stats and Read share one read; revisits reuse it', (
       tester,

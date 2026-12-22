@@ -62,6 +62,7 @@ class ReadScreenState extends State<ReadScreen> {
   final _queryFocus = FocusNode();
   final _open = <String>{};
   Future<CardSearchIndex>? _cards;
+  bool _cardsFailed = false;
 
   /// What he missed today and what he just had, kept up while he studies, so
   /// the page is right the moment he opens it and nothing moves after.
@@ -69,6 +70,7 @@ class ReadScreenState extends State<ReadScreen> {
   int? _missedRevision;
   final _justHad = <String>[];
   ReviewCard? _card;
+  bool _answered = false;
 
   bool get _searching => _query.text.trim().isNotEmpty;
 
@@ -114,13 +116,19 @@ class ReadScreenState extends State<ReadScreen> {
     final controller = widget.controller!;
     final card = controller.state.current;
     if (card?.id != _card?.id) {
-      for (final id in ConceptAttribution.nodeTags(_card?.tags).reversed) {
-        _justHad
-          ..remove(id)
-          ..insert(0, id);
+      // One that leaves without its answer, as after Undo, is still to come,
+      // and its topic would give it away.
+      if (_answered) {
+        for (final id in ConceptAttribution.nodeTags(_card?.tags).reversed) {
+          _justHad
+            ..remove(id)
+            ..insert(0, id);
+        }
       }
       _card = card;
+      _answered = false;
     }
+    if (controller.state.showBack) _answered = true;
     if (controller.remediationRevision != _missedRevision) {
       _missedRevision = controller.remediationRevision;
       _readMissed().ignore();
@@ -135,8 +143,10 @@ class ReadScreenState extends State<ReadScreen> {
   }
 
   /// Cards are read from this device only once a search needs them.
+  /// The next letter tries once more after a failed read.
   void _onQuery() => setState(() {
-    if (_searching) _cards ??= _loadCards();
+    if (_cardsFailed) _cards = null;
+    if (_searching) _cards ??= _loadCards()..ignore();
   });
 
   String? get _owner {
@@ -146,15 +156,21 @@ class ReadScreenState extends State<ReadScreen> {
   }
 
   Future<CardSearchIndex> _loadCards() async {
+    _cardsFailed = false;
     final owner = _owner;
-    final saved = owner == null
-        ? const <String>[]
-        : await widget.controller!.store.searchSnapshots(owner);
-    // The account can change while the cards are being read.
-    return CardSearchIndex.build(
-      owner ?? '',
-      owner == _owner ? saved : const [],
-    );
+    try {
+      final saved = owner == null
+          ? const <String>[]
+          : await widget.controller!.store.searchSnapshots(owner);
+      // The account can change while the cards are being read.
+      return await CardSearchIndex.build(
+        owner ?? '',
+        owner == _owner ? saved : const [],
+      );
+    } catch (_) {
+      _cardsFailed = true;
+      rethrow;
+    }
   }
 
   void _fetch({bool refresh = false}) {
@@ -453,14 +469,16 @@ class ReadScreenState extends State<ReadScreen> {
           final waiting = snapshot.connectionState != ConnectionState.done;
           if (hits.isEmpty) {
             return SliverToBoxAdapter(
-              child: pages.isNotEmpty || waiting
+              child: (pages.isNotEmpty && !snapshot.hasError) || waiting
                   ? const SizedBox.shrink()
                   : Padding(
                       padding: EdgeInsets.only(top: spread ? 0 : 28),
                       child: Semantics(
                         liveRegion: true,
                         child: Text(
-                          'Nothing with those words.',
+                          snapshot.hasError
+                              ? 'Your cards couldn’t be searched just now.'
+                              : 'Nothing with those words.',
                           style: RecallType.say(context.palette.soft),
                         ),
                       ),

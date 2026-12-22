@@ -231,7 +231,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 padding: const EdgeInsets.only(top: 12),
                 child: Text(
                   'Remembering ${(target * 100).round()} of every 100 takes '
-                  '${daily < 1 ? 'less than one card' : 'about $daily cards'} '
+                  '${daily < 1
+                      ? 'less than one card'
+                      : daily == 1
+                      ? 'about one card'
+                      : 'about $daily cards'} '
                   'a day.',
                   style: style,
                 ),

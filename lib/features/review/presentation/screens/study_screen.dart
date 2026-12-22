@@ -59,6 +59,8 @@ class _StudyScreenState extends State<StudyScreen> {
   ({Object page, GlobalKey<StudyReadingActionState> key})? _reading;
   final _explainerScroll = ScrollController();
   final _pad = GlobalKey();
+  final _keys = FocusNode(debugLabel: 'Study keys');
+  bool _here = true;
 
   /// The page beside the card on a spread, and the card it was opened from.
   ({int cardId, ConceptPage page, List<ConceptNodeInfo> nodes})? _beside;
@@ -70,9 +72,23 @@ class _StudyScreenState extends State<StudyScreen> {
   bool get _nativeIos => widget.nativeIos ?? recallRunsAsNativeIos();
   bool get _undoable => controller.canUndo && !controller.undoInFlight;
 
+  /// Coming back from Read or Stats, the keys work at once.
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final here = (AppPlace.maybeOf(context) ?? 0) == 0;
+    if (here && !_here) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _here) _keys.requestFocus();
+      });
+    }
+    _here = here;
+  }
+
   @override
   void dispose() {
     _explainerScroll.dispose();
+    _keys.dispose();
     super.dispose();
   }
 
@@ -313,6 +329,7 @@ class _StudyScreenState extends State<StudyScreen> {
           if (!didPop && reading && here) _closeBeside();
         },
         child: Focus(
+          focusNode: _keys,
           autofocus: true,
           // It listens for keys but is no control, so it gets no ring.
           skipTraversal: true,

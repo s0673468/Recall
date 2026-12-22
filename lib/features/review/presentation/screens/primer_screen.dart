@@ -26,8 +26,8 @@ class PrimerScreen extends StatefulWidget {
   /// Opened from an answer, so the way back leads to that card.
   final bool fromCard;
 
-  /// Ends with a card or two he keeps missing here. Off during a session,
-  /// where the same card may still be coming up.
+  /// Ends with a card or two he keeps missing here. Off behind an answer, where
+  /// the way back to that card is all he needs.
   final bool tryIt;
 
   const PrimerScreen({

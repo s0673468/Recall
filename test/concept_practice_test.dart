@@ -259,6 +259,54 @@ void main() {
       expect(find.byType(TryIt), findsNothing);
     });
 
+    testWidgets('never shows the answer of a card still to come', (
+      tester,
+    ) async {
+      final api = practiceApi();
+      // Card 1 is open in Study; card 2 was missed on two days, today included.
+      api.queue.add(api.practiceCards.first);
+      api.reviewLog.add(
+        ReviewLogEntry(
+          cardId: 2,
+          guid: 'g2',
+          at: now.subtract(const Duration(days: 1)),
+          rating: 1,
+        ),
+      );
+      await read(tester, api);
+      expect(
+        tester.widget<CardFace>(faces()).html,
+        api.practiceCards.last.front,
+      );
+      expect(find.text('Another one'), findsNothing);
+    });
+
+    test('nor of one that is due today but not in this deck', () async {
+      final api = practiceApi();
+      api.reviewLog
+        ..clear()
+        ..addAll([
+          for (final days in [1, 2, 3, 4])
+            for (final card in [1, 2])
+              ReviewLogEntry(
+                cardId: card,
+                guid: 'g$card',
+                at: now.subtract(Duration(days: days)),
+                rating: 1,
+              ),
+        ]);
+      api.practiceCards = [
+        testCard(tags: 'node::a', due: now.add(const Duration(hours: 1))),
+        testCard(id: 2, tags: 'node::a', due: now.add(const Duration(days: 3))),
+      ];
+      final [topic] = await loadPractice(
+        api: api,
+        controller: await practiceController(api),
+        now: now,
+      );
+      expect(topic.cards.map((card) => card.id), [2]);
+    });
+
     testWidgets('waits behind what the end of a session says to reread', (
       tester,
     ) async {

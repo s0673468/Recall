@@ -95,9 +95,21 @@ Future<List<PracticeTopic>> loadPractice({
         deck.deckId,
   };
   final excluded = {...hidden, ...controller.hiddenCardIds};
+  // A card still to come today must not show its answer here first.
+  final next = {for (final card in state.queue.skip(state.index)) card.id};
+  final today = StudyDay.start(now);
+  final done = {
+    for (final review in history)
+      if (!review.at.isBefore(today)) review.cardId,
+  };
+  bool stillToCome(ReviewCard card) =>
+      next.contains(card.id) ||
+      (!done.contains(card.id) && (card.due?.isBefore(end) ?? false));
   final available = {
     for (final card in cards)
-      if (!excluded.contains(card.id) && allowed.contains(card.deckId))
+      if (!excluded.contains(card.id) &&
+          allowed.contains(card.deckId) &&
+          !stillToCome(card))
         card.id: card,
   };
   final choices = <PracticeTopic>[];
