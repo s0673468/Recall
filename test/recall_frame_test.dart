@@ -1,10 +1,12 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:house_style/house_style.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:health_anki_flutter/core/widgets/book/book_page.dart';
 import 'package:health_anki_flutter/core/widgets/frame/app_frame.dart';
 import 'package:health_anki_flutter/features/auth/presentation/recall_sign_in_screen.dart';
 import 'package:health_anki_flutter/features/review/application/fsrs_engine.dart';
@@ -173,6 +175,57 @@ void main() {
         await tester.pumpWidget(const SizedBox());
       });
     }
+  });
+
+  group('the ring round what the keyboard is on', () {
+    Rect? ring(WidgetTester tester) => tester
+        .widgetList<CustomPaint>(find.byType(CustomPaint))
+        .map((paint) => paint.foregroundPainter)
+        .whereType<KeyboardFocusPainter>()
+        .single
+        .rect;
+
+    /// A page only listens for keys. A ring round all of it would say nothing.
+    Future<void> check(WidgetTester tester, Widget page) async {
+      await show(tester, KeyboardFocusOutline(child: page));
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.pumpAndSettle();
+      expect(ring(tester), isNull);
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pumpAndSettle();
+      expect(ring(tester)!.height, lessThan(80));
+      await tester.pumpWidget(const SizedBox());
+    }
+
+    testWidgets('is not drawn round Study', (tester) async {
+      final controller = ReviewController(
+        api: FakeRecallApi([testCard()]),
+        engine: FsrsEngine(),
+        store: LocalReviewStore(),
+      );
+      addTearDown(controller.dispose);
+      await controller.load();
+      await check(
+        tester,
+        Scaffold(
+          body: inFrame(
+            controller,
+            StudyScreen(controller: controller, nativeIos: false),
+          ),
+        ),
+      );
+    });
+
+    testWidgets('is not drawn round a page on top', (tester) async {
+      await check(
+        tester,
+        BookLeaf(
+          title: 'Settings',
+          child: BookEntry(title: 'Keys', onTap: () {}),
+        ),
+      );
+    });
   });
 
   testWidgets('the sand mark moves to the word he picks', (tester) async {

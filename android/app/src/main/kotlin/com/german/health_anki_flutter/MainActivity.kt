@@ -8,6 +8,7 @@ import android.net.Network
 import android.net.NetworkCapabilities
 import android.os.Build
 import android.os.Bundle
+import android.view.View
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.EventChannel
@@ -33,6 +34,11 @@ class MainActivity : FlutterActivity() {
         launchPicture.fromIcon =
             savedInstanceState == null && intent.action == Intent.ACTION_MAIN
         super.onCreate(savedInstanceState)
+        // With a keyboard Android would lay a grey film over the whole page,
+        // to say that it has the focus. The page shows where the focus is.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            findViewById<View>(FLUTTER_VIEW_ID)?.defaultFocusHighlightEnabled = false
+        }
         // The page draws the launch screen's letter itself from its first frame
         // on, so the system's copy goes at once instead of fading over it.
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {

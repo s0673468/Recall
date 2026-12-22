@@ -155,6 +155,8 @@ class BookLeaf extends StatelessWidget {
       },
       child: Focus(
         autofocus: true,
+        // It listens for keys but is no control, so it gets no ring.
+        skipTraversal: true,
         child: Scaffold(
           backgroundColor: context.palette.page,
           body: SafeArea(
