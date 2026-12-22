@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:health_anki_flutter/core/widgets/frame/app_name.dart';
+import 'package:supabase_flutter/supabase_flutter.dart' show PostgrestException;
 
 import '../../test/support/recall_acceptance_fixture.dart';
 import 'shooter.dart';
@@ -228,6 +230,27 @@ void main() {
       await look.shot(name);
       await look.close();
     }
+  });
+
+  testWidgets('needs you', (tester) async {
+    final look = Look(tester, cover, prefix: 'needs-');
+    await look.open();
+    (look.deps.api as SanitizedRecallApi).refusal = const PostgrestException(
+      message: 'invented refusal',
+      code: '23514',
+    );
+    await look.tap('Show answer');
+    await look.tap('Good');
+    await tester.pump(const Duration(seconds: 61));
+    await look.settle();
+    await look.tap('Show answer');
+    await look.shot('01-dot');
+    await tester.tap(find.byType(AppName).hitTestable());
+    for (var i = 0; i < 5; i++) {
+      await tester.pump(const Duration(milliseconds: 80));
+    }
+    await look.shot('02-said');
+    await look.close();
   });
 
   testWidgets('short', (tester) async {

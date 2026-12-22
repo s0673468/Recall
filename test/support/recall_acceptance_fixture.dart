@@ -258,6 +258,9 @@ class SanitizedRecallDataset {
 }
 
 class SanitizedRecallApi extends RecallApi with FakeRecallPrefsMerge {
+  /// When set, the server turns every review down with it.
+  PostgrestException? refusal;
+
   final SanitizedRecallDataset dataset;
   final AcceptanceScenario scenario;
   final StreamController<AuthState> _authStates =
@@ -447,6 +450,7 @@ class SanitizedRecallApi extends RecallApi with FakeRecallPrefsMerge {
   @override
   Future<int?> applyReview(Map<String, dynamic> entry) async {
     _requireOnline();
+    if (refusal case final refusal?) throw refusal;
     final ownerId = _requireOwnerId();
     final cardId = (entry['card_id'] as num).toInt();
     _reviewedCardIdsByOwner.putIfAbsent(ownerId, () => <int>{}).add(cardId);
