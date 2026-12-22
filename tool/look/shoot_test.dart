@@ -5,17 +5,16 @@ import 'package:flutter_test/flutter_test.dart';
 import '../../test/support/recall_acceptance_fixture.dart';
 import 'shooter.dart';
 
-/// The path a study session takes, photographed on every shape and by day and
-/// night. Test names are the filters `tool/look/shoot` runs side by side.
+/// The path a study session takes, photographed on every shape. Test names are the filters `tool/look/shoot` runs side by side.
 void main() {
   setUpAll(loadLookFonts);
 
-  for (final light in [Brightness.light, Brightness.dark]) {
-    final time = light == Brightness.light ? 'day' : 'night';
+  {
+    const time = 'night';
     for (final device in [cover, inner, innerTall, laptop]) {
       testWidgets('study $time ${device.name}.', (tester) async {
         final look = Look(tester, device, prefix: '$time-');
-        await look.open(brightness: light);
+        await look.open();
         await look.shot('01-question');
         await look.tap('Show answer');
         await look.shot('02-answer');
@@ -71,7 +70,7 @@ void main() {
 
       testWidgets('end $time ${device.name}.', (tester) async {
         final look = Look(tester, device, prefix: '$time-');
-        await look.open(due: 2, brightness: light);
+        await look.open(due: 2);
         for (var i = 0; i < 40; i++) {
           if (find.text('Show answer').evaluate().isEmpty) break;
           await look.tap('Show answer');
@@ -89,7 +88,7 @@ void main() {
       final look = Look(tester, device, prefix: 'film-');
       final film = <String>['ffconcat version 1.0'];
       var frame = 0;
-      await look.open(due: 3, brightness: Brightness.light);
+      await look.open(due: 3);
 
       Future<void> hold(double seconds) async {
         final name = 'f${(frame++).toString().padLeft(4, '0')}';
@@ -133,7 +132,7 @@ void main() {
 
   testWidgets('big text', (tester) async {
     final look = Look(tester, cover, prefix: 'big-');
-    await look.open(textScale: 2, brightness: Brightness.light);
+    await look.open(textScale: 2);
     await look.shot('01-question');
     await look.tap('Show answer');
     await look.shot('02-answer');
@@ -143,8 +142,8 @@ void main() {
     await look.close();
   });
 
-  for (final light in [Brightness.light, Brightness.dark]) {
-    final time = light == Brightness.light ? 'day' : 'night';
+  {
+    const time = 'night';
     for (final (device, scale) in const [
       (cover, 1.0),
       (cover, 2.0),
@@ -158,7 +157,7 @@ void main() {
           device,
           prefix: 'pages-$time-${scale == 1 ? '' : 'big-'}',
         );
-        await look.open(brightness: light, textScale: scale);
+        await look.open(textScale: scale);
         // He missed one today, so there is something to reread.
         await look.tap('Show answer');
         await look.tap('Again');
@@ -211,7 +210,6 @@ void main() {
         );
         await look.open(
           scenario: AcceptanceScenario.signedOut,
-          brightness: light,
           textScale: scale,
         );
         await look.shot('07-sign-in');
@@ -228,7 +226,7 @@ void main() {
       ('offline', AcceptanceScenario.offline),
     ]) {
       final look = Look(tester, cover, prefix: 'state-');
-      await look.open(scenario: scenario, brightness: Brightness.light);
+      await look.open(scenario: scenario);
       await look.shot(name);
       await look.close();
     }
@@ -236,7 +234,7 @@ void main() {
 
   testWidgets('short', (tester) async {
     final look = Look(tester, lying, prefix: 'short-');
-    await look.open(brightness: Brightness.light);
+    await look.open();
     await look.shot('01-question');
     await look.tap('Show answer');
     await look.shot('02-answer');
@@ -245,7 +243,7 @@ void main() {
 
   testWidgets('undo and notice', (tester) async {
     final look = Look(tester, cover, prefix: 'undo-');
-    await look.open(brightness: Brightness.light);
+    await look.open();
     await look.tap('Show answer');
     await look.tap('Good');
     await look.shot('01-can-undo');
@@ -263,11 +261,11 @@ void main() {
     await look.close();
   });
 
-  for (final light in [Brightness.light, Brightness.dark]) {
-    final time = light == Brightness.light ? 'day' : 'night';
+  {
+    const time = 'night';
     testWidgets('corners $time', (tester) async {
       final look = Look(tester, cover, prefix: 'corners-$time-');
-      await look.open(brightness: light);
+      await look.open();
       await look.tap(find.byTooltip('More options').hitTestable());
       await look.shot('01-menu');
       await look.tap('Settings');

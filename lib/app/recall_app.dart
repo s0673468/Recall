@@ -10,7 +10,6 @@ import '../features/review/presentation/widgets/card_image_scope.dart';
 import '../features/review/presentation/screens/primer_screen.dart';
 import '../features/review/presentation/widgets/try_it.dart';
 import '../navigation/app_shell.dart';
-import '../theme/recall_look.dart';
 import '../theme/recall_palette.dart';
 import '../theme/recall_theme.dart';
 import '../theme/recall_type.dart';
@@ -67,9 +66,7 @@ class _RecallBootstrapAppState extends State<RecallBootstrapApp> {
         return MaterialApp(
           title: recallAppName,
           debugShowCheckedModeBanner: false,
-          theme: buildRecallTheme(RecallPalette.day),
-          darkTheme: buildRecallTheme(RecallPalette.night),
-          themeMode: RecallLook.mode.value,
+          theme: buildRecallTheme(RecallPalette.night),
           scrollBehavior: const RecallScroll(),
           home: snapshot.hasError ? const _StartupError() : const _Loading(),
         );
@@ -95,24 +92,16 @@ class RecallApp extends StatelessWidget {
           : null;
     }
 
-    return ListenableSelector<
-      ({String? owner, String? imageOwner, ThemeMode look})
-    >(
-      listenable: Listenable.merge([controller, RecallLook.mode]),
-      select: () => (
-        owner: owner(),
-        imageOwner: imageOwner(),
-        look: RecallLook.mode.value,
-      ),
+    return ListenableSelector<({String? owner, String? imageOwner})>(
+      listenable: controller,
+      select: () => (owner: owner(), imageOwner: imageOwner()),
       builder: (context) => MaterialApp(
         // Drop all mounted account data, including pushed primer/settings
         // routes, on a direct account switch.
         key: ValueKey(owner()),
         title: recallAppName,
         debugShowCheckedModeBanner: false,
-        theme: buildRecallTheme(RecallPalette.day),
-        darkTheme: buildRecallTheme(RecallPalette.night),
-        themeMode: RecallLook.mode.value,
+        theme: buildRecallTheme(RecallPalette.night),
         scrollBehavior: const RecallScroll(),
         builder: (context, child) => CardImageScope(
           cache: store.cardImages,

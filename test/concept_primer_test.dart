@@ -13,7 +13,6 @@ import 'package:health_anki_flutter/features/review/data/recall_api.dart';
 import 'package:health_anki_flutter/features/review/domain/stats_models.dart';
 import 'package:health_anki_flutter/features/review/presentation/screens/primer_screen.dart';
 import 'package:health_anki_flutter/features/review/presentation/widgets/card_face.dart';
-import 'package:health_anki_flutter/features/review/presentation/widgets/concept_retention_panel.dart';
 
 void main() {
   test(
@@ -140,35 +139,15 @@ void main() {
           'viewBox="0 0 20 10"><rect width="20" height="10"/></svg>',
       updatedAt: DateTime.utc(2026, 7, 29),
     );
-    const retention = NodeRetention(
-      nodeId: 'm00-vector-geometry',
-      title: 'Vector geometry',
-      module: 'M00',
-      reviews: 8,
-      againCount: 3,
-    );
-
-    testWidgets('primer row opens a CardFace-rendered primer', (tester) async {
+    testWidgets('an explainer is set through the same face as a card', (
+      tester,
+    ) async {
       await tester.pumpWidget(
         MaterialApp(
-          theme: buildHouseTheme().copyWith(
-            splashFactory: InkRipple.splashFactory,
-          ),
-          home: Scaffold(
-            body: ConceptRetentionPanel(
-              ranked: const [retention],
-              notEnoughData: 0,
-              coveredNodeCount: 1,
-              totalConcepts: 1,
-              conceptPages: [page],
-              conceptNodes: const [node],
-            ),
-          ),
+          theme: buildHouseTheme(),
+          home: PrimerScreen(page: page, conceptNodes: const [node]),
         ),
       );
-
-      expect(find.byIcon(Icons.chevron_right), findsOneWidget);
-      await tester.tap(find.text('Vector geometry'));
       await tester.pumpAndSettle();
 
       expect(find.byType(PrimerScreen), findsOneWidget);
@@ -189,7 +168,11 @@ void main() {
           return true;
         });
       }
-      expect((projection as TextSpan?)?.style?.fontWeight, FontWeight.w700);
+      // Bold in this face, whichever weight the face calls bold.
+      expect(
+        (projection as TextSpan?)?.style?.fontWeight?.value,
+        greaterThanOrEqualTo(FontWeight.w600.value),
+      );
       expect(
         tester
             .widgetList<RichText>(

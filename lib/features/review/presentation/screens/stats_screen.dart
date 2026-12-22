@@ -135,7 +135,7 @@ class StatsScreenState extends State<StatsScreen> {
     final recent =
         'In the last four weeks, $now of every 100 cards came back right.';
     if (before == null) return recent;
-    final then = _months[trend.before.month - 1];
+    final then = _months[trend.before.day.month - 1];
     return '$recent In $then it was\u00A0${before == now ? 'the\u00A0same' : before}.';
   }
 

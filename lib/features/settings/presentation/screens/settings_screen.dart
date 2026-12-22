@@ -1,14 +1,12 @@
 import 'dart:async';
 
 import 'package:flutter/cupertino.dart';
-import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 
 import '../../../../core/widgets/book/book_layout.dart';
 import '../../../../core/widgets/book/book_link.dart';
 import '../../../../core/widgets/book/book_page.dart';
 import '../../../../core/widgets/book/book_sheet.dart';
-import '../../../../theme/recall_look.dart';
 import '../../../../theme/recall_palette.dart';
 import '../../../../theme/recall_type.dart';
 import '../../../reminders/application/study_reminder_controller.dart';
@@ -103,24 +101,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         return BookSpread(
           left: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              BookStatement('Settings'),
-              const BookLabel('Look', top: 28),
-              ValueListenableBuilder(
-                valueListenable: RecallLook.mode,
-                builder: (context, mode, _) => BookChoice<ThemeMode>(
-                  options: const {
-                    ThemeMode.dark: 'Dark',
-                    ThemeMode.light: 'Light',
-                    ThemeMode.system: kIsWeb
-                        ? 'Match my device'
-                        : 'Match my phone',
-                  },
-                  selected: mode,
-                  onChanged: (next) => unawaited(RecallLook.choose(next)),
-                ),
-              ),
-            ],
+            children: [BookStatement('Settings')],
           ),
           right: [
             SliverToBoxAdapter(

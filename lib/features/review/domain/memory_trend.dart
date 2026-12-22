@@ -16,9 +16,6 @@ class MemoryPoint {
   final int total;
   final int passed;
 
-  /// The month most of these four weeks were in.
-  int get month => day.subtract(const Duration(days: 14)).month;
-
   /// Fewer cards than this say more about luck than about memory.
   static const enough = 20;
 
@@ -73,7 +70,8 @@ class MemoryTrend {
     const days = windowDays + (weeks - 1) * 7;
     final total = List.filled(days, 0), passed = List.filled(days, 0);
     for (final (:at, :remembered) in scheduledReviews(reviews, before: end)) {
-      final ago = end.difference(at).inMicroseconds ~/ _day;
+      // The first moment of a day belongs to that day, not the one before.
+      final ago = (end.difference(at).inMicroseconds - 1) ~/ _day;
       if (ago >= days) continue;
       total[ago]++;
       if (remembered) passed[ago]++;

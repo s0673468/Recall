@@ -335,7 +335,6 @@ class _StudyScreenState extends State<StudyScreen> {
     required bool spread,
     required ValueChanged<Rating> onRate,
   }) {
-    final palette = context.palette;
     final linked =
         s.showBack &&
         widget.api != null &&
@@ -374,7 +373,7 @@ class _StudyScreenState extends State<StudyScreen> {
         controller.flagNotice ??
         (s.syncErrors > 0 ? 'Some reviews couldn’t sync' : null);
     return AnnotatedRegion<SystemUiOverlayStyle>(
-      value: recallSystemBars(palette.page),
+      value: recallSystemBars,
       child: Column(
         children: [
           SafeArea(left: false, right: false, bottom: false, child: _head()),
@@ -719,7 +718,7 @@ class _Statement extends StatelessWidget {
     final sink = BookLayout.sink(context);
     final statement = BookStatement(title, color: ink);
     return AnnotatedRegion<SystemUiOverlayStyle>(
-      value: recallSystemBars(ground),
+      value: recallSystemBars,
       child: ColoredBox(
         color: ground,
         child: Column(
@@ -806,7 +805,7 @@ class _OpeningState extends State<_Opening> {
   Widget build(BuildContext context) {
     final palette = context.palette;
     return AnnotatedRegion<SystemUiOverlayStyle>(
-      value: recallSystemBars(palette.page),
+      value: recallSystemBars,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [

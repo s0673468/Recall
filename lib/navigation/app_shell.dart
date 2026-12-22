@@ -250,7 +250,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
       },
       child: AnnotatedRegion<SystemUiOverlayStyle>(
         key: const Key('recall_system_bars'),
-        value: recallSystemBars(palette.page),
+        value: recallSystemBars,
         child: RecallPlaces(
           labels: const ['Study', 'Read', 'Stats'],
           index: _index,

@@ -72,7 +72,7 @@ class _RecallSignInScreenState extends State<RecallSignInScreen> {
     final ink = palette.onEndpaper, soft = palette.onEndpaperSoft;
     final spread = BookLayout.isSpread(context);
     return AnnotatedRegion<SystemUiOverlayStyle>(
-      value: recallSystemBars(palette.endpaper),
+      value: recallSystemBars,
       child: Scaffold(
         backgroundColor: palette.endpaper,
         body: ListenableBuilder(
@@ -158,12 +158,8 @@ class _RecallSignInScreenState extends State<RecallSignInScreen> {
                 FootKey(
                   key: const Key('recall_sign_in_submit'),
                   label: state.authSubmitting ? 'Signing in…' : 'Sign in',
-                  color: palette.brightness == Brightness.dark
-                      ? palette.accent
-                      : palette.onEndpaper,
-                  onColor: palette.brightness == Brightness.dark
-                      ? palette.onAccent
-                      : palette.endpaper,
+                  color: palette.accent,
+                  onColor: palette.onAccent,
                   onPressed: state.authSubmitting ? null : _submit,
                 ),
               ],

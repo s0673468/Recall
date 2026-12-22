@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="recall_canvas">#181A1C</color>
+    <!-- RecallPalette.night.page -->
+    <color name="recall_canvas">#131416</color>
 </resources>

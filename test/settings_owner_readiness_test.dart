@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:house_style/house_style.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:health_anki_flutter/features/review/application/fsrs_engine.dart';
@@ -10,6 +9,8 @@ import 'package:health_anki_flutter/features/review/application/review_controlle
 import 'package:health_anki_flutter/features/review/data/local_review_store.dart';
 import 'package:health_anki_flutter/features/settings/application/recall_prefs_controller.dart';
 import 'package:health_anki_flutter/features/settings/presentation/screens/settings_screen.dart';
+import 'package:health_anki_flutter/theme/recall_palette.dart';
+import 'package:health_anki_flutter/theme/recall_theme.dart';
 
 import 'support/recall_test_harness.dart';
 
@@ -45,7 +46,7 @@ void main() {
     final activate = prefs.activateOwner(owner);
     await tester.pumpWidget(
       MaterialApp(
-        theme: buildHouseTheme(),
+        theme: buildRecallTheme(RecallPalette.night),
         home: SettingsScreen(
           ownerId: owner,
           prefs: prefs,
@@ -55,24 +56,34 @@ void main() {
     );
     expect(find.text('Settings'), findsOneWidget);
     expect(find.byType(Slider), findsNothing);
-    expect(find.text('Loading study settings…'), findsOneWidget);
-    expect(find.byTooltip('Increase New cards / day'), findsNothing);
+    expect(find.text('Getting your study settings.'), findsOneWidget);
+    expect(find.byTooltip('More: New cards a day'), findsNothing);
 
     gate.complete(await SharedPreferences.getInstance());
     await activate;
     await tester.pumpAndSettle();
     expect(find.byType(Slider), findsOneWidget);
-    expect(find.text('90%: about 10 a day'), findsNothing);
-    await tester.ensureVisible(find.text('Scheduler details'));
-    await tester.tap(find.text('Scheduler details'));
+    expect(find.textContaining('cards a day.'), findsNothing);
+    await tester.ensureVisible(find.text('How your schedule works'));
     await tester.pumpAndSettle();
-    expect(find.text('90%: about 10 a day'), findsOneWidget);
+    await tester.tap(find.text('How your schedule works'));
+    await tester.pumpAndSettle();
+    expect(
+      find.text('Remembering 90 of every 100 takes about 10 cards a day.'),
+      findsOneWidget,
+    );
+    // The sentence follows the thumb; nothing is saved until it lets go.
     tester.widget<Slider>(find.byType(Slider)).onChanged!(.95);
     await tester.pumpAndSettle();
-    expect(find.textContaining('95%: about'), findsOneWidget);
-    expect(find.textContaining('· 90%: about 10'), findsOneWidget);
+    expect(find.text('Remember 95 of every 100 cards'), findsOneWidget);
+    expect(
+      find.textContaining('Remembering 95 of every 100 takes about'),
+      findsOneWidget,
+    );
     expect(api.savedRecallPrefs, isEmpty);
-    final increase = find.byTooltip('Increase New cards / day');
+    final increase = find.byTooltip('More: New cards a day');
+    await tester.ensureVisible(increase);
+    await tester.pumpAndSettle();
     await tester.tap(increase);
     await tester.pumpAndSettle();
     expect(prefs.value.newLimitDefault, 8);
@@ -83,7 +94,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(Slider), findsNothing);
     expect(
-      find.text('Settings are unavailable for this session.'),
+      find.text('Sign in again to see your study settings.'),
       findsOneWidget,
     );
     expect(tester.takeException(), isNull);

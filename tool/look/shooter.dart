@@ -10,7 +10,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:health_anki_flutter/app/recall_app.dart';
 import 'package:health_anki_flutter/app/recall_dependencies.dart';
 import 'package:health_anki_flutter/features/review/application/review_controller.dart';
-import 'package:health_anki_flutter/theme/recall_look.dart';
 import 'package:health_anki_flutter/theme/recall_type.dart';
 
 import '../../test/support/recall_acceptance_fixture.dart';
@@ -101,7 +100,6 @@ class Look {
   Future<void> open({
     int due = 14,
     double textScale = 1,
-    Brightness brightness = Brightness.dark,
     AcceptanceScenario scenario = AcceptanceScenario.rich,
     DateTime? now,
   }) async {
@@ -128,10 +126,6 @@ class Look {
       bottom: p.bottom,
     );
     tester.platformDispatcher.textScaleFactorTestValue = textScale;
-    tester.platformDispatcher.platformBrightnessTestValue = brightness;
-    RecallLook.mode.value = brightness == Brightness.dark
-        ? ThemeMode.dark
-        : ThemeMode.light;
     addTearDown(tester.view.reset);
     addTearDown(tester.platformDispatcher.clearAllTestValues);
     final at = now ?? DateTime.utc(2026, 12, 22, 21, 40);

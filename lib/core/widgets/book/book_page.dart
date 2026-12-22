@@ -127,7 +127,7 @@ class BookLeaf extends StatelessWidget {
   Widget build(BuildContext context) {
     final palette = context.palette;
     return AnnotatedRegion<SystemUiOverlayStyle>(
-      value: recallSystemBars(palette.page),
+      value: recallSystemBars,
       child: CallbackShortcuts(
         bindings: {
           const SingleActivator(LogicalKeyboardKey.escape): () =>

@@ -1,23 +1,26 @@
+import 'dart:ui' show Tristate;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:fsrs/fsrs.dart' show Rating;
-import 'package:house_style/house_style.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:health_anki_flutter/core/widgets/book/running_head.dart';
 import 'package:health_anki_flutter/features/review/application/fsrs_engine.dart';
 import 'package:health_anki_flutter/features/review/application/review_controller.dart';
 import 'package:health_anki_flutter/features/review/data/local_review_store.dart';
 import 'package:health_anki_flutter/features/review/data/models.dart';
 import 'package:health_anki_flutter/features/review/domain/stats_models.dart';
 import 'package:health_anki_flutter/features/review/presentation/screens/study_screen.dart';
-import 'package:health_anki_flutter/features/review/presentation/widgets/rating_bar.dart';
 import 'package:health_anki_flutter/features/settings/application/recall_prefs_controller.dart';
 import 'package:health_anki_flutter/features/settings/presentation/screens/settings_screen.dart';
 import 'package:health_anki_flutter/navigation/app_shell.dart';
 import 'package:health_anki_flutter/navigation/recall_deep_links.dart';
+import 'package:health_anki_flutter/theme/recall_palette.dart';
+import 'package:health_anki_flutter/theme/recall_theme.dart';
 
 import 'support/recall_acceptance_fixture.dart';
+import 'support/study_page.dart';
 
 class _NoLinks implements RecallLinkSource {
   @override
@@ -28,6 +31,8 @@ class _NoLinks implements RecallLinkSource {
 }
 
 void main() {
+  setUpAll(loadStudyFonts);
+
   Future<ReviewController> pumpShell(
     WidgetTester tester, {
     required Size size,
@@ -37,7 +42,6 @@ void main() {
     double textScale = 1,
     bool relatedReading = false,
     bool scheduledCard = false,
-    DateTime Function()? clock,
     Future<void> Function()? foregroundSync,
   }) async {
     tester.view.physicalSize = size;
@@ -96,7 +100,7 @@ void main() {
       api: api,
       engine: FsrsEngine(),
       store: LocalReviewStore(),
-      clock: clock ?? () => now,
+      clock: () => now,
     );
     addTearDown(() {
       controller.dispose();
@@ -106,7 +110,7 @@ void main() {
     await controller.initialize();
     await tester.pumpWidget(
       MaterialApp(
-        theme: buildHouseTheme(),
+        theme: buildRecallTheme(RecallPalette.night),
         builder: (context, child) => MediaQuery(
           data: MediaQuery.of(
             context,
@@ -130,14 +134,17 @@ void main() {
   }
 
   Future<void> select(WidgetTester tester, String label) async {
-    final chrome = find.byType(
-      find.byType(HouseRail).evaluate().isEmpty ? HouseBottomBar : HouseRail,
+    await tester.tap(
+      find
+          .descendant(of: find.byType(RunningHead), matching: find.text(label))
+          .hitTestable(),
     );
-    await tester.tap(find.descendant(of: chrome, matching: find.text(label)));
     await tester.pumpAndSettle();
   }
 
-  testWidgets('each phone tab opens Settings at 320 dp with 2x text', (
+  final search = find.byKey(const Key('recall_primer_search'));
+
+  testWidgets('each place opens Settings at 320 dp with 2x text', (
     tester,
   ) async {
     final controller = await pumpShell(
@@ -151,271 +158,170 @@ void main() {
     await prefs.activateOwner(controller.currentUser!.id);
     await tester.pumpAndSettle();
 
-    for (final tab in ['Study', 'Decks', 'Stats', 'Read']) {
-      await select(tester, tab);
-      final button = find.widgetWithIcon(IconButton, Icons.settings_outlined);
-      expect(button.hitTestable(), findsOneWidget, reason: tab);
-      expect(tester.getSize(button).shortestSide, greaterThanOrEqualTo(48));
-      final label = find.bySemanticsLabel('Settings');
-      expect(label, findsOneWidget, reason: tab);
+    for (final place in ['Read', 'Stats', 'Study']) {
+      await select(tester, place);
+      final more = find.byTooltip('More options').hitTestable();
+      expect(more, findsOneWidget, reason: place);
+      expect(tester.getSize(more).shortestSide, greaterThanOrEqualTo(48));
       expect(
         tester
-            .getSemantics(label)
+            .getSemantics(more)
             .getSemanticsData()
             .hasAction(SemanticsAction.tap),
         isTrue,
       );
-      await tester.tap(button);
+      await tester.tap(more);
+      await tester.pumpAndSettle();
+      final settings = sheetLine('Settings');
+      await tester.ensureVisible(settings);
+      await tester.pumpAndSettle();
+      await tester.tap(settings);
       await tester.pumpAndSettle();
       expect(find.byType(SettingsScreen), findsOneWidget);
-      expect(find.text('Memory target'), findsOneWidget);
-      tester.state<NavigatorState>(find.byType(Navigator)).pop();
+      expect(find.byType(Slider), findsOneWidget);
+      await tester.tap(find.byKey(const Key('recall_page_back')));
       await tester.pumpAndSettle();
-      expect(button.hitTestable(), findsOneWidget, reason: tab);
+      expect(find.byType(SettingsScreen), findsNothing);
+      expect(more, findsOneWidget, reason: place);
+      expect(tester.takeException(), isNull, reason: place);
     }
-    expect(tester.takeException(), isNull);
   });
 
-  void expectCompanion(
-    WidgetTester tester, {
-    required bool visible,
-    required double minimumReadingWidth,
-  }) {
-    final reading = find.byKey(const Key('recall_reading_column'));
-    final width = reading.evaluate().isEmpty
-        ? 0
-        : tester.getSize(reading).width;
-    expect(
-      width,
-      visible ? greaterThanOrEqualTo(minimumReadingWidth) : 0,
-      reason: 'Reading width at ${tester.view.physicalSize}',
-    );
-    expect(tester.takeException(), isNull);
-  }
-
-  testWidgets(
-    'reading search survives narrowing the browser and changing tabs',
-    (tester) async {
-      await pumpShell(tester, size: const Size(1440, 900));
-      final search = find.descendant(
-        of: find.byKey(const Key('recall_reading_column')),
-        matching: find.byKey(const Key('recall_primer_search')),
-      );
-      await tester.ensureVisible(search);
-      await tester.enterText(search, 'Retained reading query');
-      await tester.pumpAndSettle();
-      await select(tester, 'Stats');
-      tester.view.physicalSize = const Size(390, 844);
-      await tester.pumpAndSettle();
-      await select(tester, 'Study');
-      expect(
-        tester.getSize(find.byKey(const Key('recall_reading_column'))).width,
-        0,
-      );
-      tester.view.physicalSize = const Size(1440, 900);
-      await tester.pumpAndSettle();
-      expect(
-        tester.widget<TextField>(search).controller!.text,
-        'Retained reading query',
-      );
-      expect(tester.takeException(), isNull);
-    },
-  );
-
-  testWidgets('resizing preserves the active card, reveal and library search', (
+  testWidgets('every place is a full-size target, and one is current', (
     tester,
   ) async {
-    final controller = await pumpShell(tester, size: const Size(1440, 900));
-    final studyElement = tester.element(find.byType(StudyScreen));
-    final current = controller.state.current;
-    await tester.tap(find.text('Show answer'));
-    await tester.pumpAndSettle();
-    expect(controller.state.showBack, isTrue);
-
-    await select(tester, 'Decks');
-    await tester.enterText(
-      find.byKey(const Key('recall_deck_search')),
-      'Browser parity',
-    );
-    await tester.pumpAndSettle();
-    for (final size in [
-      const Size(390, 844),
-      const Size(900, 900),
-      const Size(1440, 900),
+    for (final (size, scale) in const [
+      (Size(320, 780), 1.0),
+      (Size(320, 780), 2.0),
+      (Size(600, 915), 2.0),
+      (Size(1440, 900), 1.0),
     ]) {
-      tester.view.physicalSize = size;
-      await tester.pumpAndSettle();
-      expect(
-        tester.element(find.byType(StudyScreen, skipOffstage: false)),
-        same(studyElement),
-      );
-      expect(controller.state.current, same(current));
-      expect(controller.state.showBack, isTrue);
-      final search = tester.widget<TextField>(
-        find.byKey(const Key('recall_deck_search')),
-      );
-      expect(search.controller!.text, 'Browser parity');
-      final rail = find.byType(HouseRail);
-      if (size.width >= HsLayout.railFrom) {
-        expect(tester.widget<HouseRail>(rail).selectedIndex, 1);
-      } else {
-        expect(rail, findsNothing);
+      await pumpShell(tester, size: size, textScale: scale);
+      for (final place in ['Study', 'Read', 'Stats']) {
+        final word = find
+            .descendant(
+              of: find.byType(RunningHead),
+              matching: find.text(place),
+            )
+            .hitTestable();
+        final target = tester.getSemantics(word);
+        expect(target.rect.width, greaterThanOrEqualTo(48), reason: place);
+        expect(target.rect.height, greaterThanOrEqualTo(48), reason: place);
+        final data = target.getSemanticsData();
+        expect(data.hasAction(SemanticsAction.tap), isTrue, reason: place);
         expect(
-          tester
-              .widget<HouseBottomBar>(find.byType(HouseBottomBar))
-              .selectedIndex,
-          1,
+          data.flagsCollection.isSelected,
+          place == 'Study' ? Tristate.isTrue : Tristate.isFalse,
+          reason: place,
         );
       }
-      expect(tester.takeException(), isNull);
-    }
-    await select(tester, 'Study');
-    expect(controller.state.showBack, isTrue);
-    expect(
-      find.text('The current study session and library state.'),
-      findsOneWidget,
-    );
-
-    // Main split at 1000 dp inside its 64 dp rail, divider and 24 dp margins.
-    for (final width in [
-      for (var width = 800.0; width <= 1440; width += 40) width,
-      1088.0,
-      1089.0,
-    ]) {
-      tester.view.physicalSize = Size(width, 900);
-      await tester.pumpAndSettle();
-      expectCompanion(tester, visible: width >= 1089, minimumReadingWidth: 466);
-      expect(tester.element(find.byType(StudyScreen)), same(studyElement));
-      expect(controller.state.current, same(current));
-      expect(controller.state.showBack, isTrue);
+      expect(tester.takeException(), isNull, reason: '$size $scale');
+      await tester.pumpWidget(const SizedBox.shrink());
     }
   });
 
-  testWidgets('rail name fits at 2x without widening the destination rail', (
-    tester,
-  ) async {
-    await pumpShell(tester, size: const Size(600, 915), textScale: 2);
-    final rail = find.byType(HouseRail);
-    final name = find.byKey(const Key('recall_rail_name'));
-    expect(rail, findsOneWidget);
-    expect(find.byType(HouseBottomBar), findsNothing);
-    final widget = tester.widget<Text>(name);
-    expect(widget.semanticsLabel, 'Recall');
-    expect(widget.style, HsType.section);
-    final context = tester.element(name);
-    double width(String label, TextStyle style) {
-      final painter = TextPainter(
-        text: TextSpan(text: label, style: style),
-        textDirection: Directionality.of(context),
-        textScaler: MediaQuery.textScalerOf(context),
-      )..layout();
-      final result = painter.width;
-      painter.dispose();
-      return result;
-    }
-
-    final railWidget = tester.widget<HouseRail>(rail);
-    final maximumLabelWidth = [
-      for (final destination in [
-        ...railWidget.destinations,
-        railWidget.settings!,
-      ])
-        width(destination.label, HsBar.labelStyle),
-    ].reduce((a, b) => a > b ? a : b);
-    final forLabels = (maximumLabelWidth + 2 * HsSpace.relatedLines)
-        .ceilToDouble();
-    expect(
-      tester.getSize(rail).width,
-      forLabels > HsRail.width ? forLabels : HsRail.width,
-    );
-    expect(
-      width(widget.data!, widget.style!),
-      lessThanOrEqualTo(tester.getSize(name).width),
-    );
-    expect(
-      tester.getSize(name).height,
-      closeTo(2 * HsType.section.fontSize! * HsType.section.height!, 1),
-    );
-    expect(tester.takeException(), isNull);
-    tester.view.physicalSize = const Size(599, 915);
-    await tester.pumpAndSettle();
-    expect(rail, findsNothing);
-    expect(find.byType(HouseBottomBar), findsOneWidget);
-  });
-
-  testWidgets('Android companion keeps search across keyboard, fold and tabs', (
-    tester,
-  ) async {
-    final controller = await pumpShell(
+  testWidgets('a search in Read survives folding, the keyboard and other '
+      'places', (tester) async {
+    await pumpShell(
       tester,
-      size: const Size(800, 690),
+      size: const Size(933, 704),
       isWeb: false,
       nativeAndroid: true,
       relatedReading: true,
     );
-    // Main split at 680 dp of pane space plus its gutter and outer chrome.
-    for (final width in [
-      786.0,
-      787.0,
-      for (var width = 800.0; width <= 1440; width += 40) width,
-    ]) {
-      tester.view.physicalSize = Size(width, 690);
-      await tester.pumpAndSettle();
-      expectCompanion(tester, visible: width >= 787, minimumReadingWidth: 340);
-    }
-    tester.view.physicalSize = const Size(933, 704);
-    await tester.pumpAndSettle();
-    final search = find.descendant(
-      of: find.byKey(const Key('recall_reading_column')),
-      matching: find.byKey(const Key('recall_primer_search')),
-    );
+    await select(tester, 'Read');
     await tester.enterText(search, 'Reading beside');
-    tester.view.padding = const FakeViewPadding(
-      top: 24,
-      bottom: 24,
-      left: 24,
-      right: 24,
-    );
+    tester.view.padding = const FakeViewPadding(top: 24, bottom: 24);
     addTearDown(tester.view.resetPadding);
     tester.view.viewInsets = const FakeViewPadding(bottom: 280);
     addTearDown(tester.view.resetViewInsets);
     await tester.pumpAndSettle();
-    expect(
-      tester.getSize(find.byKey(const Key('recall_reading_column'))).width,
-      greaterThan(340),
-    );
+    expect(find.text('Reading beside Study').hitTestable(), findsOneWidget);
     expect(tester.takeException(), isNull);
-    tester.view.viewInsets = const FakeViewPadding();
+
+    tester.view.viewInsets = FakeViewPadding.zero;
     tester.view.physicalSize = const Size(412, 915);
     await tester.pumpAndSettle();
-    await select(tester, 'Read');
+    await select(tester, 'Stats');
     await select(tester, 'Study');
     tester.view.physicalSize = const Size(933, 704);
     await tester.pumpAndSettle();
+    await select(tester, 'Read');
     expect(tester.widget<TextField>(search).controller!.text, 'Reading beside');
-    expect(controller.state.showBack, isFalse);
-    expect(controller.state.reviewedThisSession, 0);
+    expect(find.text('Reading beside Study').hitTestable(), findsOneWidget);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('resizing keeps the card, its answer and the open explainer', (
+    tester,
+  ) async {
+    final controller = await pumpShell(
+      tester,
+      size: const Size(1440, 900),
+      relatedReading: true,
+    );
+    final studyElement = tester.element(find.byType(StudyScreen));
+    final current = controller.state.current;
+    await tester.tap(find.text('Show answer'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('recall_read_explanation')));
+    await tester.pumpAndSettle();
+    expect(find.text('Reading beside Study'), findsOneWidget);
+
+    void expectSameCard(Size size) {
+      expect(
+        tester.element(find.byType(StudyScreen, skipOffstage: false)),
+        same(studyElement),
+        reason: '$size',
+      );
+      expect(controller.state.current, same(current), reason: '$size');
+      expect(controller.state.showBack, isTrue, reason: '$size');
+      expect(tester.takeException(), isNull, reason: '$size');
+    }
+
+    for (final size in [
+      const Size(390, 844),
+      const Size(1440, 900),
+      for (var width = 320.0; width <= 1440; width += 40) Size(width, 690),
+    ]) {
+      tester.view.physicalSize = size;
+      await tester.pumpAndSettle();
+      expectSameCard(size);
+      expect(studyKey('Good').hitTestable(), findsOneWidget, reason: '$size');
+    }
+    // The explainer lies over the answer until it is closed.
+    expect(find.text('Reading beside Study'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('recall_primer_close')));
+    await tester.pumpAndSettle();
+    expect(find.text('Reading beside Study'), findsNothing);
+    expect(
+      find.text('The current study session and library state.'),
+      findsOneWidget,
+    );
+    await select(tester, 'Stats');
+    tester.view.physicalSize = const Size(390, 844);
+    await tester.pumpAndSettle();
+    await select(tester, 'Study');
+    expectSameCard(const Size(390, 844));
+    expect(
+      find.text('The current study session and library state.'),
+      findsOneWidget,
+    );
   });
 
   testWidgets('resume uses the supplied coordinated foreground sync', (
     tester,
   ) async {
     var resumes = 0;
-    var now = DateTime.utc(2026, 10, 5, 12);
     final controller = await pumpShell(
       tester,
       size: const Size(390, 844),
       scheduledCard: true,
-      clock: () => now,
       foregroundSync: () async => resumes++,
     );
     await tester.tap(find.text('Show answer'));
     await tester.pumpAndSettle();
-    final ratingBar = find.byType(RatingBar);
-    final before = tester.widget<RatingBar>(ratingBar).intervals[Rating.good];
-    // The wall clock advances while the widget timer has not run.
-    now = now.add(const Duration(days: 30));
+    final current = controller.state.current;
     for (final state in [
       AppLifecycleState.inactive,
       AppLifecycleState.hidden,
@@ -428,15 +334,9 @@ void main() {
     }
     await tester.pumpAndSettle();
     expect(resumes, 1);
-    final after = tester.widget<RatingBar>(ratingBar).intervals[Rating.good];
-    expect(after, isNot(before));
-    expect(
-      after,
-      controller.engine
-          .review(controller.state.current!, Rating.good, now: now)
-          .due
-          .difference(now),
-    );
+    // Coming back never takes the answer away from under his thumb.
+    expect(controller.state.current, same(current));
+    expect(studyKey('Good').hitTestable(), findsOneWidget);
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox.shrink());
   });

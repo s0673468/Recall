@@ -62,7 +62,7 @@ class _PrimerScreenState extends State<PrimerScreen> {
     final palette = context.palette;
     const height = 64.0;
     return AnnotatedRegion<SystemUiOverlayStyle>(
-      value: recallSystemBars(palette.page),
+      value: recallSystemBars,
       child: CallbackShortcuts(
         bindings: {
           const SingleActivator(LogicalKeyboardKey.escape): () =>
@@ -308,27 +308,6 @@ class PrimerContent extends StatelessWidget {
   }
 }
 
-/// Redraws a figure's five fixed colours in this page's strength.
-class _FigureInk extends ColorMapper {
-  const _FigureInk(this.colors);
-  final Map<Color, Color> colors;
-
-  @override
-  Color substitute(
-    String? id,
-    String elementName,
-    String attributeName,
-    Color color,
-  ) => colors[color.withValues(alpha: 1)]?.withValues(alpha: color.a) ?? color;
-
-  @override
-  bool operator ==(Object other) =>
-      other is _FigureInk && identical(other.colors, colors);
-
-  @override
-  int get hashCode => identityHashCode(colors);
-}
-
 final _viewBox = RegExp(
   r'viewBox\s*=\s*"\s*[-\d.]+[\s,]+[-\d.]+[\s,]+([\d.]+)[\s,]+([\d.]+)',
 );
@@ -382,7 +361,6 @@ class _PrimerFigureState extends State<_PrimerFigure> {
           _drawing,
           key: widget.figureKey,
           fit: BoxFit.contain,
-          colorMapper: _FigureInk(context.palette.figure),
           errorBuilder: (_, _, _) => const SizedBox.shrink(),
         ),
       ),
@@ -400,7 +378,7 @@ class FigureZoomScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final palette = context.palette;
     return AnnotatedRegion<SystemUiOverlayStyle>(
-      value: recallSystemBars(palette.page),
+      value: recallSystemBars,
       child: Scaffold(
         backgroundColor: palette.page,
         body: Column(
@@ -415,7 +393,6 @@ class FigureZoomScreen extends StatelessWidget {
                     child: SvgPicture.string(
                       svg,
                       fit: BoxFit.contain,
-                      colorMapper: _FigureInk(palette.figure),
                       errorBuilder: (_, _, _) => const SizedBox.shrink(),
                     ),
                   ),

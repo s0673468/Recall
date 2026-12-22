@@ -8,11 +8,10 @@ import 'package:health_anki_flutter/features/review/data/local_review_store.dart
 import 'package:health_anki_flutter/features/review/data/models.dart';
 import 'package:health_anki_flutter/features/review/domain/stats_models.dart';
 import 'package:health_anki_flutter/features/review/presentation/screens/primer_screen.dart';
-import 'package:health_anki_flutter/features/review/presentation/screens/stats_screen.dart';
-import 'package:health_anki_flutter/features/review/presentation/screens/study_screen.dart';
 import 'package:health_anki_flutter/features/review/presentation/widgets/card_face.dart';
-import 'package:health_anki_flutter/features/review/presentation/widgets/concept_practice.dart';
-import 'package:house_style/house_style.dart';
+import 'package:health_anki_flutter/features/review/presentation/widgets/try_it.dart';
+import 'package:health_anki_flutter/theme/recall_palette.dart';
+import 'package:health_anki_flutter/theme/recall_theme.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'support/recall_test_harness.dart';
@@ -176,102 +175,100 @@ void main() {
     expect(await topics(), isEmpty);
   });
 
-  for (final stats in [true, false]) {
-    testWidgets(
-      'read-only practice from ${stats ? "Stats" : "All caught up"}',
-      (tester) async {
-        tester.view.physicalSize = const Size(320, 680);
-        tester.view.devicePixelRatio = 1;
-        addTearDown(tester.view.resetPhysicalSize);
-        addTearDown(tester.view.resetDevicePixelRatio);
-        final api = practiceApi(topics: ['a', 'b', 'c', 'd']);
-        final controller = await practiceController(api);
-        await controller.store.enqueueRemediation(['b']);
-        await tester.pumpWidget(
-          MaterialApp(
-            theme: buildHouseTheme(),
-            builder: (context, child) => MediaQuery(
-              data: MediaQuery.of(
-                context,
-              ).copyWith(textScaler: TextScaler.linear(2)),
+  test('one topic can be asked for by name', () async {
+    final api = practiceApi(topics: ['a', 'b']);
+    final controller = await practiceController(api);
+    Future<List<PracticeTopic>> only(String id) =>
+        loadPractice(api: api, controller: controller, now: now, nodeId: id);
+    expect((await only('b')).single.node.nodeId, 'b');
+    expect((await only('b')).single.cards.map((c) => c.id), [1, 2]);
+    expect(await only('missing'), isEmpty);
+  });
+
+  group('Try it, after an explainer', () {
+    Future<void> read(
+      WidgetTester tester,
+      PracticeApi api, {
+      bool tryIt = true,
+    }) async {
+      tester.view.physicalSize = const Size(320, 680);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final controller = await practiceController(api);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildRecallTheme(RecallPalette.night),
+          builder: (context, child) => MediaQuery.withClampedTextScaling(
+            minScaleFactor: 2,
+            maxScaleFactor: 2,
+            child: PracticeScope(
+              controller: controller,
+              api: api,
+              clock: () => now,
               child: child!,
             ),
-            home: Scaffold(
-              body: stats
-                  ? StatsScreen(
-                      api: api,
-                      controller: controller,
-                      clock: () => now,
-                    )
-                  : StudyScreen(
-                      controller: controller,
-                      api: api,
-                      store: controller.store,
-                    ),
-            ),
           ),
-        );
-        await tester.pumpAndSettle();
-        Future<void> use(String label) async {
-          await tester.ensureVisible(find.text(label));
-          await tester.tap(find.text(label));
-          await tester.pumpAndSettle();
-          expect(tester.takeException(), isNull);
-        }
+          home: PrimerScreen(
+            page: api.conceptPages.first,
+            conceptNodes: api.conceptNodes,
+            tryIt: tryIt,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    }
 
-        if (!stats) {
-          await tester.scrollUntilVisible(
-            find.byType(ConceptPractice),
-            250,
-            scrollable: find.byType(Scrollable).first,
-          );
-          await tester.pumpAndSettle();
-        }
-        expect(find.text('1 of 3'), findsOneWidget);
-        for (final id in ['b', 'c', 'a', 'b']) {
-          await use('Next topic');
-          expect(
-            find.descendant(
-              of: find.byType(ConceptPractice),
-              matching: find.text('Topic $id'),
-            ),
-            findsOneWidget,
-          );
-        }
-        final faces = find.descendant(
-          of: find.byType(ConceptPractice),
-          matching: find.byType(CardFace),
-        );
-        expect(
-          tester.widget<CardFace>(faces).html,
-          api.practiceCards.first.front,
-        );
-        await use('Show answer');
-        expect(
-          tester.widget<CardFace>(faces.last).html,
-          api.practiceCards.first.back,
-        );
-        await use('Next card');
-        expect(faces, findsOneWidget);
-        await use('Show answer');
-        await use('Read explanation');
-        expect(
-          tester.widget<PrimerScreen>(find.byType(PrimerScreen)).page.nodeId,
-          'b',
-        );
-        expect(await controller.store.remediationQueue(), isEmpty);
-        await tester.pageBack();
-        await tester.pumpAndSettle();
-        expect(
-          find.descendant(
-            of: find.byType(ConceptPractice),
-            matching: find.text('Topic b'),
-          ),
-          findsOneWidget,
-        );
-        expect(api.applied, isEmpty);
-        expect(await controller.store.outbox(), isEmpty);
-      },
+    Finder faces() => find.descendant(
+      of: find.byType(TryIt),
+      matching: find.byType(CardFace),
     );
-  }
+
+    testWidgets('asks, answers, goes on, and saves nothing', (tester) async {
+      final api = practiceApi();
+      await read(tester, api);
+      Future<void> press(String words) async {
+        await tester.ensureVisible(find.text(words));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text(words));
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+      }
+
+      final [first, second] = api.practiceCards;
+      expect(tester.widget<CardFace>(faces()).html, first.front);
+      await press('Show answer');
+      expect(tester.widget<CardFace>(faces().last).html, first.back);
+      await press('Another one');
+      expect(tester.widget<CardFace>(faces()).html, second.front);
+      await press('Show answer');
+      expect(find.text('Another one'), findsNothing);
+      expect(find.text('Show answer'), findsNothing);
+      for (final word in ['Again', 'Hard', 'Good', 'Easy']) {
+        expect(find.text(word), findsNothing);
+      }
+      expect(api.applied, isEmpty);
+      expect(await LocalReviewStore().outbox(), isEmpty);
+    });
+
+    testWidgets('stays away from a card he is in the middle of', (
+      tester,
+    ) async {
+      await read(tester, practiceApi(), tryIt: false);
+      expect(find.byType(TryIt), findsNothing);
+    });
+
+    testWidgets('a topic without missed cards ends with its last line', (
+      tester,
+    ) async {
+      await read(tester, practiceApi()..reviewLog.clear());
+      expect(find.text('Try it'), findsNothing);
+    });
+
+    testWidgets('no connection leaves the explainer whole', (tester) async {
+      await read(tester, practiceApi()..failReviewLog = true);
+      expect(find.text('Sample example.'), findsOneWidget);
+      expect(find.text('Try it'), findsNothing);
+    });
+  });
 }

@@ -505,7 +505,7 @@ class _FaceSpans {
       fontWeight: s.bold ? FontWeight.w600 : null,
       fontStyle: s.italic ? FontStyle.italic : null,
       decoration: s.underline ? TextDecoration.underline : null,
-      color: s.colorArgb == null ? null : _onPage(Color(s.colorArgb!)),
+      color: s.colorArgb == null ? null : Color(s.colorArgb!),
       fontFamily: s.code ? RecallType.mono : null,
       fontFamilyFallback: s.code ? const ['monospace'] : null,
       // The code face runs large; this matches its height to the prose.
@@ -515,14 +515,6 @@ class _FaceSpans {
         if (s.superscript) const FontFeature.superscripts(),
       ],
     );
-  }
-
-  /// Card colours arrive lightened for a dark page. On a white one the same
-  /// hue is set darker instead.
-  Color _onPage(Color color) {
-    if (palette.brightness == Brightness.dark) return color;
-    final hsl = HSLColor.fromColor(color);
-    return hsl.lightness <= .4 ? color : hsl.withLightness(.36).toColor();
   }
 
   /// Collapse a trailing newline and a leading one so block breaks don't leave

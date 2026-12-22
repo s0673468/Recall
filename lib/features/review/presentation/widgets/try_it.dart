@@ -16,11 +16,13 @@ class PracticeScope extends InheritedWidget {
     super.key,
     required this.controller,
     required this.api,
+    this.clock = DateTime.now,
     required super.child,
   });
 
   final ReviewController controller;
   final RecallApi api;
+  final DateTime Function() clock;
 
   static PracticeScope? maybeOf(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<PracticeScope>();
@@ -58,7 +60,7 @@ class _TryItState extends State<TryIt> {
       final topics = await loadPractice(
         api: widget.practice.api,
         controller: widget.practice.controller,
-        now: DateTime.now(),
+        now: widget.practice.clock(),
         nodeId: widget.nodeId,
       );
       if (mounted && topics.isNotEmpty) {

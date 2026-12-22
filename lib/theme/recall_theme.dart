@@ -9,7 +9,7 @@ import 'recall_type.dart';
 ThemeData buildRecallTheme(RecallPalette p) {
   final base = buildHouseTheme(accent: p.accent);
   final scheme = ColorScheme(
-    brightness: p.brightness,
+    brightness: Brightness.dark,
     primary: p.accent,
     onPrimary: p.onAccent,
     primaryContainer: p.key,
@@ -33,7 +33,7 @@ ThemeData buildRecallTheme(RecallPalette p) {
     onError: p.page,
   );
   return base.copyWith(
-    brightness: p.brightness,
+    brightness: Brightness.dark,
     colorScheme: scheme,
     scaffoldBackgroundColor: p.page,
     canvasColor: p.page,
@@ -132,21 +132,17 @@ ThemeData buildRecallTheme(RecallPalette p) {
   );
 }
 
-/// Bar icons that read on [surface], edge to edge.
-SystemUiOverlayStyle recallSystemBars(Color surface) {
-  final light = surface.computeLuminance() > .4;
-  final icons = light ? Brightness.dark : Brightness.light;
-  return SystemUiOverlayStyle(
-    statusBarColor: Colors.transparent,
-    statusBarIconBrightness: icons,
-    statusBarBrightness: light ? Brightness.light : Brightness.dark,
-    systemNavigationBarColor: Colors.transparent,
-    systemNavigationBarDividerColor: Colors.transparent,
-    systemNavigationBarIconBrightness: icons,
-    systemStatusBarContrastEnforced: false,
-    systemNavigationBarContrastEnforced: false,
-  );
-}
+/// Light icons over the dark page, edge to edge.
+const recallSystemBars = SystemUiOverlayStyle(
+  statusBarColor: Colors.transparent,
+  statusBarIconBrightness: Brightness.light,
+  statusBarBrightness: Brightness.dark,
+  systemNavigationBarColor: Colors.transparent,
+  systemNavigationBarDividerColor: Colors.transparent,
+  systemNavigationBarIconBrightness: Brightness.light,
+  systemStatusBarContrastEnforced: false,
+  systemNavigationBarContrastEnforced: false,
+);
 
 /// The kit's scrolling with a hairline for a scroll bar.
 class RecallScroll extends AppScrollBehavior {

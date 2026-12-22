@@ -96,9 +96,7 @@ class _PageTurnState extends State<PageTurn>
                 _LiftedPage(
                   progress: t,
                   putBack: _putBack,
-                  shade: context.palette.brightness == Brightness.light
-                      ? .10
-                      : .45,
+                  shade: .45,
                   child: _sheet(
                     leaving.key,
                     leaving.child,

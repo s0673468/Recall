@@ -8,24 +8,13 @@ import 'core/config/recall_config.dart';
 import 'core/diagnostics/operational_diagnostics.dart';
 import 'core/diagnostics/operational_diagnostics_export.dart';
 import 'core/diagnostics/recall_error_handlers.dart';
-import 'theme/recall_look.dart';
+import 'theme/recall_theme.dart';
 import 'theme/recall_type.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
-  SystemChrome.setSystemUIOverlayStyle(
-    const SystemUiOverlayStyle(
-      statusBarColor: Colors.transparent,
-      statusBarIconBrightness: Brightness.light,
-      statusBarBrightness: Brightness.dark,
-      systemNavigationBarColor: Colors.transparent,
-      systemNavigationBarDividerColor: Colors.transparent,
-      systemNavigationBarIconBrightness: Brightness.light,
-      systemStatusBarContrastEnforced: false,
-      systemNavigationBarContrastEnforced: false,
-    ),
-  );
+  SystemChrome.setSystemUIOverlayStyle(recallSystemBars);
 
   final diagnostics = await OperationalDiagnostics.create(
     exporter: const MethodChannelOperationalEventExporter(),
@@ -33,7 +22,7 @@ Future<void> main() async {
   RecallDiagnostics.install(diagnostics);
   installRecallErrorHandlers(diagnostics);
 
-  await Future.wait([loadRecallFonts(), RecallLook.load()]);
+  await loadRecallFonts();
 
   runApp(const RecallBootstrapApp());
 }
