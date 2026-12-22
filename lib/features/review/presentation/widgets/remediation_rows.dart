@@ -5,6 +5,8 @@ import 'package:house_style/house_style.dart';
 
 import '../../../../core/platform/recall_platform.dart';
 import '../../../../navigation/recall_page_route.dart';
+import '../../../../theme/recall_palette.dart';
+import '../../../../theme/recall_type.dart';
 import '../../application/remediation_service.dart';
 import '../../data/local_review_store.dart';
 import '../../data/recall_api.dart';
@@ -184,10 +186,63 @@ class _RemediationSectionState extends State<RemediationSection> {
       final data = snapshot.data!;
       final pages = data.visiblePages;
       if (pages.isEmpty) return const SizedBox.shrink();
-      return RemediationRows(
-        pages: pages,
-        onTap: (page) => unawaited(_openPrimer(context, data, page)),
+      final palette = context.palette;
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text('Reread', style: RecallType.ui(palette.onEndpaperSoft)),
+          const SizedBox(height: 6),
+          for (final page in pages)
+            _RereadLine(
+              key: ValueKey('recall_reread_row_${page.nodeId}'),
+              page: page,
+              onTap: () => unawaited(_openPrimer(context, data, page)),
+            ),
+        ],
       );
     },
   );
+}
+
+/// A topic he missed, set as an entry on the coloured page.
+class _RereadLine extends StatelessWidget {
+  const _RereadLine({super.key, required this.page, required this.onTap});
+
+  final ConceptPage page;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    return Semantics(
+      button: true,
+      label: page.title,
+      onTap: onTap,
+      excludeSemantics: true,
+      child: InkWell(
+        onTap: onTap,
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            border: Border(
+              top: BorderSide(color: palette.onEndpaper.withValues(alpha: .25)),
+            ),
+          ),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 56),
+            child: Align(
+              alignment: AlignmentDirectional.centerStart,
+              heightFactor: 1,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 12),
+                child: Text(
+                  page.title,
+                  style: RecallType.entry(palette.onEndpaper),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }

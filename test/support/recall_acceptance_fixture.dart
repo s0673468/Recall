@@ -719,12 +719,14 @@ Future<RecallDependencies> createSanitizedAcceptanceDependencies({
   DateTime? now,
   bool resetPreferences = true,
   StudyReminderPlatform? reminderPlatform,
+  SanitizedRecallDataset? library,
+  Duration reviewSyncDelay = Duration.zero,
 }) async {
   // This separate acceptance entrypoint must never hydrate or mutate ordinary
   // app preferences from the localhost origin.
   // ignore: invalid_use_of_visible_for_testing_member
   if (resetPreferences) SharedPreferences.setMockInitialValues({});
-  final dataset = SanitizedRecallDataset.productionScale(now: now);
+  final dataset = library ?? SanitizedRecallDataset.productionScale(now: now);
   final api = SanitizedRecallApi(dataset: dataset, scenario: scenario);
   final store = LocalReviewStore();
   final prefs = RecallPrefsController(api: api);
@@ -751,6 +753,7 @@ Future<RecallDependencies> createSanitizedAcceptanceDependencies({
     store: store,
     prefs: prefs,
     clock: () => dataset.now,
+    reviewSyncDelay: reviewSyncDelay,
     withDueChange: reminderPlatform == null ? null : reminder.withDueChange,
     beforeSessionLoad: () async {
       final owner = api.currentUser;

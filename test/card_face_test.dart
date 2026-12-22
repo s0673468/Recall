@@ -11,6 +11,7 @@ import 'package:health_anki_flutter/features/review/data/card_image_cache.dart';
 import 'package:health_anki_flutter/features/review/data/card_image_disk.dart';
 import 'package:health_anki_flutter/features/review/data/models.dart';
 import 'package:health_anki_flutter/features/review/presentation/widgets/card_face.dart';
+import 'package:health_anki_flutter/theme/recall_type.dart';
 import 'package:health_anki_flutter/features/review/presentation/widgets/card_image_scope.dart';
 
 class _FixtureImageDisk implements CardImageDisk {
@@ -84,13 +85,18 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  test('the inline Greek sans is bundled and loads', () async {
+  test('the book and code faces are bundled and load', () async {
     TestWidgetsFlutterBinding.ensureInitialized();
-    final data = await rootBundle.load(
-      'assets/fonts/NotoSans-Greek-Regular.ttf',
-    );
-    expect(data.lengthInBytes, greaterThan(10000));
-    await loadRecallGreekMathFont();
+    for (final face in const [
+      'STIXTwoText-Regular',
+      'STIXTwoText-SemiBold',
+      'STIXTwoText-Italic',
+      'IBMPlexMono-Regular',
+    ]) {
+      final data = await rootBundle.load('assets/fonts/$face.ttf');
+      expect(data.lengthInBytes, greaterThan(10000));
+    }
+    await loadRecallFonts();
   });
 
   testWidgets('inline \\phi and \\varphi keep distinct faces', (tester) async {

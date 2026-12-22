@@ -1,0 +1,163 @@
+import 'package:flutter/material.dart';
+
+import '../../../theme/recall_palette.dart';
+import '../../../theme/recall_type.dart';
+import 'book_layout.dart';
+
+/// The places in the book, for the running head at the top of every page.
+class RecallPlaces extends InheritedWidget {
+  const RecallPlaces({
+    super.key,
+    required this.labels,
+    required this.index,
+    required this.onSelect,
+    required super.child,
+  });
+
+  final List<String> labels;
+  final int index;
+  final ValueChanged<int> onSelect;
+
+  static RecallPlaces? maybeOf(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<RecallPlaces>();
+
+  @override
+  bool updateShouldNotify(RecallPlaces old) =>
+      index != old.index || labels != old.labels;
+}
+
+/// One line at the top of the page: where you are, where you can go, and at
+/// most two quiet actions. It replaces the bottom bar and the side rail.
+class RunningHead extends StatelessWidget {
+  const RunningHead({
+    super.key,
+    this.actions = const [],
+    this.onEndpaper = false,
+  });
+
+  final List<Widget> actions;
+
+  /// Set in the endpaper's own ink.
+  final bool onEndpaper;
+
+  static const _pad = 12.0;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    final places = RecallPlaces.maybeOf(context);
+    final margin = BookLayout.margin(context);
+    final ink = onEndpaper ? palette.onEndpaper : palette.ink;
+    final soft = onEndpaper ? palette.onEndpaperSoft : palette.soft;
+    return MediaQuery.withClampedTextScaling(
+      maxScaleFactor: 1.5,
+      child: Padding(
+        padding: EdgeInsets.symmetric(horizontal: margin - _pad),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: BookLayout.headHeight),
+          child: Row(
+            children: [
+              for (final (index, label) in (places?.labels ?? const []).indexed)
+                _Place(
+                  label: label,
+                  selected: index == places!.index,
+                  color: index == places.index ? ink : soft,
+                  mark: onEndpaper ? palette.onEndpaper : palette.accent,
+                  onTap: () => places.onSelect(index),
+                ),
+              const Spacer(),
+              ...actions,
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _Place extends StatelessWidget {
+  const _Place({
+    required this.label,
+    required this.selected,
+    required this.color,
+    required this.mark,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool selected;
+  final Color color;
+  final Color mark;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    button: true,
+    selected: selected,
+    label: label,
+    onTap: onTap,
+    excludeSemantics: true,
+    child: InkWell(
+      onTap: onTap,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: RunningHead._pad),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              const SizedBox(height: 5),
+              Text(label, style: RecallType.ui(color)),
+              const SizedBox(height: 3),
+              SizedBox(
+                width: 18,
+                height: 2,
+                child: selected ? ColoredBox(color: mark) : null,
+              ),
+            ],
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+/// A quiet word at the right of the running head, such as Undo.
+class HeadAction extends StatelessWidget {
+  const HeadAction({
+    super.key,
+    required this.label,
+    required this.onPressed,
+    this.color,
+  });
+
+  final String label;
+  final VoidCallback? onPressed;
+  final Color? color;
+
+  @override
+  Widget build(BuildContext context) => TextButton(
+    onPressed: onPressed,
+    style: TextButton.styleFrom(
+      foregroundColor: color ?? context.palette.ink,
+      padding: const EdgeInsets.symmetric(horizontal: 10),
+    ),
+    child: Text(label),
+  );
+}
+
+class HeadMenuButton extends StatelessWidget {
+  const HeadMenuButton({super.key, required this.onPressed, this.color});
+
+  final VoidCallback onPressed;
+  final Color? color;
+
+  @override
+  Widget build(BuildContext context) => IconButton(
+    tooltip: 'More options',
+    color: color ?? context.palette.soft,
+    icon: const Icon(Icons.more_horiz),
+    onPressed: onPressed,
+  );
+}

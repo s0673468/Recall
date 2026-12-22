@@ -3,11 +3,12 @@ import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
-import 'package:flutter/services.dart' show FontLoader, rootBundle;
 import 'package:flutter_math_fork/flutter_math.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:house_style/house_style.dart';
 
+import '../../../../theme/recall_palette.dart';
+import '../../../../theme/recall_type.dart';
 import '../../data/card_image_cache.dart';
 import '../../domain/cloze.dart';
 import '../../domain/inline_html.dart';
@@ -68,6 +69,10 @@ class CardFace extends StatefulWidget {
   /// [TextAlign.start].
   final TextAlign textAlign;
 
+  /// Evens out the line lengths of a short passage, so a question never ends
+  /// on one lonely word.
+  final bool balanced;
+
   const CardFace({
     super.key,
     required this.html,
@@ -79,6 +84,7 @@ class CardFace extends StatefulWidget {
     this.cacheKey,
     this.selectable = true,
     this.textAlign = TextAlign.center,
+    this.balanced = false,
   });
 
   /// Math delimiters, as a single alternation with one capture group each:
@@ -109,6 +115,7 @@ class CardFace extends StatefulWidget {
         cacheKey != other.cacheKey ||
         selectable != other.selectable ||
         textAlign != other.textAlign ||
+        balanced != other.balanced ||
         style != other.style) {
       return false;
     }
@@ -126,10 +133,15 @@ class CardFace extends StatefulWidget {
     return !hasRenderableMath;
   }
 
-  Widget _buildRichText(double maxWidth) {
+  Widget _buildRichText(
+    double maxWidth,
+    RecallPalette palette,
+    TextScaler textScaler,
+  ) {
     final previous = previousCardFields;
     final builder = _FaceSpans(
       style,
+      palette,
       revealCloze,
       previous == null ? null : GreekGlosses(),
     );
@@ -144,17 +156,65 @@ class CardFace extends StatefulWidget {
       style: _readingStyle,
       children: builder.build(html, maxWidth, cacheKey: cacheKey),
     );
-    return selectable
+    final text = selectable
         ? SelectableText.rich(textSpan, textAlign: textAlign)
         : Text.rich(textSpan, textAlign: textAlign);
+    if (!balanced || !maxWidth.isFinite) return text;
+    final width = _balancedWidth(textSpan, maxWidth, textScaler);
+    return width == null
+        ? text
+        : Align(
+            alignment: AlignmentDirectional.centerStart,
+            heightFactor: 1,
+            child: SizedBox(width: width, child: text),
+          );
+  }
+
+  /// The narrowest measure that keeps the same number of lines, or null when
+  /// the passage holds formulas or pictures or is too long to be a heading.
+  static double? _balancedWidth(
+    TextSpan span,
+    double maxWidth,
+    TextScaler textScaler,
+  ) {
+    var plain = true;
+    span.visitChildren((child) => plain = child is TextSpan);
+    if (!plain) return null;
+    final painter = TextPainter(
+      text: span,
+      textDirection: TextDirection.ltr,
+      textScaler: textScaler,
+    );
+    int lines(double width) {
+      painter.layout(maxWidth: width);
+      return painter.computeLineMetrics().length;
+    }
+
+    try {
+      final count = lines(maxWidth);
+      if (count < 2 || count > 6) return null;
+      var low = maxWidth * .6, high = maxWidth;
+      while (high - low > 2) {
+        final middle = (low + high) / 2;
+        if (lines(middle) > count) {
+          low = middle;
+        } else {
+          high = middle;
+        }
+      }
+      return high.ceilToDouble() + 1;
+    } finally {
+      painter.dispose();
+    }
   }
 }
 
 class _FaceSpans {
   final TextStyle style;
+  final RecallPalette palette;
   final bool revealCloze;
   final GreekGlosses? greek;
-  _FaceSpans(this.style, this.revealCloze, this.greek);
+  _FaceSpans(this.style, this.palette, this.revealCloze, this.greek);
 
   List<InlineSpan> build(String html, double maxWidth, {String? cacheKey}) =>
       _trimSpans(
@@ -166,7 +226,7 @@ class _FaceSpans {
   TextSpan _gloss(String name) => TextSpan(
     text: ' ($name)',
     semanticsLabel: '',
-    style: const TextStyle(color: HsColors.textSecondary),
+    style: TextStyle(color: palette.soft),
   );
 
   /// Build spans for a plain (non-cloze) HTML string — the Spec-8 pipeline,
@@ -274,42 +334,44 @@ class _FaceSpans {
     return spans;
   }
 
-  /// A single cloze deletion as an accent pill.
+  /// A single cloze deletion: a blank to fill, then the words on the line.
   InlineSpan _clozePillSpan(ClozeDeletion d, double maxWidth) {
-    final pillStyle = style.copyWith(color: HsColors.accent);
+    final filled = style.copyWith(fontWeight: FontWeight.w600);
+    InlineSpan onLine(Widget child) => WidgetSpan(
+      alignment: PlaceholderAlignment.baseline,
+      baseline: TextBaseline.alphabetic,
+      child: _ClozeLine(color: palette.accent, child: child),
+    );
 
     if (revealCloze) {
       final content = <InlineSpan>[];
-      _appendClozeContent(content, d.content, maxWidth, pillStyle);
+      _appendClozeContent(content, d.content, maxWidth, filled);
       if (content.isNotEmpty) {
-        return WidgetSpan(
-          alignment: PlaceholderAlignment.middle,
-          child: _ClozePill(
-            child: Text.rich(TextSpan(style: pillStyle, children: content)),
-          ),
-        );
+        return onLine(Text.rich(TextSpan(style: filled, children: content)));
       }
       // Empty deletion → fall through to the placeholder label.
     }
 
     final hint = d.hint;
-    final hintSpans = <InlineSpan>[];
-    if (hint != null) {
-      _appendHtmlSpans(
-        hintSpans,
-        '[$hint]',
-        maxWidth,
-        false,
-        baseStyle: pillStyle,
+    if (hint == null) {
+      return onLine(
+        Semantics(
+          label: 'blank',
+          excludeSemantics: true,
+          child: Text(
+            '[…]',
+            style: style.copyWith(
+              color: const Color(0x00000000),
+              letterSpacing: style.fontSize! * .7,
+            ),
+          ),
+        ),
       );
     }
-    final label = hint == null
-        ? Text('[…]', style: pillStyle)
-        : Text.rich(TextSpan(style: pillStyle, children: hintSpans));
-    return WidgetSpan(
-      alignment: PlaceholderAlignment.middle,
-      child: _ClozePill(child: label),
-    );
+    final hintSpans = <InlineSpan>[];
+    final quiet = style.copyWith(color: palette.soft);
+    _appendHtmlSpans(hintSpans, '[$hint]', maxWidth, false, baseStyle: quiet);
+    return onLine(Text.rich(TextSpan(style: quiet, children: hintSpans)));
   }
 
   /// Render a deletion's (recursively parsed) content, so a nested cloze shows
@@ -391,12 +453,17 @@ class _FaceSpans {
         spans.add(
           WidgetSpan(
             alignment: PlaceholderAlignment.middle,
-            child: _MathFragment(
-              expression: expression,
-              fallback: m.group(0)!,
-              maxWidth: maxWidth,
-              style: mathBase.merge(resolved),
-              display: true,
+            child: Padding(
+              padding: EdgeInsets.symmetric(
+                vertical: (style.fontSize ?? 20) * .3,
+              ),
+              child: _MathFragment(
+                expression: expression,
+                fallback: m.group(0)!,
+                maxWidth: maxWidth,
+                style: mathBase.merge(resolved),
+                display: true,
+              ),
             ),
           ),
         );
@@ -420,6 +487,11 @@ class _FaceSpans {
         prevMath = names.isEmpty;
       }
       last = m.end;
+      // The formula already ended its line, so the space after it would only
+      // indent the next one.
+      while (isDisplay && last < text.length && ' \t\n'.contains(text[last])) {
+        last++;
+      }
     }
     if (last < text.length) addText(text.substring(last));
     return prevMath;
@@ -430,16 +502,27 @@ class _FaceSpans {
   TextStyle? _resolveStyle(InlineStyle s) {
     if (s.isPlain) return null;
     return TextStyle(
-      fontWeight: s.bold ? FontWeight.w700 : null,
+      fontWeight: s.bold ? FontWeight.w600 : null,
       fontStyle: s.italic ? FontStyle.italic : null,
       decoration: s.underline ? TextDecoration.underline : null,
-      color: s.colorArgb == null ? null : Color(s.colorArgb!),
-      fontFamily: s.code ? 'monospace' : null,
+      color: s.colorArgb == null ? null : _onPage(Color(s.colorArgb!)),
+      fontFamily: s.code ? RecallType.mono : null,
+      fontFamilyFallback: s.code ? const ['monospace'] : null,
+      // The code face runs large; this matches its height to the prose.
+      fontSize: s.code ? (style.fontSize ?? 20) * .86 : null,
       fontFeatures: [
         if (s.subscript) const FontFeature.subscripts(),
         if (s.superscript) const FontFeature.superscripts(),
       ],
     );
+  }
+
+  /// Card colours arrive lightened for a dark page. On a white one the same
+  /// hue is set darker instead.
+  Color _onPage(Color color) {
+    if (palette.brightness == Brightness.dark) return color;
+    final hsl = HSLColor.fromColor(color);
+    return hsl.lightness <= .4 ? color : hsl.withLightness(.36).toColor();
   }
 
   /// Collapse a trailing newline and a leading one so block breaks don't leave
@@ -482,11 +565,15 @@ class _FaceSpans {
 class _CardFaceState extends State<CardFace> {
   CardFace? _memoFace;
   double? _memoWidth;
+  RecallPalette? _memoPalette;
+  TextScaler? _memoScaler;
   Widget? _memo;
 
   @override
   Widget build(BuildContext context) {
     final face = widget;
+    final palette = context.palette;
+    final textScaler = MediaQuery.textScalerOf(context);
     if (face._usesSvgFallback) {
       return _SvgFace(svg: face.latexSvg!, style: face._readingStyle);
     }
@@ -500,10 +587,14 @@ class _CardFaceState extends State<CardFace> {
         if (memo != null &&
             memoFace != null &&
             _memoWidth == maxWidth &&
+            _memoPalette == palette &&
+            _memoScaler == textScaler &&
             face._rendersSameAs(memoFace)) {
           return memo;
         }
-        final built = face._buildRichText(maxWidth);
+        final built = face._buildRichText(maxWidth, palette, textScaler);
+        _memoPalette = palette;
+        _memoScaler = textScaler;
         _memoFace = face;
         _memoWidth = maxWidth;
         _memo = built;
@@ -511,30 +602,6 @@ class _CardFaceState extends State<CardFace> {
       },
     );
   }
-}
-
-/// Registers the Greek sans used by inline math. Loaded at start-up from the
-/// existing `assets/fonts/` folder instead of a pubspec `fonts:` entry, so the
-/// pinned benchmark manifest stays unchanged. If loading fails, Greek letters
-/// fall back to a system face; layout keeps the TeX metrics either way. A
-/// slow load (web) is capped so it cannot hold back the first screen.
-Future<void> loadRecallGreekMathFont() async {
-  try {
-    await (FontLoader('packages/flutter_math_fork/KaTeX_RecallGreekSans')
-          ..addFont(rootBundle.load('assets/fonts/NotoSans-Greek-Regular.ttf')))
-        .load()
-        .timeout(const Duration(seconds: 2));
-  } catch (_) {}
-}
-
-/// Flutter Math looks up metrics before choosing a glyph family. In 0.7.4,
-/// the Math-Italic table only adds lowercase Greek after SansSerif-Regular.
-/// Keep those TeX metrics for layout and draw the glyphs with Recall's sans.
-class _GreekSansFallback extends FontOptions {
-  const _GreekSansFallback() : super(fontFamily: 'RecallGreekSans');
-
-  @override
-  String get fontName => 'Math-Italic';
 }
 
 class _MathFragment extends StatelessWidget {
@@ -556,7 +623,6 @@ class _MathFragment extends StatelessWidget {
   });
 
   static final _operatorNameRe = RegExp(r'\\operatorname\{([^{}]+)\}');
-  static final _varphiRe = RegExp(r'\\varphi(?![a-zA-Z])');
   static final _leadingDisplayStyleRe = RegExp(r'^\s*\\displaystyle\s*');
   static final _sizedDelimiterRe = RegExp(
     r'\\(?:left|right)(?:\s*\.|(?=[\(\)\[\]\{\}\|\\]))',
@@ -606,37 +672,14 @@ class _MathFragment extends StatelessWidget {
     final mathStyle = (display || requestedDisplayStyle)
         ? MathStyle.display
         : MathStyle.text;
-    // Use sans faces for reading-weight math, including lowercase Greek.
-    final inline = mathStyle == MathStyle.text;
-    final inlineSize = (style.fontSize ?? HsType.reading.fontSize!) * 1.12;
-    final useReadingWeight =
-        inline &&
-        (style.fontWeight == null || style.fontWeight == FontWeight.normal) &&
-        !MediaQuery.boldTextOf(context);
-    if (useReadingWeight) {
-      // The bundled sans draws \phi and \varphi with the same outline. Keep
-      // \varphi on KaTeX's math italic (as before) so the two stay distinct:
-      // \mathit drops the sans fallback and falls back to KaTeX_Math.
-      normalizedExpression = normalizedExpression.replaceAll(
-        _varphiRe,
-        r'{\mathit{\varphi}}',
-      );
-    }
-    final inlineOptions = useReadingWeight
-        ? MathOptions(
-            style: mathStyle,
-            fontSize: inlineSize,
-            color: style.color ?? DefaultTextStyle.of(context).style.color!,
-            mathFontOptions: const FontOptions(
-              fontFamily: 'SansSerif',
-              fallback: [_GreekSansFallback()],
-            ),
-          )
-        : null;
+    // The book face and TeX's own letters were made for each other, so maths
+    // keeps its proper italics and Greek and only grows a touch to match.
+    final mathTextStyle = style.copyWith(
+      fontSize: (style.fontSize ?? 20) * RecallType.mathScale,
+    );
     Math buildMath(String source) => Math.tex(
       source,
-      options: inlineOptions,
-      textStyle: inline ? style.copyWith(fontSize: inlineSize) : style,
+      textStyle: mathTextStyle,
       // WidgetSpan already applies the paragraph's accessibility text scale.
       // Letting Math read MediaQuery here would apply that scale twice.
       textScaleFactor: 1,
@@ -855,28 +898,20 @@ class _BoundedMathPart extends StatelessWidget {
   );
 }
 
-/// The accent-tinted pill wrapping a cloze deletion — a placeholder (`[…]` /
-/// `[hint]`) when hidden, or the revealed answer when shown. Recall's yellow
-/// accent from the house kit at muted strength, per the design tokens.
-class _ClozePill extends StatelessWidget {
+/// The ruled line a missing word is written on, as in a workbook.
+class _ClozeLine extends StatelessWidget {
+  final Color color;
   final Widget child;
-  const _ClozePill({required this.child});
+  const _ClozeLine({required this.color, required this.child});
 
   @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(
-        horizontal: HsSpace.relatedLines,
-        vertical: HsSpace.grid,
-      ),
-      decoration: BoxDecoration(
-        color: HsColors.accentWash,
-        borderRadius: BorderRadius.circular(HsRadius.chip),
-        border: Border.all(color: HsColors.accent.withValues(alpha: 0.35)),
-      ),
-      child: child,
-    );
-  }
+  Widget build(BuildContext context) => DecoratedBox(
+    position: DecorationPosition.foreground,
+    decoration: BoxDecoration(
+      border: Border(bottom: BorderSide(color: color, width: 2.5)),
+    ),
+    child: child,
+  );
 }
 
 /// A note image. Relative Anki media shows the existing "media not synced"
@@ -928,22 +963,28 @@ class _ImageFragment extends StatelessWidget {
   }
 
   Widget _chip({required IconData icon, required String label}) {
+    return Builder(builder: (context) => _chipBody(context, icon, label));
+  }
+
+  Widget _chipBody(BuildContext context, IconData icon, String label) {
+    final palette = context.palette;
     return Container(
       padding: const EdgeInsets.symmetric(
         horizontal: HsSpace.relatedLines,
         vertical: HsSpace.grid,
       ),
       decoration: BoxDecoration(
-        color: HsColors.raised,
-        borderRadius: BorderRadius.circular(HsRadius.chip),
-        border: Border.all(color: HsColors.rule),
+        color: palette.key,
+        border: Border.all(color: palette.rule),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(icon, size: 14, color: HsColors.textMuted),
-          const SizedBox(width: HsSpace.grid),
-          Text(label, style: HsType.caption),
+          Icon(icon, size: 16, color: palette.soft),
+          const SizedBox(width: HsSpace.relatedLines),
+          Flexible(
+            child: Text(label, style: RecallType.ui(palette.soft, size: 14)),
+          ),
         ],
       ),
     );
@@ -999,7 +1040,7 @@ class _SvgFace extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final tint = style.color ?? HsColors.textPrimary;
+    final tint = style.color ?? context.palette.ink;
     final fallbackSize = HsType.section.fontSize!;
     final readableHeight =
         2.0 * math.max(fallbackSize, style.fontSize ?? fallbackSize);

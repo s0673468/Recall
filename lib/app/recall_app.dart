@@ -2,12 +2,15 @@ import 'package:flutter/material.dart';
 import 'package:house_style/house_style.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 
+import '../core/widgets/book/book_layout.dart';
 import '../core/widgets/recall_widget_bridge.dart';
 import '../features/auth/presentation/recall_sign_in_screen.dart';
-import '../core/widgets/recall_surfaces.dart';
 import '../features/review/presentation/widgets/card_image_scope.dart';
 import '../features/review/presentation/screens/primer_screen.dart';
 import '../navigation/app_shell.dart';
+import '../theme/recall_palette.dart';
+import '../theme/recall_theme.dart';
+import '../theme/recall_type.dart';
 import '../theme/ui_tokens.dart';
 import 'recall_dependencies.dart';
 
@@ -61,7 +64,8 @@ class _RecallBootstrapAppState extends State<RecallBootstrapApp> {
         return MaterialApp(
           title: recallAppName,
           debugShowCheckedModeBanner: false,
-          theme: buildHouseTheme(),
+          theme: buildRecallTheme(RecallPalette.day),
+          darkTheme: buildRecallTheme(RecallPalette.night),
           scrollBehavior: const AppScrollBehavior(),
           home: snapshot.hasError ? const _StartupError() : const _Loading(),
         );
@@ -96,7 +100,8 @@ class RecallApp extends StatelessWidget {
         key: ValueKey(owner()),
         title: recallAppName,
         debugShowCheckedModeBanner: false,
-        theme: buildHouseTheme(),
+        theme: buildRecallTheme(RecallPalette.day),
+        darkTheme: buildRecallTheme(RecallPalette.night),
         scrollBehavior: const AppScrollBehavior(),
         builder: (context, child) => CardImageScope(
           cache: store.cardImages,
@@ -159,26 +164,17 @@ class _RecallRootState extends State<_RecallRoot> {
   }
 }
 
+/// The moment before the book opens: the bare page, so the first card simply
+/// appears on it.
 class _Loading extends StatelessWidget {
   const _Loading();
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    body: Container(
-      decoration: const BoxDecoration(color: HsColors.canvas),
-      child: Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Text(recallAppName, style: HsType.pageTitle),
-            const SizedBox(height: HsSpace.titleToContent),
-            const SizedBox(
-              width: HsLayout.touchTarget * 4,
-              child: HouseLoadingSkeleton(label: 'Starting Recall'),
-            ),
-          ],
-        ),
-      ),
+  Widget build(BuildContext context) => Semantics(
+    label: 'Starting Recall',
+    child: ColoredBox(
+      color: context.palette.page,
+      child: const SizedBox.expand(),
     ),
   );
 }
@@ -188,27 +184,25 @@ class _StartupError extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.palette;
+    final margin = BookLayout.margin(context);
     return Scaffold(
-      body: Container(
-        decoration: const BoxDecoration(color: HsColors.canvas),
-        child: SafeArea(
-          child: Padding(
-            padding: EdgeInsets.all(recallPageMargin(context)),
-            child: Center(
-              child: SingleChildScrollView(
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 560),
-                  child: const RecallStatePanel(
-                    icon: Icons.error_outline,
-                    title: 'Recall failed to start',
-                    message:
-                        'Check your connection and restart Recall. Your offline '
-                        'study data has not been cleared.',
-                  ),
-                ),
-              ),
+      backgroundColor: palette.page,
+      body: SafeArea(
+        child: ListView(
+          padding: EdgeInsets.fromLTRB(margin, 72, margin, 40),
+          children: [
+            Text(
+              'Recall couldn’t start.',
+              style: RecallType.statement(palette.ink),
             ),
-          ),
+            const SizedBox(height: 28),
+            Text(
+              'Close it and open it again. Everything you studied offline is '
+              'still on this device.',
+              style: RecallType.note(palette),
+            ),
+          ],
         ),
       ),
     );

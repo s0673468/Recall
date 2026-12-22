@@ -1,0 +1,89 @@
+import 'package:flutter/material.dart';
+import 'package:house_style/house_style.dart';
+
+import '../../../theme/recall_palette.dart';
+
+/// The stacked edges of the pages on both sides of the open one. Pages move
+/// from the right to the left as the session goes, which is how a book tells
+/// you how far along you are: you feel it, you never read it.
+class PageEdges extends StatelessWidget {
+  const PageEdges({
+    super.key,
+    required this.done,
+    required this.left,
+    this.color,
+  });
+
+  /// Cards behind and still ahead in this session, the open one included.
+  final int done;
+  final int left;
+  final Color? color;
+
+  static const sheets = 9;
+
+  @override
+  Widget build(BuildContext context) {
+    final total = done + left;
+    final count = total < sheets ? total : sheets;
+    final read = total == 0 ? 0.0 : count * done / total;
+    return ExcludeSemantics(
+      child: TweenAnimationBuilder<double>(
+        tween: Tween(end: read),
+        duration: HouseMotion.duration(
+          context,
+          const Duration(milliseconds: 260),
+        ),
+        curve: Curves.easeOutCubic,
+        builder: (context, value, _) => CustomPaint(
+          painter: _EdgePainter(
+            read: value,
+            count: count,
+            color: color ?? context.palette.faint,
+          ),
+          size: Size.infinite,
+        ),
+      ),
+    );
+  }
+}
+
+class _EdgePainter extends CustomPainter {
+  const _EdgePainter({
+    required this.read,
+    required this.count,
+    required this.color,
+  });
+
+  final double read;
+  final int count;
+  final Color color;
+
+  static const _step = 2.5;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    void side(double sheets, bool right) {
+      for (var i = 0; i < sheets.ceil(); i++) {
+        final part = (sheets - i).clamp(0.0, 1.0);
+        // The outermost sheet sits lowest, like a block of pages fanned open.
+        final fromEdge = 1.5 + _step * i;
+        final x = right ? size.width - fromEdge : fromEdge;
+        final drop = 5.0 * (sheets - i);
+        canvas.drawLine(
+          Offset(x, drop),
+          Offset(x, size.height),
+          Paint()
+            ..color = color.withValues(alpha: color.a * .75 * part)
+            ..strokeWidth = .8,
+        );
+      }
+    }
+
+    side(read, false);
+    side(count - read, true);
+  }
+
+  @override
+  bool shouldRepaint(_EdgePainter old) =>
+      old.read != read || old.count != count || old.color != color;
+}

@@ -1,215 +1,97 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:house_style/house_style.dart';
 
-import '../../../../theme/ui_tokens.dart';
+import '../../../../core/widgets/book/book_layout.dart';
+import '../../../../core/widgets/book/foot_key.dart';
+import '../../../../core/widgets/book/running_head.dart';
+import '../../../../theme/recall_palette.dart';
+import '../../../../theme/recall_theme.dart';
+import '../../../../theme/recall_type.dart';
 import '../../application/page_feedback_service.dart';
 import '../../domain/primer_layout.dart';
 import '../../domain/stats_models.dart';
 import '../widgets/card_face.dart';
 
-/// Read-only concept primer rendered through the same HTML/LaTeX pipeline as a
-/// study card.
-class PrimerScreen extends StatelessWidget {
+/// One explainer, on its own page. The key back steps aside while you read on
+/// and returns when you scroll up or reach the end.
+class PrimerScreen extends StatefulWidget {
   final ConceptPage page;
   final List<ConceptNodeInfo> conceptNodes;
+
+  /// Opened from an answer, so the way back leads to that card.
+  final bool fromCard;
 
   const PrimerScreen({
     super.key,
     required this.page,
     required this.conceptNodes,
+    this.fromCard = false,
   });
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    backgroundColor: HsColors.canvas,
-    appBar: AppBar(
-      backgroundColor: HsColors.canvas,
-      foregroundColor: HsColors.textPrimary,
-      elevation: 0,
-      title: const Text('Read'),
-    ),
-    body: PrimerContent(page: page, conceptNodes: conceptNodes),
-  );
+  State<PrimerScreen> createState() => _PrimerScreenState();
 }
 
-/// The same independently scrolling primer used by routes and the Study pane.
-class PrimerContent extends StatelessWidget {
-  final ConceptPage page;
-  final List<ConceptNodeInfo> conceptNodes;
+class _PrimerScreenState extends State<PrimerScreen> {
+  bool _key = true;
 
-  const PrimerContent({
-    super.key,
-    required this.page,
-    required this.conceptNodes,
-  });
-
-  // Parser caches validate the body text as well as this stable identity, so
-  // an in-session refresh can never reuse an older primer revision.
-  /// One text block, drawn paragraph by paragraph so the blank line between
-  /// paragraphs shows as a gap (the card renderer folds it into one line
-  /// break). Display only: the page text is unchanged.
-  Widget _body(String html, String cacheKey, TextStyle style) {
-    final paragraphs = [
-      for (final paragraph in splitTopLevelParagraphs(html))
-        if (paragraph.trim().isNotEmpty) paragraph,
-    ];
-    Widget face(String text, String key) => CardFace(
-      html: text,
-      hasLatex: true,
-      revealCloze: true,
-      selectable: false,
-      textAlign: TextAlign.start,
-      cacheKey: key,
-      style: style,
-    );
-    if (paragraphs.length < 2) return face(html, cacheKey);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        for (final (index, paragraph) in paragraphs.indexed) ...[
-          if (index > 0) const SizedBox(height: (4 * HsSpace.grid)),
-          face(paragraph, '$cacheKey:p$index'),
-        ],
-      ],
-    );
+  bool _onScroll(ScrollNotification scroll) {
+    if (scroll is! ScrollUpdateNotification || scroll.depth != 0) return false;
+    final metrics = scroll.metrics;
+    final moved = scroll.scrollDelta ?? 0;
+    final key = metrics.extentAfter < 80 || metrics.extentBefore < 8
+        ? true
+        : moved.abs() < 1
+        ? _key
+        : moved < 0;
+    if (key != _key) setState(() => _key = key);
+    return false;
   }
-
-  Widget _figure(PrimerFigureBlock block) => Padding(
-    padding: const EdgeInsets.symmetric(vertical: (6 * HsSpace.grid)),
-    child: _PrimerFigure(
-      svg: block.figure.svg,
-      figureKey: ValueKey(
-        'recall_primer_extra_figure_${page.nodeId}_${block.index}',
-      ),
-    ),
-  );
 
   @override
   Widget build(BuildContext context) {
-    final blocks = layoutPrimerBody(
-      page.bodyHtml,
-      page.extraFigures,
-      sections: true,
-    );
-    final sections = [
-      for (final block in blocks)
-        if (block is PrimerTextBlock && block.heading != null) block,
-    ];
-    final targets = {
-      for (final section in sections) section.paragraphNumber!: GlobalKey(),
-    };
-    var textIndex = 0;
-    final bodyStyle = HsType.reading.copyWith(color: HsColors.textSecondary);
-
-    return ColoredBox(
-      color: HsColors.canvas,
-      child: SafeArea(
-        child: Align(
-          alignment: Alignment.topCenter,
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 720),
-            child: ListView(
-              key: PageStorageKey('recall_primer_scroll_${page.nodeId}'),
-              padding: EdgeInsets.all(recallPageMargin(context)),
-              // Keep section targets mounted so even a distant contents link
-              // can scroll directly to its heading.
+    final palette = context.palette;
+    const height = 64.0;
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: recallSystemBars(palette.page),
+      child: CallbackShortcuts(
+        bindings: {
+          const SingleActivator(LogicalKeyboardKey.escape): () =>
+              Navigator.maybePop(context),
+        },
+        child: Focus(
+          autofocus: true,
+          child: Scaffold(
+            backgroundColor: palette.page,
+            body: Stack(
+              fit: StackFit.expand,
               children: [
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Text(page.title, style: HsType.pushedTitle),
-                    if (sections.isNotEmpty) ...[
-                      const SizedBox(height: HsSpace.titleToContent),
-                      Wrap(
-                        key: const Key('recall_primer_contents'),
-                        spacing: HsSpace.relatedLines,
-                        children: [
-                          for (final section in sections)
-                            TextButton(
-                              onPressed: () {
-                                final target = targets[section.paragraphNumber]!
-                                    .currentContext;
-                                if (target != null) {
-                                  Scrollable.ensureVisible(
-                                    target,
-                                    duration: HouseMotion.duration(
-                                      context,
-                                      HsMotion.base,
-                                    ),
-                                  );
-                                }
-                              },
-                              child: Text(section.heading!),
-                            ),
-                        ],
-                      ),
-                    ],
-                    const SizedBox(height: HsSpace.betweenSections),
-                    KeyedSubtree(
-                      key: const Key('recall_primer_hero'),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          if (page.figureSvg case final figureSvg?)
-                            Padding(
-                              padding: const EdgeInsets.only(
-                                bottom: (6 * HsSpace.grid),
-                              ),
-                              child: _PrimerFigure(
-                                svg: figureSvg,
-                                figureKey: ValueKey(
-                                  'recall_primer_figure_${page.nodeId}',
-                                ),
-                              ),
-                            ),
-                          for (final block in blocks)
-                            if (block is PrimerFigureBlock)
-                              _figure(block)
-                            else if (block is PrimerTextBlock) ...[
-                              if (block.heading != null)
-                                Padding(
-                                  key: targets[block.paragraphNumber],
-                                  padding: const EdgeInsets.only(
-                                    top: (6 * HsSpace.grid),
-                                    bottom: (3 * HsSpace.grid),
-                                  ),
-                                  child: Semantics(
-                                    header: true,
-                                    child: Text(
-                                      block.heading!,
-                                      style: Theme.of(
-                                        context,
-                                      ).textTheme.titleLarge,
-                                    ),
-                                  ),
-                                ),
-                              _body(
-                                block.html,
-                                page.extraFigures.isEmpty && sections.isEmpty
-                                    ? 'primer:${page.nodeId}'
-                                    : 'primer:${page.nodeId}:${textIndex++}',
-                                bodyStyle,
-                              ),
-                            ],
-                        ],
-                      ),
+                NotificationListener<ScrollNotification>(
+                  onNotification: _onScroll,
+                  child: PrimerContent(
+                    page: widget.page,
+                    conceptNodes: widget.conceptNodes,
+                    foot: height,
+                  ),
+                ),
+                Align(
+                  alignment: Alignment.bottomCenter,
+                  child: AnimatedSlide(
+                    offset: Offset(0, _key ? 0 : 1),
+                    duration: HouseMotion.duration(
+                      context,
+                      const Duration(milliseconds: 180),
                     ),
-                    // Feedback follows the last paragraph, where reading ends.
-                    if (context
-                            .dependOnInheritedWidgetOfExactType<
-                              PrimerFeedbackScope
-                            >()
-                        case final scope?) ...[
-                      const SizedBox(height: (4 * HsSpace.grid)),
-                      _PageFeedback(
-                        key: ValueKey((scope.service, page.nodeId)),
-                        service: scope.service,
-                        node: page.nodeId,
-                      ),
-                    ],
-                    const SizedBox(height: HsSpace.betweenSections),
-                  ],
+                    curve: Curves.easeOutCubic,
+                    child: FootKey(
+                      key: const Key('recall_primer_back'),
+                      label: widget.fromCard ? 'Back to the card' : 'Back',
+                      height: height,
+                      onPressed: () => Navigator.maybePop(context),
+                    ),
+                  ),
                 ),
               ],
             ),
@@ -220,11 +102,225 @@ class PrimerContent extends StatelessWidget {
   }
 }
 
-/// A primer figure. The scroll view gives no height bound, and an unbounded
-/// SvgPicture asserts in layout — pin the figure to the spec's ~600x360 canvas
-/// ratio and let BoxFit.contain letterbox any other aspect, so it always fits
-/// the screen width. Tapping it opens it large with pinch-zoom; Back closes
-/// it. Markup that fails to parse renders nothing instead of breaking the page.
+/// The explainer itself, rendered through the same HTML/LaTeX pipeline as a
+/// study card. Shared by the full page and the page facing a card.
+class PrimerContent extends StatelessWidget {
+  final ConceptPage page;
+  final List<ConceptNodeInfo> conceptNodes;
+  final ScrollController? controller;
+
+  /// Lies beside the open card, under its running head.
+  final bool facing;
+  final VoidCallback? onClose;
+
+  /// Height kept free at the end for a key that floats over the page.
+  final double foot;
+
+  const PrimerContent({
+    super.key,
+    required this.page,
+    required this.conceptNodes,
+    this.controller,
+    this.facing = false,
+    this.onClose,
+    this.foot = 0,
+  });
+
+  // Parser caches validate the body text as well as this stable identity, so
+  // an in-session refresh can never reuse an older primer revision.
+  /// One text block, drawn paragraph by paragraph so the blank line between
+  /// paragraphs shows as a gap (the card renderer folds it into one line
+  /// break). Display only: the page text is unchanged.
+  Widget _body(String html, String cacheKey, TextStyle style) {
+    final paragraphs = [
+      for (final paragraph in splitTopLevelParagraphs(html))
+        if (paragraph.trim() case final text when text.isNotEmpty) text,
+    ];
+    Widget face(String text, String key) => CardFace(
+      html: text,
+      hasLatex: true,
+      revealCloze: true,
+      selectable: false,
+      textAlign: TextAlign.start,
+      cacheKey: key,
+      style: style,
+    );
+    if (paragraphs.length < 2) {
+      return face(paragraphs.firstOrNull ?? html, cacheKey);
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (final (index, paragraph) in paragraphs.indexed) ...[
+          if (index > 0) SizedBox(height: style.fontSize! * .8),
+          face(paragraph, '$cacheKey:p$index'),
+        ],
+      ],
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    final blocks = layoutPrimerBody(
+      page.bodyHtml,
+      page.extraFigures,
+      sections: true,
+    );
+    final sectioned = blocks.any(
+      (block) => block is PrimerTextBlock && block.heading != null,
+    );
+    final margin = BookLayout.margin(context);
+    final sink = facing ? BookLayout.sink(context) : 28.0;
+    final feedback = context
+        .dependOnInheritedWidgetOfExactType<PrimerFeedbackScope>();
+    var text = 0;
+    final children = <Widget>[
+      Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(
+            child: Semantics(
+              header: true,
+              child: Text(page.title, style: RecallType.title(palette)),
+            ),
+          ),
+          if (onClose != null)
+            Transform.translate(
+              offset: const Offset(10, -4),
+              child: HeadAction(
+                key: const Key('recall_primer_close'),
+                label: 'Close',
+                onPressed: onClose,
+              ),
+            ),
+        ],
+      ),
+      const SizedBox(height: 24),
+      if (page.figureSvg case final svg?)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 28),
+          child: _PrimerFigure(
+            svg: svg,
+            figureKey: ValueKey('recall_primer_figure_${page.nodeId}'),
+          ),
+        ),
+      for (final block in blocks)
+        if (block is PrimerFigureBlock)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 28),
+            child: _PrimerFigure(
+              svg: block.figure.svg,
+              figureKey: ValueKey(
+                'recall_primer_extra_figure_${page.nodeId}_${block.index}',
+              ),
+            ),
+          )
+        else if (block is PrimerTextBlock) ...[
+          // The opening line is set larger, which says "in short" by itself.
+          if (block.heading case final heading?
+              when !(text == 0 && heading == 'In short'))
+            Padding(
+              padding: EdgeInsets.only(top: text == 0 ? 0 : 36, bottom: 10),
+              child: Semantics(
+                header: true,
+                child: Text(heading, style: RecallType.heading(palette)),
+              ),
+            ),
+          _body(
+            block.html,
+            page.extraFigures.isEmpty && !sectioned
+                ? 'primer:${page.nodeId}'
+                : 'primer:${page.nodeId}:$text',
+            text++ == 0 && block.heading == 'In short'
+                ? RecallType.lede(palette)
+                : RecallType.body(palette),
+          ),
+        ],
+      // Feedback follows the last paragraph, where reading ends.
+      if (feedback != null) ...[
+        const SizedBox(height: 40),
+        _PageFeedback(
+          key: ValueKey((feedback.service, page.nodeId)),
+          service: feedback.service,
+          node: page.nodeId,
+        ),
+      ],
+    ];
+    final view = MediaQuery.viewPaddingOf(context);
+    final pad = facing
+        ? EdgeInsets.fromLTRB(BookLayout.gutter(context), sink, margin, 40)
+        : EdgeInsets.fromLTRB(0, view.top + sink, 0, view.bottom + foot + 40);
+    return ColoredBox(
+      color: palette.page,
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          // The text keeps a book's measure; the whole width still scrolls.
+          final side = facing
+              ? 0.0
+              : ((constraints.maxWidth - 620) / 2).clamp(
+                  margin < 48 ? margin : 48.0,
+                  double.infinity,
+                );
+          return Scrollbar(
+            controller: controller,
+            child: SingleChildScrollView(
+              key: PageStorageKey('recall_primer_scroll_${page.nodeId}'),
+              controller: controller,
+              padding: pad + EdgeInsets.symmetric(horizontal: side),
+              child: KeyedSubtree(
+                key: const Key('recall_primer_hero'),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: children,
+                ),
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
+
+/// Redraws a figure's five fixed colours in this page's strength.
+class _FigureInk extends ColorMapper {
+  const _FigureInk(this.colors);
+  final Map<Color, Color> colors;
+
+  @override
+  Color substitute(
+    String? id,
+    String elementName,
+    String attributeName,
+    Color color,
+  ) => colors[color.withValues(alpha: 1)]?.withValues(alpha: color.a) ?? color;
+
+  @override
+  bool operator ==(Object other) =>
+      other is _FigureInk && identical(other.colors, colors);
+
+  @override
+  int get hashCode => identityHashCode(colors);
+}
+
+final _viewBox = RegExp(
+  r'viewBox\s*=\s*"\s*[-\d.]+[\s,]+[-\d.]+[\s,]+([\d.]+)[\s,]+([\d.]+)',
+);
+
+/// The figure's own shape, or the usual canvas when it does not say. Bounded,
+/// because an unbounded SvgPicture asserts in layout.
+double _figureRatio(String svg) {
+  final box = _viewBox.firstMatch(svg);
+  final width = double.tryParse(box?.group(1) ?? '') ?? 0;
+  final height = double.tryParse(box?.group(2) ?? '') ?? 0;
+  if (width <= 0 || height <= 0) return 600 / 360;
+  return (width / height).clamp(.6, 4.0);
+}
+
+/// A figure drawn straight on the page. Tapping it opens it large with
+/// pinch-zoom; Back closes it. Markup that fails to parse renders nothing
+/// instead of breaking the page.
 class _PrimerFigure extends StatelessWidget {
   final String svg;
   final Key figureKey;
@@ -241,11 +337,12 @@ class _PrimerFigure extends StatelessWidget {
         MaterialPageRoute<void>(builder: (_) => FigureZoomScreen(svg: svg)),
       ),
       child: AspectRatio(
-        aspectRatio: 600 / 360,
+        aspectRatio: _figureRatio(svg),
         child: SvgPicture.string(
           svg,
           key: figureKey,
           fit: BoxFit.contain,
+          colorMapper: _FigureInk(context.palette.figure),
           errorBuilder: (_, _, _) => const SizedBox.shrink(),
         ),
       ),
@@ -260,28 +357,41 @@ class FigureZoomScreen extends StatelessWidget {
   const FigureZoomScreen({super.key, required this.svg});
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    backgroundColor: HsColors.canvas,
-    appBar: AppBar(
-      backgroundColor: HsColors.canvas,
-      foregroundColor: HsColors.textPrimary,
-      elevation: 0,
-      title: const Text('Figure'),
-    ),
-    body: SafeArea(
-      child: InteractiveViewer(
-        key: const Key('recall_figure_zoom'),
-        maxScale: 5,
-        child: SizedBox.expand(
-          child: SvgPicture.string(
-            svg,
-            fit: BoxFit.contain,
-            errorBuilder: (_, _, _) => const SizedBox.shrink(),
-          ),
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: recallSystemBars(palette.page),
+      child: Scaffold(
+        backgroundColor: palette.page,
+        body: Column(
+          children: [
+            Expanded(
+              child: SafeArea(
+                bottom: false,
+                child: InteractiveViewer(
+                  key: const Key('recall_figure_zoom'),
+                  maxScale: 5,
+                  child: SizedBox.expand(
+                    child: SvgPicture.string(
+                      svg,
+                      fit: BoxFit.contain,
+                      colorMapper: _FigureInk(palette.figure),
+                      errorBuilder: (_, _, _) => const SizedBox.shrink(),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            FootKey(
+              label: 'Back',
+              height: 64,
+              onPressed: () => Navigator.maybePop(context),
+            ),
+          ],
         ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 class PrimerFeedbackScope extends InheritedWidget {
@@ -336,65 +446,65 @@ class _PageFeedbackState extends State<_PageFeedback> {
   );
 
   Widget _controls(BuildContext context) {
+    final palette = context.palette;
     final reason = widget.service.reason(widget.node);
     final enabled = widget.service.enabled(widget.node);
     final flag = reasons[reason];
-    Widget button(
-      String label,
-      IconData icon,
-      bool selected,
-      VoidCallback tap,
-    ) => Semantics(
+    Widget word(String label, bool selected, VoidCallback tap) => Semantics(
       selected: selected,
-      child: TextButton.icon(
+      child: TextButton(
         style: TextButton.styleFrom(
           minimumSize: const Size(48, 48),
-          foregroundColor: selected ? HsColors.accent : HsColors.textSecondary,
-          backgroundColor: selected ? HsColors.accentWash : null,
+          padding: const EdgeInsets.symmetric(horizontal: 10),
+          foregroundColor: selected ? palette.ink : palette.soft,
         ),
         onPressed: enabled ? tap : null,
-        icon: Icon(icon, size: 18),
-        label: Text(label),
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            border: Border(
+              bottom: BorderSide(
+                color: selected ? palette.accent : Colors.transparent,
+                width: 2,
+              ),
+            ),
+          ),
+          child: Text(label),
+        ),
       ),
     );
-    return Padding(
-      padding: const EdgeInsets.only(top: 2 * HsSpace.grid),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Wrap(
-            spacing: HsSpace.grid,
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        ColoredBox(color: palette.rule, child: const SizedBox(height: 1)),
+        const SizedBox(height: 8),
+        Transform.translate(
+          offset: const Offset(-10, 0),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              button(
-                'Helpful',
-                Icons.thumb_up_outlined,
-                reason == 'helpful',
-                () => choose('helpful'),
+              Wrap(
+                children: [
+                  word('Helpful', reason == 'helpful', () => choose('helpful')),
+                  word(flag ?? 'Flag', flag != null || choosing, () {
+                    if (flag != null) {
+                      choose(reason!);
+                    } else {
+                      setState(() => choosing = !choosing);
+                    }
+                  }),
+                ],
               ),
-              button(flag ?? 'Flag', Icons.flag_outlined, flag != null, () {
-                if (flag != null) {
-                  choose(reason!);
-                } else {
-                  setState(() => choosing = !choosing);
-                }
-              }),
+              if (choosing && enabled)
+                Wrap(
+                  children: [
+                    for (final item in reasons.entries)
+                      word(item.value, false, () => choose(item.key)),
+                  ],
+                ),
             ],
           ),
-          if (choosing && enabled)
-            Wrap(
-              children: [
-                for (final item in reasons.entries)
-                  TextButton(
-                    style: TextButton.styleFrom(
-                      minimumSize: const Size(48, 48),
-                    ),
-                    onPressed: enabled ? () => choose(item.key) : null,
-                    child: Text(item.value),
-                  ),
-              ],
-            ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 }
