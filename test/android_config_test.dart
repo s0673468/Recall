@@ -323,6 +323,14 @@ void main() {
       ),
     );
 
+    // The opening waits for the launch screen through the family's own plugin.
+    // Android keeps only one listener, so a second one here would silence it.
+    expect(
+      mainActivitySource,
+      contains('plugins.add(house.style.HouseStylePlugin())'),
+    );
+    expect(mainActivitySource, isNot(contains('setOnExitAnimationListener')));
+
     final backgroundRegistrationBlock = section(
       'backgroundSyncChannel = MethodChannel('
           'messenger, RecallContracts.backgroundSyncChannel)',
