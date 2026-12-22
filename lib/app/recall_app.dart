@@ -14,7 +14,6 @@ import '../theme/recall_palette.dart';
 import '../theme/recall_theme.dart';
 import '../theme/recall_type.dart';
 import '../theme/ui_tokens.dart';
-import 'launch_picture.dart';
 import 'recall_dependencies.dart';
 
 typedef RecallDependenciesLoader = Future<RecallDependencies> Function();
@@ -23,27 +22,30 @@ typedef RecallDependenciesLoader = Future<RecallDependencies> Function();
 /// so the letter on it becomes the name without a blink in between.
 void runRecall([RecallDependenciesLoader loader = RecallDependencies.create]) {
   final binding = WidgetsFlutterBinding.ensureInitialized()..deferFirstFrame();
-  final launch = LaunchPicture();
+  final prepared = HouseOpening.prepare();
+  var late = false;
   final ready = loader().then((dependencies) async {
-    await launch.known;
+    await prepared;
     return dependencies;
   });
   // A start that takes this long, or fails, has its own page to show.
   ready
       .then<void>((_) {}, onError: (_) {})
-      .timeout(const Duration(seconds: 3), onTimeout: launch.missed)
+      .timeout(const Duration(seconds: 3), onTimeout: () => late = true)
       .whenComplete(binding.allowFirstFrame);
-  runApp(RecallBootstrapApp(loader: () => ready, launch: launch));
+  runApp(RecallBootstrapApp(loader: () => ready, opens: () => !late));
 }
 
 class RecallBootstrapApp extends StatefulWidget {
   final RecallDependenciesLoader loader;
-  final LaunchPicture? launch;
+
+  /// Whether the page may still open with the letter, asked once it is ready.
+  final ValueGetter<bool>? opens;
 
   const RecallBootstrapApp({
     super.key,
     this.loader = RecallDependencies.create,
-    this.launch,
+    this.opens,
   });
 
   @override
@@ -81,7 +83,10 @@ class _RecallBootstrapAppState extends State<RecallBootstrapApp> {
       future: _future,
       builder: (context, snapshot) {
         if (snapshot.hasData) {
-          return RecallApp(dependencies: snapshot.data!, launch: widget.launch);
+          return RecallApp(
+            dependencies: snapshot.data!,
+            opens: widget.opens?.call() ?? true,
+          );
         }
         return MaterialApp(
           title: recallAppName,
@@ -97,9 +102,9 @@ class _RecallBootstrapAppState extends State<RecallBootstrapApp> {
 
 class RecallApp extends StatelessWidget {
   final RecallDependencies dependencies;
-  final LaunchPicture? launch;
+  final bool opens;
 
-  const RecallApp({super.key, required this.dependencies, this.launch});
+  const RecallApp({super.key, required this.dependencies, this.opens = true});
 
   @override
   Widget build(BuildContext context) {
@@ -124,8 +129,9 @@ class RecallApp extends StatelessWidget {
         debugShowCheckedModeBanner: false,
         theme: buildRecallTheme(RecallPalette.night),
         scrollBehavior: const RecallScroll(),
-        builder: (context, child) => RecallOpening(
-          launch: launch,
+        builder: (context, child) => HouseOpening(
+          name: recallAppName,
+          enabled: opens,
           child: CardImageScope(
             cache: store.cardImages,
             owner: imageOwner(),

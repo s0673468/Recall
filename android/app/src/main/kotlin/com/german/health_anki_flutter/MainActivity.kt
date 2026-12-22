@@ -2,7 +2,6 @@ package com.german.health_anki_flutter
 
 import android.Manifest
 import android.content.Context
-import android.content.Intent
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
@@ -28,33 +27,13 @@ class MainActivity : FlutterActivity() {
     private var reviewEngineLocks: ReviewEngineLocks? = null
     private val reviewUploadSchedule by lazy { ReviewUploadSchedule(applicationContext) }
 
-    private val launchPicture = LaunchPicture()
-
     override fun onCreate(savedInstanceState: Bundle?) {
-        launchPicture.fromIcon =
-            savedInstanceState == null && intent.action == Intent.ACTION_MAIN
         super.onCreate(savedInstanceState)
         // With a keyboard Android would lay a grey film over the whole page,
         // to say that it has the focus. The page shows where the focus is.
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             findViewById<View>(FLUTTER_VIEW_ID)?.defaultFocusHighlightEnabled = false
         }
-        // The page draws the launch screen's letter itself from its first frame
-        // on, so the system's copy goes at once instead of fading over it.
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            splashScreen.setOnExitAnimationListener {
-                it.remove()
-                launchPicture.leave()
-            }
-        }
-    }
-
-    override fun onFlutterUiDisplayed() {
-        super.onFlutterUiDisplayed()
-        // Before Android 12 the copy goes with the first frame. After it, not
-        // every way of starting has one, and then nobody says that it left.
-        val patience = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) 1000L else 0L
-        window.decorView.postDelayed(launchPicture::leave, patience)
     }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
@@ -64,8 +43,6 @@ class MainActivity : FlutterActivity() {
         reviewEngineLocks = locks
         flutterEngine.plugins.add(locks)
         val messenger = flutterEngine.dartExecutor.binaryMessenger
-        MethodChannel(messenger, RecallContracts.launchChannel)
-            .setMethodCallHandler(launchPicture::handle)
         MethodChannel(messenger, RecallContracts.cardImageCacheChannel)
             .setMethodCallHandler { call, result ->
                 when (call.method) {
@@ -197,6 +174,7 @@ class MainActivity : FlutterActivity() {
         flutterEngine.plugins.add(com.it_nomads.fluttersecurestorage.FlutterSecureStoragePlugin())
         flutterEngine.plugins.add(io.flutter.plugins.sharedpreferences.SharedPreferencesPlugin())
         flutterEngine.plugins.add(io.flutter.plugins.urllauncher.UrlLauncherPlugin())
+        flutterEngine.plugins.add(house.style.HouseStylePlugin())
     }
 
     private fun requestNotificationPermission(result: MethodChannel.Result) {

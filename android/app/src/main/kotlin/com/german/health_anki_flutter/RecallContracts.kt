@@ -19,7 +19,6 @@ object RecallContracts {
     const val cardImageCacheChannel = "com.german.ankiReview/cardImageCache"
     const val operationalDiagnosticsChannel =
         "com.german.ankiReview/operationalDiagnostics"
-    const val launchChannel = "com.german.ankiReview/launch"
     const val studyUri = "recall://study"
 
     fun reminderSettings(arguments: Any?): RecallReminderSettings? {
