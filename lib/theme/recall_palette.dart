@@ -44,9 +44,9 @@ class RecallPalette extends ThemeExtension<RecallPalette> {
   final Color accentDown;
   final Color onAccent;
 
-  /// The coloured sheet at the back of the book, where a session ends. By day
-  /// it is yellow with ink on it; by night the two change places, because the
-  /// last thing before sleep should not be a bright screen.
+  /// The sheet at the back of the book, where a session ends. By day it is
+  /// yellow with ink on it. By night it is the same dark page with yellow
+  /// letters, because the last thing before sleep should not be bright.
   final Color endpaper;
   final Color endpaperKey;
   final Color onEndpaper;
@@ -93,13 +93,13 @@ class RecallPalette extends ThemeExtension<RecallPalette> {
     rule: Color(0xFF313237),
     key: Color(0xFF1E1F23),
     keyDown: Color(0xFF2A2B30),
-    accent: Color(0xFFE8C139),
-    accentDown: Color(0xFFD9B32B),
+    accent: Color(0xFFCBA63C),
+    accentDown: Color(0xFFB8952F),
     onAccent: Color(0xFF131416),
-    endpaper: Color(0xFF2D250C),
-    endpaperKey: Color(0xFF3B3112),
-    onEndpaper: Color(0xFFF0C93B),
-    onEndpaperSoft: Color(0xFFBFA244),
+    endpaper: Color(0xFF131416),
+    endpaperKey: Color(0xFF1E1F23),
+    onEndpaper: Color(0xFFE6C04A),
+    onEndpaperSoft: Color(0xFFA9A7A1),
     warning: Color(0xFFE59A80),
     figure: {},
   );

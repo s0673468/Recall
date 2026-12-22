@@ -398,12 +398,13 @@ class _StudyScreenState extends State<StudyScreen> {
                   putBack: _putBack,
                   child: page,
                 ),
-                IgnorePointer(
-                  child: PageEdges(
-                    done: s.reviewedThisSession,
-                    left: s.remaining,
+                if (spread)
+                  IgnorePointer(
+                    child: PageEdges(
+                      done: s.reviewedThisSession,
+                      left: s.remaining,
+                    ),
                   ),
-                ),
                 if (notice != null)
                   Positioned(
                     left: 0,
@@ -825,18 +826,8 @@ class _Statement extends StatelessWidget {
           children: [
             SafeArea(left: false, right: false, bottom: false, child: head),
             Expanded(
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  // Every page is behind him now.
-                  if (endpaper)
-                    PageEdges(
-                      done: PageEdges.sheets,
-                      left: 0,
-                      color: palette.onEndpaper.withValues(alpha: .45),
-                    ),
-                  if (spread)
-                    Row(
+              child: spread
+                  ? Row(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         Expanded(
@@ -866,8 +857,7 @@ class _Statement extends StatelessWidget {
                         ),
                       ],
                     )
-                  else
-                    ListView(
+                  : ListView(
                       padding: EdgeInsets.fromLTRB(margin, sink, margin, 40),
                       children: [
                         statement,
@@ -875,8 +865,6 @@ class _Statement extends StatelessWidget {
                         ...children,
                       ],
                     ),
-                ],
-              ),
             ),
             SizedBox(width: double.infinity, child: foot),
           ],

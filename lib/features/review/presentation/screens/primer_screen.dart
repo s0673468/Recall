@@ -207,10 +207,11 @@ class PrimerContent extends StatelessWidget {
             ),
         ],
       ),
-      const SizedBox(height: 24),
+      // Figures bring their own air at the top, so the title stays close.
+      SizedBox(height: page.figureSvg == null ? 20 : 4),
       if (page.figureSvg case final svg?)
         Padding(
-          padding: const EdgeInsets.only(bottom: 28),
+          padding: const EdgeInsets.only(bottom: 24),
           child: _PrimerFigure(
             svg: svg,
             figureKey: ValueKey('recall_primer_figure_${page.nodeId}'),

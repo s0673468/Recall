@@ -3,23 +3,18 @@ import 'package:house_style/house_style.dart';
 
 import '../../../theme/recall_palette.dart';
 
-/// The stacked edges of the pages on both sides of the open one. Pages move
-/// from the right to the left as the session goes, which is how a book tells
-/// you how far along you are: you feel it, you never read it.
+/// A few soft page edges on both sides of an open spread. They move from the
+/// right to the left as the session goes, which is how a book tells you how
+/// far along you are: you feel it, you never read it. A single page on a phone
+/// has no room for them beside its text, so it goes without.
 class PageEdges extends StatelessWidget {
-  const PageEdges({
-    super.key,
-    required this.done,
-    required this.left,
-    this.color,
-  });
+  const PageEdges({super.key, required this.done, required this.left});
 
   /// Cards behind and still ahead in this session, the open one included.
   final int done;
   final int left;
-  final Color? color;
 
-  static const sheets = 9;
+  static const sheets = 5;
 
   @override
   Widget build(BuildContext context) {
@@ -38,7 +33,7 @@ class PageEdges extends StatelessWidget {
           painter: _EdgePainter(
             read: value,
             count: count,
-            color: color ?? context.palette.faint,
+            color: context.palette.faint,
           ),
           size: Size.infinite,
         ),
@@ -58,7 +53,7 @@ class _EdgePainter extends CustomPainter {
   final int count;
   final Color color;
 
-  static const _step = 2.5;
+  static const _step = 4.0;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -66,14 +61,14 @@ class _EdgePainter extends CustomPainter {
       for (var i = 0; i < sheets.ceil(); i++) {
         final part = (sheets - i).clamp(0.0, 1.0);
         // The outermost sheet sits lowest, like a block of pages fanned open.
-        final fromEdge = 1.5 + _step * i;
+        final fromEdge = 3 + _step * i;
         final x = right ? size.width - fromEdge : fromEdge;
-        final drop = 5.0 * (sheets - i);
+        final drop = 7.0 * (sheets - i);
         canvas.drawLine(
           Offset(x, drop),
           Offset(x, size.height),
           Paint()
-            ..color = color.withValues(alpha: color.a * .75 * part)
+            ..color = color.withValues(alpha: color.a * .6 * part)
             ..strokeWidth = .8,
         );
       }
