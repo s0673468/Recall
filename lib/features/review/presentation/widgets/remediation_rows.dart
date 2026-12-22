@@ -73,8 +73,11 @@ class _RemediationSectionState extends State<RemediationSection> {
     await Navigator.of(context).push(
       buildRecallPageRoute<void>(
         nativeIos: recallRunsAsNativeIos(),
-        builder: (_) =>
-            PrimerScreen(page: page, conceptNodes: data.conceptNodes),
+        builder: (_) => PrimerScreen(
+          page: page,
+          conceptNodes: data.conceptNodes,
+          tryIt: true,
+        ),
       ),
     );
   }

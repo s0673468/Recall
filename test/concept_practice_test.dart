@@ -9,6 +9,7 @@ import 'package:health_anki_flutter/features/review/data/models.dart';
 import 'package:health_anki_flutter/features/review/domain/stats_models.dart';
 import 'package:health_anki_flutter/features/review/presentation/screens/primer_screen.dart';
 import 'package:health_anki_flutter/features/review/presentation/widgets/card_face.dart';
+import 'package:health_anki_flutter/features/review/presentation/widgets/remediation_rows.dart';
 import 'package:health_anki_flutter/features/review/presentation/widgets/try_it.dart';
 import 'package:health_anki_flutter/theme/recall_palette.dart';
 import 'package:health_anki_flutter/theme/recall_theme.dart';
@@ -256,6 +257,36 @@ void main() {
     ) async {
       await read(tester, practiceApi(), tryIt: false);
       expect(find.byType(TryIt), findsNothing);
+    });
+
+    testWidgets('waits behind what the end of a session says to reread', (
+      tester,
+    ) async {
+      final api = practiceApi();
+      final controller = await practiceController(api);
+      await controller.store.enqueueRemediation(['a']);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildRecallTheme(RecallPalette.night),
+          builder: (context, child) => PracticeScope(
+            controller: controller,
+            api: api,
+            clock: () => now,
+            child: child!,
+          ),
+          home: Scaffold(
+            body: RemediationSection(
+              api: api,
+              store: controller.store,
+              revision: 0,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Reading a'));
+      await tester.pumpAndSettle();
+      expect(find.text('Try it'), findsOneWidget);
     });
 
     testWidgets('a topic without missed cards ends with its last line', (
