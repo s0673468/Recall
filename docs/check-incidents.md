@@ -5,7 +5,7 @@ item after 90 days without a matching change. The normal exact-head gate stays.
 
 | Change trigger | Check | Incident |
 |---|---|---|
-| Note-tag paging or cursor comparisons | `test/recall_api_list_feedback_test.dart`, `tools/recall_sync/tests/test_concept_pagination.py` | #208: database collations could skip note tags (2026-11-13). |
+| Note-tag paging or cursor comparisons | `test/recall_api_stats_pagination_test.dart`, `tools/recall_sync/tests/test_concept_pagination.py` | #208: database collations could skip note tags (2026-11-13). |
 | Study Undo or save ordering | `test/study_review_stability_test.dart`, `test/study_card_handoff_test.dart` | #199: Android Undo and card transitions broke (2026-10-26). |
 | Daily done count / receipt merge | `test/daily_review_count_test.dart`, `test/daily_review_batch_receipt_test.dart` | #184: saved daily counts must survive reload and agree with Hub (2026-10-24). |
 | Owner migration, sign-out, account switch or secure storage | owner-migration tests, `test/signout_isolation_test.dart`, `test/widget_owner_switch_test.dart` | #171/#190: delayed actions and account switches could expose stale state. |

@@ -18,17 +18,13 @@ AREA_PATHS = {
         REVIEW + "domain/inline_html.dart", WIDGETS + "card_face.dart",
     ),
     "reading": (
-        SCREENS + "primer_library_screen.dart", SCREENS + "primer_screen.dart",
-        SCREENS + "read_screen.dart", WIDGETS + "desktop_reading_pane.dart",
-        WIDGETS + "study_reading_action.dart", REVIEW + "domain/primer_layout.dart",
+        SCREENS + "primer_screen.dart", SCREENS + "read_screen.dart",
+        SCREENS + "card_page_screen.dart", WIDGETS + "study_reading_action.dart",
+        REVIEW + "domain/primer_layout.dart",
     ),
-    "study": (SCREENS + "study_screen.dart", WIDGETS + "rating_bar.dart"),
-    "deck browsing": (SCREENS + "decks_screen.dart", SCREENS + "card_search_screen.dart"),
-    "stats": (
-        SCREENS + "stats_screen.dart", WIDGETS + "concept_retention_panel.dart",
-        WIDGETS + "due_forecast_chart.dart", WIDGETS + "retention_panel.dart",
-        WIDGETS + "review_heatmap.dart", WIDGETS + "stats_chart_styles.dart",
-    ),
+    "study": (SCREENS + "study_screen.dart", WIDGETS + "study_pad.dart"),
+    "deck browsing": (SCREENS + "decks_screen.dart",),
+    "stats": (SCREENS + "stats_screen.dart", WIDGETS + "memory_chart.dart"),
     "settings": ("lib/features/settings/presentation/screens/settings_screen.dart",),
 }
 
@@ -40,7 +36,6 @@ SCOPED_TESTS = {
     "test/study_math_cloze_regression_test.dart": {"card rendering", "study"},
     "test/concept_primer_extra_figures_test.dart": {"reading", "card rendering"},
     "test/concept_primer_test.dart": {"reading", "card rendering"},
-    "test/reading_library_polish_test.dart": {"reading"},
 }
 
 
