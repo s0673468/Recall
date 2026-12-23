@@ -725,6 +725,7 @@ Future<RecallDependencies> createSanitizedAcceptanceDependencies({
   StudyReminderPlatform? reminderPlatform,
   SanitizedRecallDataset? library,
   Duration reviewSyncDelay = Duration.zero,
+  int reviewUndoLimit = 1,
 }) async {
   // This separate acceptance entrypoint must never hydrate or mutate ordinary
   // app preferences from the localhost origin.
@@ -758,6 +759,7 @@ Future<RecallDependencies> createSanitizedAcceptanceDependencies({
     prefs: prefs,
     clock: () => dataset.now,
     reviewSyncDelay: reviewSyncDelay,
+    reviewUndoLimit: reviewUndoLimit,
     withDueChange: reminderPlatform == null ? null : reminder.withDueChange,
     beforeSessionLoad: () async {
       final owner = api.currentUser;

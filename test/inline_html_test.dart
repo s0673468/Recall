@@ -87,6 +87,15 @@ void main() {
       expect(_styleOf(nodes, 'Freezes').bold, isFalse);
     });
 
+    test('an empty first cell leaves its row on its own line', () {
+      final nodes = parseInlineHtml(
+        '<p>Compare</p><table><tr><th></th><th>L1</th><th>L2</th></tr>'
+        '<tr><td>Sparse</td><td>yes</td><td></td></tr>'
+        '<tr><td> </td><td>often</td><td>never</td></tr></table>',
+      );
+      expect(_plain(nodes), 'Compare\nL1 · L2\nSparse · yes · \noften · never');
+    });
+
     test('a cloze that splits a table keeps its cells apart', () {
       // The renderer parses what stands before and after a cloze on its own.
       final after = parseInlineHtml(

@@ -18,6 +18,7 @@ Future<void> main() async {
       scenario: AcceptanceScenario.rich,
       now: now,
       reviewSyncDelay: ReviewController.interactiveReviewSyncDelay,
+      reviewUndoLimit: ReviewController.interactiveReviewUndoLimit,
       library: demoLibrary(now: now, due: 40),
     ),
   );

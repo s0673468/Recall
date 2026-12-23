@@ -377,6 +377,8 @@ List<InlineHtmlNode> parseInlineHtml(String html, {bool trimEdges = true}) {
   // Table rows become lines and cells are told apart by a dot. A cloze splits
   // the markup anywhere, so one closed cell is enough to know a row has begun.
   var cells = false;
+  // Where the row being read starts. Before any row tag it started earlier.
+  var row = -1;
   // Nothing of the next cell or row yet, only the markup's own spaces.
   var between = false;
 
@@ -458,11 +460,13 @@ List<InlineHtmlNode> parseInlineHtml(String html, {bool trimEdges = true}) {
         addBreak();
         between = true;
         cells = false;
+        row = out.length;
       case 'td' || 'th':
         if (closing) {
           if (tag == 'th') _pop(stack, tag);
         } else {
-          if (cells) {
+          // An empty first cell leaves nothing to tell the next one apart from.
+          if (cells && out.length > row) {
             if (out.lastOrNull is HtmlBreak) out.removeLast();
             out.add(HtmlText(' · ', style()));
           }

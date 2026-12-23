@@ -7,8 +7,53 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:health_anki_flutter/features/review/application/fsrs_engine.dart';
 import 'package:health_anki_flutter/features/review/application/review_controller.dart';
 import 'package:health_anki_flutter/features/review/data/local_review_store.dart';
+import 'package:health_anki_flutter/features/review/data/models.dart';
+import 'package:health_anki_flutter/features/settings/domain/recall_prefs.dart';
 
 import 'support/recall_test_harness.dart';
+
+typedef _Tap =
+    Future<void> Function(
+      ReviewController controller,
+      Future<void> Function(ReviewController) rate,
+    );
+
+/// Answers with what is due, as the server does.
+class _DueApi extends FakeRecallApi {
+  _DueApi(super.queue, this.now);
+
+  final DateTime now;
+
+  @override
+  Future<List<ReviewCard>> fetchQueue({
+    int? deckId,
+    Set<int>? includedDeckIds,
+    int newLimit = 20,
+    NewOrder order = NewOrder.oldestFirst,
+    Set<int> excludeCardIds = const {},
+  }) async => [
+    for (final card in await super.fetchQueue(
+      deckId: deckId,
+      includedDeckIds: includedDeckIds,
+      newLimit: newLimit,
+      order: order,
+      excludeCardIds: excludeCardIds,
+    ))
+      if (!card.due!.isAfter(now)) card,
+  ];
+}
+
+class _BreakingStore extends LocalReviewStore {
+  bool broken = false;
+
+  @override
+  Future<({bool removed, int remaining})> removeEntry(
+    Object clientId, {
+    String? ownerScope,
+  }) => broken
+      ? Future.error(StateError('invented'))
+      : super.removeEntry(clientId, ownerScope: ownerScope);
+}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -16,25 +61,25 @@ void main() {
   Future<
     ({ReviewController controller, FakeRecallApi api, LocalReviewStore store})
   >
-  session({int cards = 5}) async {
+  session({int cards = 5, LocalReviewStore? store}) async {
     SharedPreferences.setMockInitialValues({});
     final now = DateTime.utc(2026, 10, 26, 12);
     final api = FakeRecallApi([
       for (var id = 1; id <= cards; id++)
         testCard(id: id, state: 2, due: now.subtract(const Duration(days: 1))),
     ]);
-    final store = LocalReviewStore();
+    final saved = store ?? LocalReviewStore();
     final controller = ReviewController(
       api: api,
       engine: FsrsEngine(),
-      store: store,
+      store: saved,
       clock: () => now,
       reviewSyncDelay: ReviewController.interactiveReviewSyncDelay,
       reviewUndoLimit: ReviewController.interactiveReviewUndoLimit,
     );
     addTearDown(controller.dispose);
     await controller.load();
-    return (controller: controller, api: api, store: store);
+    return (controller: controller, api: api, store: saved);
   }
 
   Future<void> rate(
@@ -250,6 +295,153 @@ void main() {
     expect(controller.canUndo, isFalse);
     expect(controller.hiddenCardIds, {2});
   });
+
+  // He studies the saved queue while an older rating is still being sent, and
+  // the fresh queue arrives before he taps again.
+  for (final (name, send, tap) in <(String, bool, _Tap)>[
+    (
+      'sent',
+      true,
+      (controller, rate) async {
+        await rate(controller); // 1
+        await rate(controller); // 2
+        await controller.hideCurrent('dislike'); // 3
+      },
+    ),
+    (
+      'refused',
+      false,
+      (controller, rate) async {
+        await rate(controller); // 1
+        await rate(controller); // 2
+      },
+    ),
+  ]) {
+    test(
+      'a fresh queue ends Undo on the saved one, older send $name',
+      () async {
+        SharedPreferences.setMockInitialValues({});
+        final now = DateTime.utc(2026, 10, 26, 12);
+        ReviewCard due(int id) => testCard(
+          id: id,
+          state: 2,
+          due: now.subtract(const Duration(days: 1)),
+        );
+        final cards = [for (var id = 1; id <= 8; id++) due(id)];
+        final api = _DueApi(cards, now)..server.seed(due(99));
+        final store = LocalReviewStore();
+        await store.saveSnapshot(
+          decks: const [DeckRow(deckId: 1, name: 'Invented')],
+          queue: cards,
+        );
+        await enqueuePendingReview(store: store, api: api, card: due(99));
+        final older = Completer<void>();
+        api.beforeApplyReview = () => older.future;
+        final controller = ReviewController(
+          api: api,
+          engine: FsrsEngine(),
+          store: store,
+          clock: () => now,
+          reviewSyncDelay: ReviewController.interactiveReviewSyncDelay,
+          reviewUndoLimit: ReviewController.interactiveReviewUndoLimit,
+        );
+        addTearDown(controller.dispose);
+        Future<void> rate(ReviewController controller) async {
+          controller.flip();
+          await controller.rate(Rating.good);
+        }
+
+        final load = controller.load();
+        while (controller.state.current == null) {
+          await Future<void>.delayed(const Duration(milliseconds: 1));
+        }
+        await tap(controller, rate);
+        expect(controller.canUndo, isTrue);
+        send ? older.complete() : older.completeError(StateError('invented'));
+        await load;
+        final fresh = [for (final card in controller.state.queue) card.id];
+        expect(controller.state.current?.id, send ? 4 : 3);
+        expect(controller.canUndo, isFalse);
+
+        // Going back from here never skips a card that still waits.
+        await rate(controller);
+        await rate(controller);
+        while (controller.canUndo) {
+          await controller.undo();
+        }
+        expect(controller.state.index, 0);
+        expect([for (final card in controller.state.queue) card.id], fresh);
+        api.beforeApplyReview = null;
+        await controller.syncPending();
+        expect(api.applied.map((entry) => entry['card_id']), [99, 1, 2]);
+        expect(await store.outbox(), isEmpty);
+      },
+    );
+  }
+
+  test('Undo never brings back a card another device has hidden', () async {
+    SharedPreferences.setMockInitialValues({});
+    final now = DateTime.utc(2026, 10, 26, 12);
+    final cards = [
+      for (var id = 1; id <= 5; id++)
+        testCard(id: id, state: 2, due: now.subtract(const Duration(days: 1))),
+    ];
+    final store = LocalReviewStore();
+    await store.saveSnapshot(
+      decks: const [DeckRow(deckId: 1, name: 'Invented')],
+      queue: cards,
+    );
+    final api = _DueApi(cards, now)
+      ..flagged.add({'card_id': 1, 'reason': 'dislike', 'client_id': 'other'});
+    final asked = Completer<void>();
+    final answer = Completer<void>();
+    api.onFetchHidden = () {
+      if (!asked.isCompleted) asked.complete();
+      return answer.future;
+    };
+    final controller = ReviewController(
+      api: api,
+      engine: FsrsEngine(),
+      store: store,
+      clock: () => now,
+      reviewSyncDelay: ReviewController.interactiveReviewSyncDelay,
+      reviewUndoLimit: ReviewController.interactiveReviewUndoLimit,
+    );
+    addTearDown(controller.dispose);
+    final load = controller.load();
+    await asked.future;
+    controller.flip();
+    await controller.rate(Rating.good); // 1, before the answer is here
+    expect(controller.canUndo, isTrue);
+    answer.complete();
+    await load;
+    expect(controller.hiddenCardIds, {1});
+    expect(controller.canUndo, isFalse);
+    expect(controller.state.current?.id, 2);
+    // The rating itself stands and is sent.
+    await controller.syncPending();
+    expect(api.applied.map((entry) => entry['card_id']), [1]);
+  });
+
+  test(
+    'storage that breaks during Undo never leads past that rating',
+    () async {
+      final store = _BreakingStore();
+      final (:controller, :api, store: _) = await session(store: store);
+      await rate(controller); // 1
+      await controller.hideCurrent('dislike'); // 2
+      await rate(controller); // 3
+      store.broken = true;
+      await expectLater(controller.undo(), throwsStateError);
+      store.broken = false;
+      expect(controller.flagNotice, 'Couldn’t undo that rating.');
+      expect(controller.canUndo, isFalse);
+      await controller.undo();
+      expect(controller.state.current?.id, 4);
+      await controller.syncPending();
+      expect(api.applied.map((entry) => entry['card_id']), [1, 3]);
+    },
+  );
 
   test('an older send in flight leaves later ratings undoable', () async {
     final (:controller, :api, :store) = await session();

@@ -1205,6 +1205,9 @@ class ReviewController extends ChangeNotifier {
           ? fetchedDue.updatedAt
           : _state.globalDueUpdatedAt;
       if (sessionUnchanged) {
+        // What was rated or hidden on the saved queue while this one was on its
+        // way has no place here: Undo would skip cards that are still waiting.
+        _undoHistory.clear();
         _aheadSession = false;
         // A replacement queue starts a fresh session. A failed refresh or a
         // metadata-only refresh retains the current session's exclusions.
@@ -1232,6 +1235,12 @@ class ReviewController extends ChangeNotifier {
         // and refresh only the metadata. The next load() picks up the rest,
         // but cards hidden meanwhile leave the upcoming part right away.
         final hidden = _hiddenCardIds;
+        // Undo would bring back a rated card that another device has hidden.
+        if (_undoHistory.any(
+          (step) => step is _UndoRecord && hidden.contains(step.card.id),
+        )) {
+          _undoHistory.clear();
+        }
         final upcoming = _state.index + 1;
         final retained = _state.queue.length <= upcoming || hidden.isEmpty
             ? null
@@ -3849,6 +3858,14 @@ class ReviewController extends ChangeNotifier {
           _showFlagNotice('Couldn’t undo. Try again.');
         }
         return;
+      } catch (_) {
+        // The rating may still be saved. Going back past it would show its card
+        // again, so nothing before it can be taken back.
+        if (undoCurrent()) {
+          _undoHistory.clear();
+          _showFlagNotice('Couldn’t undo that rating.');
+        }
+        rethrow;
       }
       if (!undoCurrent()) return;
       if (!result.removed) {
@@ -4232,13 +4249,6 @@ class PendingSyncException implements Exception {
   String toString() => userMessage;
 }
 
-/// Everything needed to revert the most recent rating: the pre-rating card
-/// (the queue's ReviewCard is never mutated by a rating, so it IS the
-/// scheduling snapshot — stability/difficulty/due/state/reps/lapses/
-/// last_review/cloud_seen), the queue position to return to, the outbox
-/// identity of the review, and — once a flush delivers it — the review_log
-/// row id to delete. It also keeps the presentation-only catch-up source and
-/// progress before the rating so undo cannot consume a daily slot permanently.
 /// One thing Undo can take back.
 sealed class _UndoStep {
   final ReviewCard card;
@@ -4265,6 +4275,12 @@ class _HideUndoRecord extends _UndoStep {
   });
 }
 
+/// Everything needed to revert a rating: the pre-rating card (the queue's
+/// ReviewCard is never mutated by a rating, so it IS the scheduling snapshot —
+/// stability/difficulty/due/state/reps/lapses/last_review/cloud_seen), the
+/// queue position to return to and the outbox identity of the review. It also
+/// keeps the presentation-only catch-up source and progress before the rating
+/// so undo cannot consume a daily slot permanently.
 class _UndoRecord extends _UndoStep {
   final List<String> addedSuggestions;
   final CatchUpView catchUp;
