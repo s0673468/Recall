@@ -91,6 +91,8 @@ class PadKey extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Semantics(
+    // Its own place on the page, or a screen reader takes the page for it.
+    container: true,
     button: true,
     enabled: onPressed != null,
     label: label,

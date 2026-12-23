@@ -93,6 +93,18 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  testWidgets('a screen reader finds Show answer where it stands', (
+    tester,
+  ) async {
+    final semantics = tester.ensureSemantics();
+    await pumpStudy(tester);
+    final node = tester.getSemantics(find.bySemanticsLabel('Show answer'));
+    // Its own button, not the whole page around it.
+    expect(node.rect.height, HsMainButton.height);
+    semantics.dispose();
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('held Space is consumed without rating or scrolling', (
     tester,
   ) async {
