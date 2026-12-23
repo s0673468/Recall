@@ -730,6 +730,7 @@ class ReviewController extends ChangeNotifier {
     _undoHistory.clear();
     _hideUndo = null;
     _ratedCatchUpCardIds.clear();
+    _ratedCards.clear();
     _hiddenFlags = const {};
     _likedFlags = [];
     _unconfirmedLikeEntry = null;
@@ -817,6 +818,11 @@ class ReviewController extends ChangeNotifier {
   /// Local catch-up choices must not present those pre-rating objects again
   /// after their delivered reviews have left the outbox.
   final Set<int> _ratedCatchUpCardIds = {};
+
+  /// Rated since this account opened the app. They have left the saved queue,
+  /// but search still finds them.
+  Iterable<ReviewCard> get ratedCards => _ratedCards.values;
+  final Map<int, ReviewCard> _ratedCards = {};
 
   /// Invalidates catch-up reads that started before a local rating finished
   /// saving progress. A refresh must rebuild from that saved progress rather
@@ -2647,6 +2653,7 @@ class ReviewController extends ChangeNotifier {
     // Bonus cards themselves stay out of the daily snapshot. Their
     // scheduling results use exactly the same storage as every other step.
     _ratedCatchUpCardIds.add(card.id);
+    _ratedCards[card.id] = card;
     _catchUpSourceQueue = [
       for (final sourceCard in _catchUpSourceQueue)
         if (sourceCard.id != card.id) sourceCard,

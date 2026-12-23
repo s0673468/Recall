@@ -374,7 +374,14 @@ List<InlineHtmlNode> parseInlineHtml(String html, {bool trimEdges = true}) {
   final stack = <_Frame>[_Frame('', const InlineStyle())];
   InlineStyle style() => stack.last.style;
 
+  // Table rows become lines and cells are told apart by a dot. A cloze splits
+  // the markup anywhere, so one closed cell is enough to know a row has begun.
+  var cells = false;
+  // Nothing of the next cell or row yet, only the markup's own spaces.
+  var between = false;
+
   void addBreak() {
+    if (between) return;
     if (out.isEmpty) {
       if (trimEdges) return; // trimmed mode: no leading break
       out.add(const HtmlBreak()); // preserve a boundary break for cloze
@@ -385,7 +392,8 @@ List<InlineHtmlNode> parseInlineHtml(String html, {bool trimEdges = true}) {
   }
 
   void addText(String raw) {
-    if (raw.isEmpty) return;
+    if (raw.isEmpty || (between && raw.trim().isEmpty)) return;
+    between = false;
     out.add(HtmlText(decodeEntities(raw), style()));
   }
 
@@ -445,6 +453,25 @@ List<InlineHtmlNode> parseInlineHtml(String html, {bool trimEdges = true}) {
           addBreak();
           stack.add(_Frame(tag, style(), ordered: tag == 'ol', listCounter: 0));
         }
+      case 'table' || 'thead' || 'tbody' || 'tfoot' || 'tr' || 'caption':
+        between = false;
+        addBreak();
+        between = true;
+        cells = false;
+      case 'td' || 'th':
+        if (closing) {
+          if (tag == 'th') _pop(stack, tag);
+        } else {
+          if (cells) {
+            if (out.lastOrNull is HtmlBreak) out.removeLast();
+            out.add(HtmlText(' · ', style()));
+          }
+          if (tag == 'th') {
+            stack.add(_Frame(tag, style().copyWith(bold: true)));
+          }
+        }
+        between = true;
+        cells = true;
       case 'li':
         if (!closing) {
           addBreak();
@@ -458,6 +485,7 @@ List<InlineHtmlNode> parseInlineHtml(String html, {bool trimEdges = true}) {
         }
       case 'img':
         if (!closing) {
+          between = false;
           final rawSrc = _extractSrc(attrs);
           out.add(
             HtmlImage(

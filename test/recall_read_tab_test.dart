@@ -374,13 +374,21 @@ void main() {
       await tester.tap(find.byKey(const Key('recall_page_back')));
       await tester.pumpAndSettle();
 
+      // A card he has just rated leaves the queue, not the search.
+      while (controller.state.current != null) {
+        controller.flip();
+        await controller.rate(Rating.easy);
+      }
+      await tester.pumpAndSettle();
+      await type(tester, 'stead');
+      expect(hit, findsOneWidget);
+
       // Someone else signs in: nothing of the first account is shown or opens.
       await controller.store.activateOwner('second');
       api.user = testUser('second');
-      await type(tester, 'stead');
+      await type(tester, 'steady');
       expect(hit, findsNothing);
       expect(find.text('Nothing with those words.'), findsOneWidget);
-      expect(api.applied, isEmpty);
     });
 
     testWidgets('cards that can’t be read are not called missing', (

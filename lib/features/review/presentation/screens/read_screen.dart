@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/material.dart';
 
@@ -165,7 +166,18 @@ class ReadScreenState extends State<ReadScreen> {
       // The account can change while the cards are being read.
       return await CardSearchIndex.build(
         owner ?? '',
-        owner == _owner ? saved : const [],
+        owner == null || owner != _owner
+            ? const []
+            : [
+                ...saved,
+                // Without a date, so a saved copy of the same card wins.
+                jsonEncode({
+                  'queue': [
+                    for (final card in widget.controller!.ratedCards)
+                      card.toJson(),
+                  ],
+                }),
+              ],
       );
     } catch (_) {
       _cardsFailed = true;
