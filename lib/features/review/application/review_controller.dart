@@ -1197,7 +1197,9 @@ class ReviewController extends ChangeNotifier {
           _state.reviewActivityKnown ||
           fetchedActivity.available ||
           pendingLastReviewedAt != null;
-      final sessionUnchanged = _interactionGeneration == generationAtFetch;
+      // An Undo that is still running needs the queue it started on.
+      final sessionUnchanged =
+          !_undoInFlight && _interactionGeneration == generationAtFetch;
       final globalDueCount = sessionUnchanged && fetchedDue != null
           ? _globalDueWithoutUnappliedReviews(fetchedDue, pending, fetchedQueue)
           : _state.globalDueCount;
@@ -1235,12 +1237,6 @@ class ReviewController extends ChangeNotifier {
         // and refresh only the metadata. The next load() picks up the rest,
         // but cards hidden meanwhile leave the upcoming part right away.
         final hidden = _hiddenCardIds;
-        // Undo would bring back a rated card that another device has hidden.
-        if (_undoHistory.any(
-          (step) => step is _UndoRecord && hidden.contains(step.card.id),
-        )) {
-          _undoHistory.clear();
-        }
         final upcoming = _state.index + 1;
         final retained = _state.queue.length <= upcoming || hidden.isEmpty
             ? null
@@ -3521,6 +3517,15 @@ class ReviewController extends ChangeNotifier {
       }
       if (server == null && setEquals(next, _hiddenFlags)) return;
       _hiddenFlags = next;
+      // Undo would bring back a rated card that another device has hidden. What
+      // came after it can still be taken back.
+      final gone = _undoHistory.lastIndexWhere(
+        (step) => step is _UndoRecord && _hiddenCardIds.contains(step.card.id),
+      );
+      if (gone >= 0) {
+        _undoHistory.removeRange(0, gone + 1);
+        notifyListeners();
+      }
       unawaited(
         _quietly(
           () => store.replaceHiddenFlags(
@@ -3861,10 +3866,8 @@ class ReviewController extends ChangeNotifier {
       } catch (_) {
         // The rating may still be saved. Going back past it would show its card
         // again, so nothing before it can be taken back.
-        if (undoCurrent()) {
-          _undoHistory.clear();
-          _showFlagNotice('Couldn’t undo that rating.');
-        }
+        _undoHistory.clear();
+        if (undoCurrent()) _showFlagNotice('Couldn’t undo that rating.');
         rethrow;
       }
       if (!undoCurrent()) return;
