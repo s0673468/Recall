@@ -106,6 +106,15 @@ class ReviewController extends ChangeNotifier {
 
   static const ratingIntervalsChangedNotice = 'Intervals changed. Tap again.';
 
+  // Every Undo ends in one of three ways: done, too late or not saved. The
+  // last two always say so, and so does a done one that shows no card.
+  static const undoneNotice = 'Undone.';
+  static const undoSentNotice =
+      'That rating is already sent, so it can’t be undone.';
+  static const undoMaybeSentNotice =
+      'That rating may already be sent, so it can’t be undone.';
+  static const undoNotSavedNotice = 'Couldn’t undo. Try again.';
+
   static const interactiveReviewSyncDelay = Duration(minutes: 1);
   static const interactiveReviewUndoLimit = 3;
 
@@ -126,8 +135,8 @@ class ReviewController extends ChangeNotifier {
   final DateTime Function() clock;
 
   /// How long one review send may take before the flush gives up on it and
-  /// leaves it queued. Undo of a hide, sign-out and [syncPending] also stop
-  /// waiting on a flag send after it (see [_flushFlagOutboxBounded]).
+  /// leaves it queued. Sign-out and [syncPending] also stop waiting on a flag
+  /// send after it (see [_flushFlagOutboxBounded]).
   /// Injectable so tests need not wait the full bound.
   final Duration reviewSendTimeout;
   final VoidCallback? onReviewEnqueued;
@@ -400,7 +409,9 @@ class ReviewController extends ChangeNotifier {
     final current = next.current;
     final keep =
         current != null &&
-        (identical(current, _state.current) || _undoInFlight);
+        (identical(current, _state.current) ||
+            identical(current, _returned) ||
+            _undoInFlight);
     if (keep) ready.removeWhere((card) => card.id == current.id);
     final at = next.index + (keep ? 1 : 0);
     final queue = [
@@ -729,6 +740,10 @@ class ReviewController extends ChangeNotifier {
     _dailyEventsRevision++;
     _undoHistory.clear();
     _hideUndo = null;
+    _returned = null;
+    // The next session never waits for this one's Undo.
+    _undoRun = null;
+    _undoingId = null;
     _ratedCatchUpCardIds.clear();
     _ratedCards.clear();
     _hiddenFlags = const {};
@@ -942,14 +957,22 @@ class ReviewController extends ChangeNotifier {
   }) async {
     _sessionLoaded = true;
     final loadToken = ++_loadSequence;
-    // Reloading (refresh/deck switch) leaves the session the last rating was
-    // made in — its queue position stops meaning anything, so undo expires.
-    _undoHistory.clear();
-    _hideUndo = null;
+    var undone = _undone;
+    if (_undoInFlight) {
+      await _undoSettled();
+      if (loadToken != _loadSequence) return;
+    }
     // NB: load() always applies [deckId] as the new filter (null = all decks),
     // so any difference from the current filter is a deck switch.
     final deckChanged = deckId != _state.deckFilter;
     if (deckChanged) {
+      // Undo ends with the deck it belongs to. A refresh of the same deck
+      // keeps it: only sending a rating can take that away.
+      _undoHistory.clear();
+      _hideUndo = null;
+      _returned = null;
+      if (undone != _undone) _showFlagNotice(undoneNotice);
+      _queueSession++;
       _steps.clear();
       _aheadSession = false;
       _ratedCatchUpCardIds.clear();
@@ -973,8 +996,13 @@ class ReviewController extends ChangeNotifier {
     // Cold start: paint the cached snapshot immediately (a card in hand beats
     // a spinner) and let the network fetch below replace it in the background.
     // Not on a deck switch — the snapshot holds the previous filter's queue.
-    final cachedHidden = await _loadHiddenCardsQuietly();
-    if (loadToken != _loadSequence) return; // superseded by a newer load
+    Set<HiddenFlag>? cachedHidden;
+    do {
+      await _undoSettled();
+      undone = _undone;
+      cachedHidden = await _loadHiddenCardsQuietly();
+      if (loadToken != _loadSequence) return; // superseded by a newer load
+    } while (_undoCameIn(undone));
     if (cachedHidden == null) {
       _settleLoadWithoutAccountScope();
       return;
@@ -986,40 +1014,20 @@ class ReviewController extends ChangeNotifier {
     if (loadToken != _loadSequence) return;
     var snapshotPainted = false;
     if (!deckChanged && _state.queue.isEmpty) {
-      final snapshot = await store.loadSnapshot(deckId: _state.deckFilter);
+      final saved = await _savedSession(loadToken);
       if (loadToken != _loadSequence) return; // superseded by a newer load
-      if (snapshot != null && snapshot.queue.isNotEmpty) {
-        final pending = await store.outbox();
-        if (loadToken != _loadSequence) return; // superseded while reading disk
-        final snapshotAutomaticDeckIds = automaticReviewDeckIds(snapshot.decks);
-        _automaticDeckIds = snapshotAutomaticDeckIds;
-        final streamQueue = _queueForSelectedStream(
-          snapshot.queue,
-          deckId: _state.deckFilter,
-          automaticDeckIds: snapshotAutomaticDeckIds,
-        );
-        final queue = _sessionCards(
-          _applyPendingSchedules(streamQueue, pending),
-        );
-        final catchUp = await _buildCurrentCatchUpView(
-          queue,
-          const [],
-          clearWhenEmpty: false,
-          canWrite: () => loadToken == _loadSequence,
-        );
-        if (loadToken != _loadSequence) return;
-        _aheadSession = false;
-        _catchUpSourceQueue = queue;
-        _ratedCatchUpCardIds.clear();
+      if (saved != null && saved.snapshot.queue.isNotEmpty) {
+        final (:snapshot, :pending, :queue, :catchUp) = saved;
+        final shown = _replaceQueue(queue, catchUp);
         final pendingLastReviewedAt = _latestPendingReviewAt(pending);
         _set(
           _state.copyWith(
             // If every cached card is still pending sync, keep the loading
             // state until the fetch resolves instead of briefly announcing
             // "All caught up". The final empty state uses the existing screen.
-            loading: queue.isEmpty,
+            loading: shown.isEmpty,
             decks: snapshot.decks,
-            queue: _presentedQueue(queue, catchUp),
+            queue: shown,
             index: 0,
             showBack: false,
             pendingSync: pending.length,
@@ -1133,11 +1141,6 @@ class ReviewController extends ChangeNotifier {
       _automaticDeckIds = automaticReviewDeckIds(decks);
       var fetchedQueue =
           results[6] as List<ReviewCard>? ?? results[2] as List<ReviewCard>;
-      if (!setEquals(refetchExcluded, _hiddenCardIds)) {
-        // Hides or undos landed after the early refetch started; query once
-        // more with the current set, as the serial path always did.
-        fetchedQueue = await fetchQueueExcluding(_hiddenCardIds);
-      }
       final fetchedDue = results[3] as ({int count, DateTime updatedAt})?;
       final recent = results[4] as _RecentReviews;
       final recentReviews = recent.reviews;
@@ -1145,50 +1148,64 @@ class ReviewController extends ChangeNotifier {
       _studyPace = fetchedActivity.available
           ? StudyPace.perCard(recentReviews, now: clock())
           : null;
-      // A partial flush is deliberately swallowed by _flushOnce. Re-read the
-      // outbox after that attempt and never serve a card whose review remains
-      // queued locally, even if the server fetch still returns it.
-      final pending = await store.outbox();
-      if (loadToken != _loadSequence) return; // superseded by a newer load
-      // The cached queue is studyable during this fetch. A rating delivered
-      // meanwhile may already have left the outbox, while this response still
-      // contains its old scheduling. Do not cache that consumed card again.
-      final consumedDuringFetch =
-          identical(queueAtFetch, _state.queue) && _state.index > indexAtFetch
-          ? _state.queue
-                .skip(indexAtFetch)
-                .take(_state.index - indexAtFetch)
-                .map((card) => card.id)
-                .toSet()
-          : const <int>{};
-      final available = _applyPendingSchedules(
-        consumedDuringFetch.isEmpty
-            ? fetchedQueue
-            : [
-                for (final card in fetchedQueue)
-                  if (!consumedDuringFetch.contains(card.id)) card,
-              ],
-        pending,
-      );
-      if (_interactionGeneration == generationAtFetch) {
-        final pendingIds = pending.map((entry) => entry['card_id']).toSet();
-        _steps.removeWhere((id, _) => !pendingIds.contains(id));
-      }
-      final queue = _sessionCards(available);
-      final catchUp = await _buildCurrentCatchUpView(
-        queue,
-        recentReviews,
-        canWrite: () => loadToken == _loadSequence,
-      );
-      if (loadToken != _loadSequence) return;
-      await _refreshDailyEvents(
-        loadToken: loadToken,
-        cloud: fetchedActivity.available ? recentReviews : null,
-      );
-      if (loadToken != _loadSequence) return;
-      final presentedQueue = _presentedQueue(queue, catchUp);
-      _catchUpSourceQueue = queue;
-      _refreshCatchUpUndo(queue, catchUp);
+      late List<Map<String, dynamic>> pending;
+      late List<ReviewCard> queue;
+      late CatchUpView catchUp;
+      // An Undo finishes first, and one that comes in while this reads makes
+      // it read again: the new queue is built from what that Undo left.
+      do {
+        await _undoSettled();
+        if (loadToken != _loadSequence) return;
+        undone = _undone;
+        if (!setEquals(refetchExcluded, _hiddenCardIds)) {
+          // Hides or undos landed after the early refetch started; query once
+          // more with the current set, as the serial path always did.
+          refetchExcluded = _hiddenCardIds;
+          fetchedQueue = await fetchQueueExcluding(refetchExcluded);
+        }
+        // A partial flush is deliberately swallowed by _flushOnce. Re-read
+        // the outbox after that attempt and never serve a card whose review
+        // remains queued locally, even if the server fetch still returns it.
+        pending = await store.outbox();
+        if (loadToken != _loadSequence) return; // superseded by a newer load
+        // The cached queue is studyable during this fetch. A rating delivered
+        // meanwhile may already have left the outbox, while this response
+        // still contains its old scheduling. Do not cache that consumed card
+        // again.
+        final consumedDuringFetch =
+            identical(queueAtFetch, _state.queue) && _state.index > indexAtFetch
+            ? _state.queue
+                  .skip(indexAtFetch)
+                  .take(_state.index - indexAtFetch)
+                  .map((card) => card.id)
+                  .toSet()
+            : const <int>{};
+        final available = _applyPendingSchedules(
+          consumedDuringFetch.isEmpty
+              ? fetchedQueue
+              : [
+                  for (final card in fetchedQueue)
+                    if (!consumedDuringFetch.contains(card.id)) card,
+                ],
+          pending,
+        );
+        if (_interactionGeneration == generationAtFetch) {
+          final pendingIds = pending.map((entry) => entry['card_id']).toSet();
+          _steps.removeWhere((id, _) => !pendingIds.contains(id));
+        }
+        queue = _sessionCards(available);
+        catchUp = await _buildCurrentCatchUpView(
+          queue,
+          recentReviews,
+          canWrite: () => loadToken == _loadSequence,
+        );
+        if (loadToken != _loadSequence) return;
+        await _refreshDailyEvents(
+          loadToken: loadToken,
+          cloud: fetchedActivity.available ? recentReviews : null,
+        );
+        if (loadToken != _loadSequence) return;
+      } while (_undoCameIn(undone));
       final pendingSync = pending.length;
       final pendingLastReviewedAt = _latestPendingReviewAt(pending);
       final lastReviewedAt = _latestReviewAt(
@@ -1201,17 +1218,27 @@ class ReviewController extends ChangeNotifier {
           fetchedActivity.available ||
           pendingLastReviewedAt != null;
       final sessionUnchanged = _interactionGeneration == generationAtFetch;
+      final shown = sessionUnchanged ? _replaceQueue(queue, catchUp) : null;
+      if (shown == null) {
+        _catchUpSourceQueue = queue;
+        _refreshCatchUpUndo(queue, catchUp);
+      }
+      if (fetchedActivity.available) {
+        for (final undo in _undoHistory) {
+          undo.previousReviewActivityKnown = true;
+          undo.previousLastReviewedAt = _latestReviewAt(
+            undo.previousLastReviewedAt,
+            fetchedActivity.latest,
+          );
+        }
+      }
       final globalDueCount = sessionUnchanged && fetchedDue != null
           ? _globalDueWithoutUnappliedReviews(fetchedDue, pending, fetchedQueue)
           : _state.globalDueCount;
       final globalDueUpdatedAt = sessionUnchanged && fetchedDue != null
           ? fetchedDue.updatedAt
           : _state.globalDueUpdatedAt;
-      if (sessionUnchanged) {
-        _aheadSession = false;
-        // A replacement queue starts a fresh session. A failed refresh or a
-        // metadata-only refresh retains the current session's exclusions.
-        _ratedCatchUpCardIds.clear();
+      if (shown != null) {
         _set(
           _state.copyWith(
             loading: false,
@@ -1219,7 +1246,7 @@ class ReviewController extends ChangeNotifier {
             offline: false,
             serverError: false,
             decks: decks,
-            queue: presentedQueue,
+            queue: shown,
             index: 0,
             showBack: false,
             pendingSync: pendingSync,
@@ -1282,16 +1309,21 @@ class ReviewController extends ChangeNotifier {
       // fallback as offline, but is never described as offline.
       final serverError = _isServerError(error);
       if (_state.queue.isNotEmpty) {
-        // A failed refresh retains this exact queue and plan. Carry the
-        // binding forward without changing its owner or study day.
-        final plan = _state.catchUp;
-        final context = _catchUpViewDays[plan];
-        if (plan.isActive && context != null && !deckChanged) {
-          _catchUpViewDays[plan] = (
-            loadToken: loadToken,
-            ownerScope: context.ownerScope,
-            dayKey: context.dayKey,
-          );
+        // A failed refresh retains this exact queue and plan, and the plans
+        // an Undo can go back to. Carry their bindings forward without
+        // changing the owner or study day.
+        for (final plan in [
+          _state.catchUp,
+          for (final undo in _undoHistory) undo.catchUp,
+        ]) {
+          final context = _catchUpViewDays[plan];
+          if (plan.isActive && context != null && !deckChanged) {
+            _catchUpViewDays[plan] = (
+              loadToken: loadToken,
+              ownerScope: context.ownerScope,
+              dayKey: context.dayKey,
+            );
+          }
         }
         _set(
           _state.copyWith(
@@ -1317,31 +1349,11 @@ class ReviewController extends ChangeNotifier {
         );
         return;
       }
-      final snapshot = await store.loadSnapshot(deckId: _state.deckFilter);
+      final saved = await _savedSession(loadToken);
       if (loadToken != _loadSequence) return; // superseded while reading disk
-      if (snapshot != null) {
-        final pending = await store.outbox();
-        if (loadToken != _loadSequence) return; // superseded while reading disk
-        final snapshotAutomaticDeckIds = automaticReviewDeckIds(snapshot.decks);
-        _automaticDeckIds = snapshotAutomaticDeckIds;
-        final streamQueue = _queueForSelectedStream(
-          snapshot.queue,
-          deckId: _state.deckFilter,
-          automaticDeckIds: snapshotAutomaticDeckIds,
-        );
-        final queue = _sessionCards(
-          _applyPendingSchedules(streamQueue, pending),
-        );
-        final catchUp = await _buildCurrentCatchUpView(
-          queue,
-          const [],
-          clearWhenEmpty: false,
-          canWrite: () => loadToken == _loadSequence,
-        );
-        if (loadToken != _loadSequence) return;
-        _aheadSession = false;
-        _catchUpSourceQueue = queue;
-        _ratedCatchUpCardIds.clear();
+      if (saved != null) {
+        final (:snapshot, :pending, :queue, :catchUp) = saved;
+        final shown = _replaceQueue(queue, catchUp);
         final pendingLastReviewedAt = _latestPendingReviewAt(pending);
         _set(
           _state.copyWith(
@@ -1350,7 +1362,7 @@ class ReviewController extends ChangeNotifier {
             offline: true,
             serverError: serverError,
             decks: snapshot.decks,
-            queue: _presentedQueue(queue, catchUp),
+            queue: shown,
             index: 0,
             showBack: false,
             pendingSync: pending.length,
@@ -1375,6 +1387,77 @@ class ReviewController extends ChangeNotifier {
         );
       }
     }
+  }
+
+  /// The study queue saved on this phone, with what waits to be sent on top.
+  /// Null when nothing is saved, or when a newer load took over.
+  Future<
+    ({
+      SavedSnapshot snapshot,
+      List<Map<String, dynamic>> pending,
+      List<ReviewCard> queue,
+      CatchUpView catchUp,
+    })?
+  >
+  _savedSession(int loadToken) async {
+    while (true) {
+      await _undoSettled();
+      final undone = _undone;
+      final snapshot = await store.loadSnapshot(deckId: _state.deckFilter);
+      if (loadToken != _loadSequence || snapshot == null) return null;
+      final pending = await store.outbox();
+      if (loadToken != _loadSequence) return null;
+      final automaticDeckIds = automaticReviewDeckIds(snapshot.decks);
+      _automaticDeckIds = automaticDeckIds;
+      final queue = _sessionCards(
+        _applyPendingSchedules(
+          _queueForSelectedStream(
+            snapshot.queue,
+            deckId: _state.deckFilter,
+            automaticDeckIds: automaticDeckIds,
+          ),
+          pending,
+        ),
+      );
+      final catchUp = await _buildCurrentCatchUpView(
+        queue,
+        const [],
+        clearWhenEmpty: false,
+        canWrite: () => loadToken == _loadSequence,
+      );
+      if (loadToken != _loadSequence) return null;
+      if (_undoCameIn(undone)) continue;
+      return (
+        snapshot: snapshot,
+        pending: pending,
+        queue: queue,
+        catchUp: catchUp,
+      );
+    }
+  }
+
+  /// A new queue starts a fresh session: it drops the old one's exclusions
+  /// and moves what can still be undone from its old place to the front.
+  /// Returns what to show.
+  List<ReviewCard> _replaceQueue(List<ReviewCard> queue, CatchUpView catchUp) {
+    _aheadSession = false;
+    _queueSession++;
+    _catchUpSourceQueue = queue;
+    _ratedCatchUpCardIds.clear();
+    _refreshCatchUpUndo(queue, catchUp);
+    final shown = _presentedQueue(queue, catchUp);
+    final returned = _returned;
+    if (returned == null || !identical(returned, _state.current)) return shown;
+    final front = queue.firstWhere(
+      (card) => card.id == returned.id,
+      orElse: () => returned,
+    );
+    _returned = front;
+    return [
+      front,
+      for (final card in shown)
+        if (card.id != front.id) card,
+    ];
   }
 
   /// A load that still owns the screen found the signed-in account's local
@@ -1720,21 +1803,21 @@ class ReviewController extends ChangeNotifier {
       final deck = _state.deckFilter;
       final owner = store.activeOwnerScope;
       final generation = _sessionSetupGeneration;
-      await store.saveSnapshot(
-        // A catch-up choice can finish a pending rating before its original
-        // handler resumes. Include those committed changes and every retry.
-        changedCardIds: changedCardId == null
-            ? null
-            : {..._ratedCatchUpCardIds, ..._steps.keys, changedCardId},
+      final saved = _savedQueue(
+        changedCardId: changedCardId,
         decks: decks,
-        queue: [
-          for (final card in queue)
-            if (!_steps.containsKey(card.id)) card,
-          ..._steps.values,
-        ],
-        deckId: deck,
+        queue: queue,
+        steps: _steps,
         globalDueCount: globalDueCount,
         globalDueUpdatedAt: globalDueUpdatedAt,
+      );
+      await store.saveSnapshot(
+        changedCardIds: saved.changedCardIds,
+        decks: saved.decks,
+        queue: saved.queue,
+        deckId: saved.deckId,
+        globalDueCount: saved.globalDueCount,
+        globalDueUpdatedAt: saved.globalDueUpdatedAt,
         // A deck switch can supersede a fetch, but the rating already
         // committed to this account still belongs in the shared cache.
         canWrite: () =>
@@ -1748,6 +1831,30 @@ class ReviewController extends ChangeNotifier {
       debugPrint('Recall: snapshot save failed (non-fatal)');
     }
   }
+
+  SavedQueue _savedQueue({
+    required int? changedCardId,
+    required List<DeckRow> decks,
+    required List<ReviewCard> queue,
+    required Map<int, ReviewCard> steps,
+    required int? globalDueCount,
+    required DateTime? globalDueUpdatedAt,
+  }) => (
+    // A catch-up choice can finish a pending rating before its original
+    // handler resumes. Include those committed changes and every retry.
+    changedCardIds: changedCardId == null
+        ? null
+        : {..._ratedCatchUpCardIds, ...steps.keys, changedCardId},
+    decks: decks,
+    queue: [
+      for (final card in queue)
+        if (!steps.containsKey(card.id)) card,
+      ...steps.values,
+    ],
+    deckId: _state.deckFilter,
+    globalDueCount: globalDueCount,
+    globalDueUpdatedAt: globalDueUpdatedAt,
+  );
 
   /// The server aggregate still counts a card whose review waits in the
   /// outbox, while Study already hides it. Subtract each such card once, like
@@ -2035,6 +2142,8 @@ class ReviewController extends ChangeNotifier {
   Future<void> showAll() => _chooseCatchUpMode(CatchUpMode.dismissed);
 
   Future<void> _chooseCatchUpMode(CatchUpMode mode) async {
+    if (_undoInFlight) await _undoSettled();
+    final undone = _undone;
     final allowed = mode == CatchUpMode.active
         ? _state.catchUp.isEligible && !_state.catchUp.isActive
         : _state.catchUp.shouldOffer || _state.catchUp.isActive;
@@ -2071,6 +2180,8 @@ class ReviewController extends ChangeNotifier {
     // same safety boundary as every normal load.
     final pending = await store.outbox(ownerScope: ownerScope);
     if (!stillCurrent()) return;
+    // An Undo changed what this choice was made from; make it again.
+    if (_undoCameIn(undone)) return _chooseCatchUpMode(mode);
     // This choice cancels any rating still awaiting optional remediation or
     // progress persistence. Consume its durable review here too, before that
     // producer can return without updating the source or session exclusions.
@@ -2105,6 +2216,7 @@ class ReviewController extends ChangeNotifier {
     _catchUpRatingProgress = null;
     _catchUpProgressRevision++;
     _interactionGeneration++;
+    _queueSession++;
     _undoHistory.clear();
     _hideUndo = null;
     // A local choice proves nothing about the network: keep offline (and its
@@ -2160,6 +2272,7 @@ class ReviewController extends ChangeNotifier {
       completedToday: 0,
     );
     _interactionGeneration++;
+    _queueSession++;
     // Undo positions refer to the previous slice, as in keepGoing().
     _undoHistory.clear();
     _hideUndo = null;
@@ -2183,7 +2296,7 @@ class ReviewController extends ChangeNotifier {
   Future<void> keepGoing() async {
     // No auth guard (load() has none either): the button only renders on the
     // done screen, which a signed-out session never reaches.
-    if (_state.loading) return;
+    if (_state.loading || _undoInFlight) return;
     // A catch-up plan is the daily cap. Do not let the ordinary bonus batch
     // bypass it with cards due later or new cards.
     if (_state.catchUp.isActive) return;
@@ -2191,6 +2304,7 @@ class ReviewController extends ChangeNotifier {
     _undoHistory
         .clear(); // the finished queue's positions stop meaning anything
     _hideUndo = null;
+    _queueSession++;
     _set(_state.copyWith(loading: true, error: null));
 
     try {
@@ -2498,7 +2612,8 @@ class ReviewController extends ChangeNotifier {
 
   /// The event id of the rating being persisted, which may become [_undo]
   /// once its local commit settles. A flush must not close its Undo window
-  /// early by marking it attempted in a batch.
+  /// early by marking it attempted in a batch. Cleared when its own sending
+  /// begins.
   Object? _ratingClientId;
 
   Future<void> _persistRating(
@@ -2659,12 +2774,11 @@ class ReviewController extends ChangeNotifier {
         if (sourceCard.id != card.id) sourceCard,
     ];
     _rememberStep(card, entry);
-    // Reloads expire Undo even when they retained the same visible card.
     // A background refresh within the original load may have expanded the
     // source, so restore the live pre-progress backlog rather than the cache
     // captured before enqueue waited for its native acknowledgement.
-    if (loadToken != _loadSequence || entry['delivery_attempted'] == true) {
-      _undoHistory.clear();
+    if (_ratingClientId != clientId || entry['delivery_attempted'] == true) {
+      _undoHistory.clear(); // its sending began while it was being saved
     } else {
       _undoHistory.add(
         _UndoRecord(
@@ -2672,6 +2786,7 @@ class ReviewController extends ChangeNotifier {
           addedSuggestions: addedSuggestions,
           card: card,
           index: session.index,
+          queueSession: _queueSession,
           catchUp: catchUpBefore.view,
           catchUpStream: catchUpBefore.stream,
           catchUpSourceQueue: catchUpBefore.source,
@@ -2964,35 +3079,27 @@ class ReviewController extends ChangeNotifier {
     _catchUpProgressRevision++;
   }
 
+  /// Rebuild what an Undo restores around a newer [source] and [view].
   void _refreshCatchUpUndo(List<ReviewCard> source, CatchUpView view) {
-    if (_undoHistory.isEmpty || _undoInFlight) return;
     for (var index = 0; index < _undoHistory.length; index++) {
       final undo = _undoHistory[index];
       final restored = [
         for (final record in _undoHistory.skip(index))
           if (!source.any((card) => card.id == record.card.id)) record.card,
       ];
-      _undoHistory[index] = _UndoRecord(
-        clientId: undo.clientId,
-        addedSuggestions: undo.addedSuggestions,
-        card: undo.card,
-        index: undo.index,
-        catchUp: view.copyWith(
+      undo.catchUp = _bindCatchUpViewDay(
+        view.copyWith(
           mode: undo.catchUp.mode,
           dueCount:
               view.dueCount + restored.where(_countsTowardsGlobalDue).length,
           completedToday: undo.catchUp.completedToday,
         ),
-        catchUpStream: undo.catchUpStream,
-        catchUpSourceQueue: List<ReviewCard>.unmodifiable([
-          ...restored,
-          ...source,
-        ]),
-        previousLastReviewedAt: undo.previousLastReviewedAt,
-        previousReviewActivityKnown: undo.previousReviewActivityKnown,
-        reducedGlobalDue: undo.reducedGlobalDue,
-        bonus: undo.bonus,
+        clock(),
       );
+      undo.catchUpSourceQueue = List<ReviewCard>.unmodifiable([
+        ...restored,
+        ...source,
+      ]);
     }
   }
 
@@ -3278,7 +3385,9 @@ class ReviewController extends ChangeNotifier {
       _hideUndo = _HideUndoRecord(
         card: card,
         index: _state.index,
+        queueSession: _queueSession,
         clientId: clientId,
+        bonus: _aheadSession,
         reducedGlobalDue:
             countsTowardsGlobalDue && (_state.globalDueCount ?? 0) > 0,
       );
@@ -3310,114 +3419,83 @@ class ReviewController extends ChangeNotifier {
 
   Future<void> _undoHide(_HideUndoRecord record) async {
     final ownerScope = store.activeOwnerScope;
-    final ownerId = api.currentUser?.id;
-    final sessionGeneration = _sessionSetupGeneration;
-    bool ownsSession() =>
-        sessionGeneration == _sessionSetupGeneration &&
-        _flushStillOwnsSession(ownerId, ownerScope);
-    _undoInFlight = true;
-    notifyListeners();
+    final ownsSession = _sessionGuard();
+    // A queued entry is not proof the server never saw the flag: a commit
+    // whose reply was lost stays queued too. Record the withdrawal before
+    // transport, atomically replacing any queued hide so a refused write or
+    // process exit never leaves neither operation on disk.
+    final withdrawal = <String, dynamic>{
+      'op': dismissOp,
+      'card_id': record.card.id,
+      'client_id': record.clientId,
+    };
     try {
-      // Settle any flag flush so the entry is usually either still queued or
-      // already delivered. A send on a dead connection can hang for minutes
-      // while rating is blocked, so stop waiting after the bound.
-      await _joinFlagFlush();
-      if (!ownsSession() || !identical(_hideUndo, record)) return;
-      final loadSequence = _loadSequence;
-      // A queued entry is not proof the server never saw the flag: a commit
-      // whose reply was lost stays queued too. Record the withdrawal before
-      // transport, atomically replacing any queued hide so a refused write or
-      // process exit never leaves neither operation on disk.
-      final withdrawal = <String, dynamic>{
-        'op': dismissOp,
-        'card_id': record.card.id,
-        'client_id': record.clientId,
-      };
+      // enqueueFlag captures this verified owner's namespace synchronously.
+      await store.enqueueFlag(withdrawal);
+    } catch (error, stackTrace) {
+      int? saved;
       try {
-        // enqueueFlag captures this verified owner's namespace synchronously.
-        await store.enqueueFlag(withdrawal);
-      } catch (_) {
-        debugPrint('Recall: flag undo could not be recorded');
-        return;
-      }
-      // A running pass may still be sending this flag. A direct withdrawal
-      // could reach the server first and match nothing, leaving the flag
-      // open. The queued one goes out in a later pass, after that send.
-      final sending = _flagFlushTask != null;
-      var withdrawn = false;
-      if (!sending && ownsSession()) {
-        try {
-          await api
-              .dismissFlag(
-                cardId: record.card.id,
-                clientEventId: record.clientId,
-              )
-              .timeout(reviewSendTimeout);
-          withdrawn = true;
-        } catch (_) {
-          // Offline or hung. The withdrawal is a conditional update, so a
-          // late copy of this request and the queued replay are both safe.
-        }
-      }
-      if (withdrawn) {
-        await _quietly(() async {
-          await store.removeAcknowledgedFlags([
+        saved = await _savedDespite(
+          error,
+          stackTrace,
+          () => store.settleUnknownFlagWithdrawal(
             withdrawal,
-          ], ownerScope: ownerScope);
-        });
-      } else if (sending && ownsSession()) {
-        _syncInBackground(_flushFlagOutbox()); // schedule that pass
+            ownerScope: ownerScope,
+          ),
+        );
+      } on StudyActionUnconfirmedException {
+        // The mark stands until a look at the phone's storage says otherwise.
       }
-      final flag = (cardId: record.card.id, clientId: record.clientId);
+      if (saved == null) {
+        if (ownsSession()) _showFlagNotice(undoNotSavedNotice);
+        return;
+      }
+    }
+    final flag = (cardId: record.card.id, clientId: record.clientId);
+    unawaited(
+      _quietly(() => store.removeHiddenFlag(flag, ownerScope: ownerScope)),
+    );
+    if (!ownsSession()) return;
+    _undone++;
+    _hideUndo = null;
+    _hiddenFlags = {..._hiddenFlags}..remove(flag);
+    _hiddenEditsDuringRead?[flag] = false;
+    _clearFlagNotice();
+    // Only the queued withdrawal goes out. A send of the mark itself may
+    // still be running, and overtaking it would withdraw nothing.
+    _syncInBackground(_flushFlagOutbox());
+    final card = record.card;
+    final globalDueCount = _state.globalDueCount;
+    // A refresh since then left this card out of what is saved.
+    final missing = !_catchUpSourceQueue.any((other) => other.id == card.id);
+    if (card.isTimedStep) {
+      _steps.putIfAbsent(card.id, () => card);
+    } else if (missing && !record.bonus) {
+      _catchUpSourceQueue = [card, ..._catchUpSourceQueue];
+    }
+    final place = _placeBack(card, record.index, record.queueSession);
+    _set(
+      _state.copyWith(
+        queue: place?.queue,
+        index: place?.index,
+        showBack: place == null ? null : false,
+        globalDueCount: !record.reducedGlobalDue || globalDueCount == null
+            ? globalDueCount
+            : globalDueCount + 1,
+      ),
+    );
+    haptics.undo();
+    if (missing && !record.bonus) {
       unawaited(
-        _quietly(() => store.removeHiddenFlag(flag, ownerScope: ownerScope)),
-      );
-      if (!ownsSession()) return;
-      _hiddenFlags = {..._hiddenFlags}..remove(flag);
-      _hiddenEditsDuringRead?[flag] = false;
-      _clearFlagNotice();
-      if (!identical(_hideUndo, record) || loadSequence != _loadSequence) {
-        // A reload or deck switch replaced the queue while the withdrawal
-        // was in flight; the flag is withdrawn, but there is no position to
-        // restore in the new queue.
-        return;
-      }
-      _hideUndo = null;
-      _interactionGeneration++;
-      if (_hiddenCardIds.contains(record.card.id)) {
-        _set(_state);
-        haptics.undo();
-        return;
-      }
-      final globalDueCount = _state.globalDueCount;
-      final queue = _state.queue;
-      final at =
-          record.index < queue.length &&
-              queue[record.index].id == record.card.id
-          ? null
-          : record.index.clamp(0, queue.length);
-      _set(
-        _state.copyWith(
-          // Bring back the hidden card itself even if the queue around it
-          // changed, never whatever now sits at the old index.
-          queue: at == null
-              ? null
-              : [
-                  ...queue.take(at).where((c) => c.id != record.card.id),
-                  record.card,
-                  ...queue.skip(at).where((c) => c.id != record.card.id),
-                ],
-          index: at ?? record.index,
-          showBack: false,
-          globalDueCount: !record.reducedGlobalDue || globalDueCount == null
-              ? globalDueCount
-              : globalDueCount + 1,
+        _saveSnapshotQuietly(
+          changedCardId: card.id,
+          loadToken: _loadSequence,
+          decks: _state.decks,
+          queue: _catchUpSourceQueue,
+          globalDueCount: _state.globalDueCount,
+          globalDueUpdatedAt: _state.globalDueUpdatedAt,
         ),
       );
-      haptics.undo();
-    } finally {
-      _undoInFlight = false;
-      notifyListeners();
     }
   }
 
@@ -3776,7 +3854,34 @@ class ReviewController extends ChangeNotifier {
     ?_ratingClientId,
     if (_unconfirmedReview != null) _unconfirmedReview!.clientId,
   };
-  bool _undoInFlight = false;
+
+  /// The Undo now running. It always finishes, and whatever replaces the
+  /// queue waits for it. Another account's session drops it instead.
+  Completer<void>? _undoRun;
+  bool get _undoInFlight => _undoRun != null;
+
+  /// The rating that Undo is taking back. No sender may begin with it.
+  Object? _undoingId;
+
+  /// Counts what was taken back, so a reader can tell that its view of what
+  /// waits on this phone is no longer true.
+  int _undone = 0;
+
+  /// The card the last Undo brought back. A new queue keeps it in front for
+  /// as long as nothing else was done with it.
+  ReviewCard? _returned;
+
+  /// Changes with every new queue. A card taken back returns to its own
+  /// place only in the queue it was in.
+  int _queueSession = 0;
+
+  Future<void> _undoSettled() async {
+    while (_undoInFlight) {
+      await _undoRun!.future;
+    }
+  }
+
+  bool _undoCameIn(int undone) => _undoInFlight || undone != _undone;
 
   /// Whether the most recent rating or hide can still be reverted.
   bool get canUndo => !_rateInFlight && (_undo != null || _hideUndo != null);
@@ -3790,133 +3895,211 @@ class ReviewController extends ChangeNotifier {
   /// a lost response can represent a committed review. Remote Undo stays
   /// unavailable until an atomic server contract exists.
   ///
-  /// Exclusive: while it runs, [rate] no-ops — otherwise a rating landing
-  /// during the awaits below would be rewound over by the queue restore.
+  /// Taking back and showing are two things. What is saved on this phone
+  /// decides whether Undo works; a refresh or a new queue only changes where
+  /// the card appears.
   Future<void> undo() => _runStudyAction(_undoCurrentAction, changesDue: true);
 
   Future<void> _undoCurrentAction() async {
-    if (_rateInFlight) return;
+    if (_rateInFlight || _undoInFlight) return;
     final hidden = _hideUndo;
-    if (hidden != null && !_undoInFlight) return _undoHide(hidden);
-    final u = _undo;
-    if (u == null || _undoInFlight) return;
-    final session = _state;
-    final loadToken = _loadSequence;
+    final rated = _undo;
+    if (hidden == null && rated == null) return;
+    final ownerScope = store.activeOwnerScope;
+    final ownsSession = _sessionGuard();
+    final run = _undoRun = Completer<void>();
+    if (hidden == null) _undoingId = rated!.clientId;
+    notifyListeners(); // disable Undo for the duration
+    var tooLate = false;
+    try {
+      if (hidden != null) {
+        await _undoHide(hidden);
+      } else {
+        tooLate = !await _undoRating(rated!, ownerScope, ownsSession);
+      }
+    } finally {
+      if (identical(_undoRun, run)) {
+        _undoRun = null;
+        _undoingId = null;
+      }
+      run.complete();
+      notifyListeners(); // re-enable rating; also covers the early returns
+    }
+    // That rating stands, so study goes on while its sending settles.
+    if (tooLate) await _sayTooLate(rated!.clientId, ownerScope, ownsSession);
+  }
+
+  bool Function() _sessionGuard() {
     final ownerScope = store.activeOwnerScope;
     final ownerId = api.currentUser?.id;
-    var ownedQueue = session.queue;
-    bool sessionOwned() =>
-        loadToken == _loadSequence &&
-        ownerScope == store.activeOwnerScope &&
-        ownerId == api.currentUser?.id &&
-        (!store.ownerAware ||
-            (ownerId != null && store.isActiveOwner(ownerId))) &&
-        identical(ownedQueue, _state.queue);
-    bool undoCurrent() => sessionOwned() && session.index == _state.index;
+    final generation = _sessionSetupGeneration;
+    return () =>
+        !_disposed &&
+        generation == _sessionSetupGeneration &&
+        _flushStillOwnsSession(ownerId, ownerScope);
+  }
 
-    _undoInFlight = true;
-    notifyListeners(); // disable Undo for the duration
+  /// Returns false when the sending of [u] began first.
+  Future<bool> _undoRating(
+    _UndoRecord u,
+    String? ownerScope,
+    bool Function() ownsSession,
+  ) async {
+    final card = u.card;
+    // What it was like before that rating, on top of what is true by now.
+    Map<int, ReviewCard> steps() => {
+      for (final step in _steps.values)
+        if (step.id != card.id) step.id: step,
+      if (card.isTimedStep) card.id: card,
+    };
+    List<ReviewCard> source() => u.bonus || card.isTimedStep
+        ? [
+            for (final other in u.catchUpSourceQueue)
+              if (other.id != card.id) other,
+          ]
+        : u.catchUpSourceQueue;
+    int? globalDueCount() {
+      final count = _state.globalDueCount;
+      return !u.reducedGlobalDue || count == null ? count : count + 1;
+    }
+
+    final ({bool removed, int remaining}) result;
     try {
-      // A sender closes the Undo slot before its RPC. Wait for an already
-      // running sender; never treat a missing acknowledgement as unsent.
-      while (_flushTask != null) {
-        try {
-          await _flushTask;
-        } catch (_) {}
-        if (!undoCurrent()) return;
-      }
-      if (!undoCurrent() || !identical(_undo, u)) return;
-      _undoHistory.removeLast();
-      _interactionGeneration++;
       // The user's local removal remains valid in its original namespace even
-      // if a load or account change supersedes its presentation while waiting.
-      final ({bool removed, int remaining}) result;
+      // if an account change supersedes its presentation while waiting.
+      result = await store.removeEntry(
+        u.clientId,
+        ownerScope: ownerScope,
+        restored: _savedQueue(
+          changedCardId: card.id,
+          decks: _state.decks,
+          queue: source(),
+          steps: steps(),
+          globalDueCount: globalDueCount(),
+          globalDueUpdatedAt: _state.globalDueUpdatedAt,
+        ),
+      );
+    } catch (_) {
+      // The rating is still saved, so it can still be taken back.
+      if (ownsSession()) {
+        _showFlagNotice(undoNotSavedNotice);
+        if (_reviewSyncTimer?.isActive != true) _scheduleReviewSync();
+      }
+      return true;
+    }
+    if (!ownsSession()) return true;
+    if (!result.removed) {
+      // Never step over a rating that stands to an older one.
+      _undoHistory.clear();
+      return false;
+    }
+    _undone++;
+    _undoHistory.remove(u);
+    if (result.remaining == 0) {
+      _reviewSyncTimer?.cancel();
+      _reviewSyncTimer = null;
+    }
+    _dailyEventsRevision++;
+    _dailyEvents.remove('event:${u.clientId}');
+    _steps.remove(card.id);
+    if (card.isTimedStep) _steps[card.id] = card;
+    _ratedCatchUpCardIds.remove(card.id);
+    _catchUpSourceQueue = source();
+    _clearFlagNotice();
+    final place = _placeBack(card, u.index, u.queueSession);
+    final reviewed = _state.reviewedThisSession;
+    _set(
+      _state.copyWith(
+        queue: place?.queue,
+        index: place?.index,
+        showBack: place == null ? null : false,
+        reviewedThisSession: reviewed > 0 ? reviewed - 1 : 0,
+        globalDueCount: globalDueCount(),
+        lastReviewedAt: u.previousLastReviewedAt,
+        reviewActivityKnown: u.previousReviewActivityKnown,
+        pendingSync: result.remaining,
+        catchUp: u.catchUp,
+      ),
+    );
+    // Listeners can synchronously replace the session during notification.
+    if (!ownsSession()) return true;
+    haptics.undo();
+    for (final id in u.addedSuggestions) {
       try {
-        result = await store.removeEntry(u.clientId, ownerScope: ownerScope);
-      } on LocalOutboxWriteException {
-        // The rating is still saved, so it can still be taken back.
-        if (undoCurrent()) {
-          _undoHistory.add(u);
-          _showFlagNotice('Couldn’t undo. Try again.');
-        }
-        return;
+        await store.completeRemediation(id, now: clock());
+        _remediationRevision++;
+      } catch (_) {
+        debugPrint('Recall: remediation undo skipped (non-fatal)');
       }
-      if (!undoCurrent()) return;
-      if (!result.removed) {
-        _showFlagNotice('That rating is already sent, so it can’t be undone.');
-        return;
-      }
-      for (final id in u.addedSuggestions) {
-        try {
-          await store.completeRemediation(id, now: clock());
-          _remediationRevision++;
-        } catch (_) {
-          debugPrint('Recall: remediation undo skipped (non-fatal)');
-        }
-        if (!undoCurrent()) return;
-      }
-      if (result.remaining == 0) {
-        _reviewSyncTimer?.cancel();
-        _reviewSyncTimer = null;
-      }
+      if (!ownsSession()) return true;
+    }
+    try {
       await _restoreCatchUpState(
         u.catchUp,
         episodeStream: u.catchUpStream,
         ownerScope: ownerScope,
-        canWrite: undoCurrent,
+        canWrite: ownsSession,
       );
-      if (!undoCurrent()) return;
-      _dailyEventsRevision++;
-      _dailyEvents.remove('event:${u.clientId}');
-      final reviewed = session.reviewedThisSession;
-      final globalDueCount = session.globalDueCount;
-      _steps.remove(u.card.id);
-      _ratedCatchUpCardIds.remove(u.card.id);
-      if (u.card.isTimedStep) _steps[u.card.id] = u.card;
-      _catchUpSourceQueue = u.bonus || u.card.isTimedStep
-          ? u.catchUpSourceQueue.where((card) => card.id != u.card.id).toList()
-          : u.catchUpSourceQueue;
-      // A timed retry may already have appeared after this rating.
-      if (session.queue.skip(u.index + 1).any((card) => card.id == u.card.id)) {
-        ownedQueue = [
-          ...session.queue.take(u.index + 1),
-          ...session.queue
-              .skip(u.index + 1)
-              .where((card) => card.id != u.card.id),
-        ];
-      }
-      _set(
-        _state.copyWith(
-          queue: ownedQueue,
-          index: u.index,
-          showBack: false,
-          reviewedThisSession: reviewed > 0 ? reviewed - 1 : 0,
-          globalDueCount: !u.reducedGlobalDue || globalDueCount == null
-              ? globalDueCount
-              : globalDueCount + 1,
-          lastReviewedAt: u.previousLastReviewedAt,
-          reviewActivityKnown: u.previousReviewActivityKnown,
-          pendingSync: result.remaining,
-          catchUp: u.catchUp,
-        ),
-      );
-      // Listeners can synchronously replace the session during notification.
-      if (!sessionOwned()) return;
-      unawaited(
-        _saveSnapshotQuietly(
-          changedCardId: u.card.id,
-          loadToken: loadToken,
-          decks: _state.decks,
-          queue: _catchUpSourceQueue,
-          globalDueCount: _state.globalDueCount,
-          globalDueUpdatedAt: _state.globalDueUpdatedAt,
-        ),
-      );
-      if (!sessionOwned()) return;
-      haptics.undo();
-    } finally {
-      _undoInFlight = false;
-      notifyListeners(); // re-enable rating; also covers the early returns
+    } catch (_) {
+      debugPrint('Recall: catch-up undo skipped (non-fatal)');
+    }
+    return true;
+  }
+
+  /// Where a card that was taken back goes, and shows it there: its own place
+  /// while its queue is still open, otherwise the front of the new one. Null
+  /// when another open mark still keeps the card away.
+  ({List<ReviewCard> queue, int index})? _placeBack(
+    ReviewCard card,
+    int index,
+    int queueSession,
+  ) {
+    if (_hiddenCardIds.contains(card.id)) {
+      _showFlagNotice(undoneNotice);
+      return null;
+    }
+    _returned = card;
+    final queue = _state.queue;
+    final at = math.min(
+      queueSession == _queueSession ? index : _state.index,
+      queue.length,
+    );
+    final here = at < queue.length && queue[at].id == card.id;
+    // A timed retry may already have appeared after this rating.
+    final later = queue.skip(here ? at + 1 : at);
+    if (here &&
+        identical(queue[at], card) &&
+        !later.any((other) => other.id == card.id)) {
+      return (queue: queue, index: at);
+    }
+    return (
+      queue: [
+        ...queue.take(at),
+        card,
+        for (final other in later)
+          if (other.id != card.id) other,
+      ],
+      index: at,
+    );
+  }
+
+  /// Only the wording waits here, and never longer than one send may take.
+  Future<void> _sayTooLate(
+    String clientId,
+    String? ownerScope,
+    bool Function() ownsSession,
+  ) async {
+    var waiting = true;
+    try {
+      await _flushTask?.timeout(reviewSendTimeout, onTimeout: () {});
+      waiting = (await store.outbox(
+        ownerScope: ownerScope,
+      )).any((entry) => entry['client_id'] == clientId);
+    } catch (_) {
+      // Nothing proves that it arrived.
+    }
+    if (ownsSession()) {
+      _showFlagNotice(waiting ? undoMaybeSentNotice : undoSentNotice);
     }
   }
 
@@ -3970,6 +4153,7 @@ class ReviewController extends ChangeNotifier {
     final ownerId = api.currentUser?.id;
     if (!_flushStillOwnsSession(ownerId, ownerScope)) return false;
     final parked = _parkedReviews.putIfAbsent(ownerScope, () => {});
+    final undone = _undone;
     final report = await ReviewOutboxDrain(store).run(
       ownerScope: ownerScope,
       ownsSession: () => _flushStillOwnsSession(ownerId, ownerScope),
@@ -3978,7 +4162,8 @@ class ReviewController extends ChangeNotifier {
       clock: clock,
       parked: parked,
       canSend: (entry) =>
-          !preserveUndo || !_heldReviewIds.contains(entry['client_id']),
+          entry['client_id'] != _undoingId &&
+          (!preserveUndo || !_heldReviewIds.contains(entry['client_id'])),
       canBatchMark: (entry) {
         final id = entry['client_id'];
         return id != _ratingClientId &&
@@ -4001,6 +4186,7 @@ class ReviewController extends ChangeNotifier {
             rating: unconfirmed.rating,
           );
         }
+        if (_ratingClientId == eventId) _ratingClientId = null;
         final undoCount = _undoHistory.length;
         _undoHistory.removeWhere((undo) => undo.clientId == eventId);
         if (_undoHistory.length != undoCount) notifyListeners();
@@ -4013,6 +4199,10 @@ class ReviewController extends ChangeNotifier {
     );
     if (report == null) return false;
     if (!_flushStillOwnsSession(ownerId, ownerScope)) return report.timedOut;
+    // An Undo during this pass may have taken one away after it was counted.
+    final remaining = undone == _undone
+        ? report.remaining
+        : math.min(report.remaining, _state.pendingSync);
     // A delivered review proves the server is reachable again. Without this,
     // a session that went offline mid-way stays offline until its next load,
     // and the rating path keeps every later review off the network. A parked
@@ -4030,14 +4220,14 @@ class ReviewController extends ChangeNotifier {
     final serverError = wentOffline
         ? _isServerError(sendFailure)
         : (reconnected ? false : _state.serverError);
-    if (_state.pendingSync != report.remaining ||
+    if (_state.pendingSync != remaining ||
         _state.syncErrors != parked.length ||
         reconnected ||
         (wentOffline && !_state.offline) ||
         serverError != _state.serverError) {
       _set(
         _state.copyWith(
-          pendingSync: report.remaining,
+          pendingSync: remaining,
           syncErrors: parked.length,
           offline: wentOffline ? true : (reconnected ? false : null),
           serverError: serverError,
@@ -4084,20 +4274,6 @@ class ReviewController extends ChangeNotifier {
   /// so a caller that needs it delivered (sign-out) still sees it pending.
   Future<void> _flushFlagOutboxBounded() =>
       _flushFlagOutbox().timeout(reviewSendTimeout, onTimeout: () {});
-
-  /// Waits for a running flag flush, including its follow-up passes, for at
-  /// most [reviewSendTimeout]. Starts none.
-  Future<void> _joinFlagFlush() async {
-    Future<void> settle() async {
-      while (_flagFlushTask != null) {
-        try {
-          await _flagFlushTask;
-        } catch (_) {}
-      }
-    }
-
-    await settle().timeout(reviewSendTimeout, onTimeout: () {});
-  }
 
   Future<void> _runFlagFlushLoop() async {
     do {
@@ -4223,14 +4399,18 @@ class PendingSyncException implements Exception {
 class _HideUndoRecord {
   final ReviewCard card;
   final int index;
+  final int queueSession;
   final String clientId;
   final bool reducedGlobalDue;
+  final bool bonus;
 
   const _HideUndoRecord({
     required this.card,
     required this.index,
+    required this.queueSession,
     required this.clientId,
     required this.reducedGlobalDue,
+    required this.bonus,
   });
 }
 
@@ -4239,11 +4419,13 @@ class _UndoRecord {
   final String clientId;
   final ReviewCard card;
   final int index;
-  final CatchUpView catchUp;
+  final int queueSession;
   final String? catchUpStream;
-  final List<ReviewCard> catchUpSourceQueue;
-  final DateTime? previousLastReviewedAt;
-  final bool previousReviewActivityKnown;
+  // A refresh moves these on, so Undo never brings back an older queue.
+  CatchUpView catchUp;
+  List<ReviewCard> catchUpSourceQueue;
+  DateTime? previousLastReviewedAt;
+  bool previousReviewActivityKnown;
   // Undo reverses the actual count change, even after a due-time boundary or
   // when a stale aggregate was already clamped at zero.
   final bool reducedGlobalDue;
@@ -4254,6 +4436,7 @@ class _UndoRecord {
     required this.clientId,
     required this.card,
     required this.index,
+    required this.queueSession,
     required this.catchUp,
     required this.catchUpStream,
     required this.catchUpSourceQueue,

@@ -165,47 +165,50 @@ void main() {
     hung.complete();
   });
 
-  test("a hung flag send no longer stalls the web timer's review retry", () async {
-    final (controller, api, store) = await onlineSession(3);
-    final hung = Completer<void>();
-    api.beforeApplyFlag = () => hung.future;
-    await controller.flag('confusing'); // its send hangs
+  test(
+    "a hung flag send no longer stalls the web timer's review retry",
+    () async {
+      final (controller, api, store) = await onlineSession(3);
+      final hung = Completer<void>();
+      api.beforeApplyFlag = () => hung.future;
+      await controller.flag('confusing'); // its send hangs
 
-    // The network drops: a rating stays queued.
-    api.failApplyReview = true;
-    controller.flip();
-    await controller.rate(Rating.good);
-    await controller.syncPending().timeout(
-      guard,
-      onTimeout: () => fail('syncPending waited on a hung flag send'),
-    );
-    expect((await store.outbox()).map((e) => e['card_id']), [1]);
+      // The network drops: a rating stays queued.
+      api.failApplyReview = true;
+      controller.flip();
+      await controller.rate(Rating.good);
+      await controller.syncPending().timeout(
+        guard,
+        onTimeout: () => fail('syncPending waited on a hung flag send'),
+      );
+      expect((await store.outbox()).map((e) => e['card_id']), [1]);
 
-    final browser = _VisibleBrowser();
-    final sync = BrowserForegroundSyncCoordinator(
-      platform: browser,
-      hasSession: () => true,
-      syncPending: controller.syncPending,
-      refreshIfIdle: () async {},
-      interval: const Duration(hours: 1),
-    )..start();
-    addTearDown(sync.dispose);
+      final browser = _VisibleBrowser();
+      final sync = BrowserForegroundSyncCoordinator(
+        platform: browser,
+        hasSession: () => true,
+        syncPending: controller.syncPending,
+        refreshIfIdle: () async {},
+        interval: const Duration(hours: 1),
+      )..start();
+      addTearDown(sync.dispose);
 
-    // A tick on the still-dead network, then the connection returns.
-    browser.wake!();
-    await Future<void>.delayed(bound * 3);
-    api.failApplyReview = false;
-    await sync.sync().timeout(
-      guard,
-      onTimeout: () => fail('the web sync loop waited on a hung flag send'),
-    );
+      // A tick on the still-dead network, then the connection returns.
+      browser.wake!();
+      await Future<void>.delayed(bound * 3);
+      api.failApplyReview = false;
+      await sync.sync().timeout(
+        guard,
+        onTimeout: () => fail('the web sync loop waited on a hung flag send'),
+      );
 
-    expect(await store.outbox(), isEmpty);
-    expect(api.applied.map((e) => e['card_id']), [1]);
-    // The flag stays queued until its own send settles.
-    expect((await store.flagOutbox()).single['reason'], 'confusing');
-    hung.complete();
-  });
+      expect(await store.outbox(), isEmpty);
+      expect(api.applied.map((e) => e['card_id']), [1]);
+      // The flag stays queued until its own send settles.
+      expect((await store.flagOutbox()).single['reason'], 'confusing');
+      hung.complete();
+    },
+  );
 
   test('a flag send that answers within the bound still delivers', () async {
     final (controller, api, store) = await onlineSession(2);
@@ -215,7 +218,7 @@ void main() {
 
     await controller.undo();
     expect(controller.state.current?.id, 1);
-    // The direct withdrawal answered, so nothing is left queued.
+    await controller.syncPending();
     expect(api.dismissedFlags, hasLength(1));
     expect(await store.flagOutbox(), isEmpty);
 

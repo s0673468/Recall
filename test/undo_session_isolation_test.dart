@@ -125,11 +125,16 @@ class _Store extends LocalReviewStore {
   Future<({bool removed, int remaining})> removeEntry(
     Object clientId, {
     String? ownerScope,
+    SavedQueue? restored,
   }) async {
     final before = beforeRemove;
     beforeRemove = null;
     if (before != null) await before.hold();
-    final result = await super.removeEntry(clientId, ownerScope: ownerScope);
+    final result = await super.removeEntry(
+      clientId,
+      ownerScope: ownerScope,
+      restored: restored,
+    );
     final after = afterRemove;
     afterRemove = null;
     if (after != null) await after.hold();
@@ -269,49 +274,64 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
-  for (final switchOwner in [false, true]) {
-    test(
-      'Undo after removal leaves replacement ${switchOwner ? 'owner' : 'deck'} intact',
-      () async {
-        final (:controller, :api, :store, :haptics) = await _session();
-        final ownerA = store.activeOwnerScope!;
-        final gate = _Gate();
-        addTearDown(gate.open);
-        store.afterRemove = gate;
-        final undoing = controller.undo();
-        await gate.entered.future;
-        expect(
-          (await store.outbox(ownerScope: ownerA)).map((e) => e['card_id']),
-          [101],
-        );
-        if (switchOwner) {
-          await _switchOwner(controller, api, store);
-        } else {
-          await _replaceQueue(controller, api);
-        }
-        final replacement = controller.state;
-        final local = await store.loadCatchUpState();
-        final snapshots = store.snapshots;
-        final attempts = api.attempts.length;
-        gate.open();
-        await undoing;
-        await store.outbox();
-        expect(controller.state, same(replacement));
-        expect(await store.loadCatchUpState(), local);
-        expect(store.snapshots, snapshots);
-        expect(haptics, isEmpty);
-        expect(controller.canUndo, isFalse);
-        expect(controller.undoInFlight, isFalse);
-        expect(controller.flagNotice, isNull);
-        expect(api.attempts.length, attempts);
-        expect(api.remoteUndos, 0);
-        expect(
-          (await store.outbox(ownerScope: ownerA)).map((e) => e['card_id']),
-          [101],
-        );
-      },
-    );
-  }
+  test('a deck opened during Undo waits for it and says it is done', () async {
+    final (:controller, :api, :store, :haptics) = await _session();
+    final gate = _Gate();
+    addTearDown(gate.open);
+    store.afterRemove = gate;
+    final undoing = controller.undo();
+    await gate.entered.future;
+    api.queueOffline = false;
+    final opening = controller.selectDeck(2);
+    await Future<void>.delayed(Duration.zero);
+    expect(controller.state.deckFilter, 1);
+    gate.open();
+    await undoing;
+    await opening;
+    expect(haptics, ['undo']);
+    expect(controller.state.deckFilter, 2);
+    expect(controller.state.queue.map((card) => card.id), [201, 202]);
+    expect(controller.flagNotice, ReviewController.undoneNotice);
+    expect(controller.canUndo, isFalse);
+    expect((await store.outbox()).map((e) => e['card_id']), [101]);
+    expect((await store.loadCatchUpState()).completedToday, 5);
+    // The card itself waits in its own deck.
+    await controller.selectDeck(1);
+    expect(controller.state.queue.map((card) => card.id), [102, 103]);
+  });
+
+  test('Undo after removal leaves replacement owner intact', () async {
+    final (:controller, :api, :store, :haptics) = await _session();
+    final ownerA = store.activeOwnerScope!;
+    final gate = _Gate();
+    addTearDown(gate.open);
+    store.afterRemove = gate;
+    final undoing = controller.undo();
+    await gate.entered.future;
+    expect((await store.outbox(ownerScope: ownerA)).map((e) => e['card_id']), [
+      101,
+    ]);
+    await _switchOwner(controller, api, store);
+    final replacement = controller.state;
+    final local = await store.loadCatchUpState();
+    final snapshots = store.snapshots;
+    final attempts = api.attempts.length;
+    gate.open();
+    await undoing;
+    await store.outbox();
+    expect(controller.state, same(replacement));
+    expect(await store.loadCatchUpState(), local);
+    expect(store.snapshots, snapshots);
+    expect(haptics, isEmpty);
+    expect(controller.canUndo, isFalse);
+    expect(controller.undoInFlight, isFalse);
+    expect(controller.flagNotice, isNull);
+    expect(api.attempts.length, attempts);
+    expect(api.remoteUndos, 0);
+    expect((await store.outbox(ownerScope: ownerA)).map((e) => e['card_id']), [
+      101,
+    ]);
+  });
 
   for (final pauseAtRead in [true, false]) {
     test(
@@ -338,7 +358,7 @@ void main() {
         expect(await store.loadCatchUpState(), local);
         expect(controller.state, same(replacement));
         expect(store.snapshots, snapshots);
-        expect(haptics, isEmpty);
+        expect(haptics, ['undo']); // it was done before the switch
         expect(controller.canUndo, isFalse);
         expect(controller.flagNotice, isNull);
         expect(api.remoteUndos, 0);

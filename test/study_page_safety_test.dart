@@ -107,9 +107,14 @@ class _RefusingStore extends LocalReviewStore {
   Future<({bool removed, int remaining})> removeEntry(
     Object clientId, {
     String? ownerScope,
+    SavedQueue? restored,
   }) async {
     if (refuse) throw const LocalOutboxWriteException('invented refusal');
-    return super.removeEntry(clientId, ownerScope: ownerScope);
+    return super.removeEntry(
+      clientId,
+      ownerScope: ownerScope,
+      restored: restored,
+    );
   }
 }
 
