@@ -452,6 +452,7 @@ class ReviewController extends ChangeNotifier {
       _invalidateActiveSession();
       engine.resetToDefaults();
       _undoHistory.clear(); // the session (and its undo snapshot) is gone
+      _hideUndo = null;
       _set(const ReviewState(loading: false));
       // Auth events can be queued: a new login may already be current when
       // the old signedOut event is delivered. It is still a new session even
@@ -727,6 +728,7 @@ class ReviewController extends ChangeNotifier {
     _dailyEvents.clear();
     _dailyEventsRevision++;
     _undoHistory.clear();
+    _hideUndo = null;
     _ratedCatchUpCardIds.clear();
     _ratedCards.clear();
     _hiddenFlags = const {};
@@ -943,6 +945,7 @@ class ReviewController extends ChangeNotifier {
     // Reloading (refresh/deck switch) leaves the session the last rating was
     // made in — its queue position stops meaning anything, so undo expires.
     _undoHistory.clear();
+    _hideUndo = null;
     // NB: load() always applies [deckId] as the new filter (null = all decks),
     // so any difference from the current filter is a deck switch.
     final deckChanged = deckId != _state.deckFilter;
@@ -1197,9 +1200,7 @@ class ReviewController extends ChangeNotifier {
           _state.reviewActivityKnown ||
           fetchedActivity.available ||
           pendingLastReviewedAt != null;
-      // An Undo that is still running needs the queue it started on.
-      final sessionUnchanged =
-          !_undoInFlight && _interactionGeneration == generationAtFetch;
+      final sessionUnchanged = _interactionGeneration == generationAtFetch;
       final globalDueCount = sessionUnchanged && fetchedDue != null
           ? _globalDueWithoutUnappliedReviews(fetchedDue, pending, fetchedQueue)
           : _state.globalDueCount;
@@ -1207,9 +1208,6 @@ class ReviewController extends ChangeNotifier {
           ? fetchedDue.updatedAt
           : _state.globalDueUpdatedAt;
       if (sessionUnchanged) {
-        // What was rated or hidden on the saved queue while this one was on its
-        // way has no place here: Undo would skip cards that are still waiting.
-        _undoHistory.clear();
         _aheadSession = false;
         // A replacement queue starts a fresh session. A failed refresh or a
         // metadata-only refresh retains the current session's exclusions.
@@ -2108,6 +2106,7 @@ class ReviewController extends ChangeNotifier {
     _catchUpProgressRevision++;
     _interactionGeneration++;
     _undoHistory.clear();
+    _hideUndo = null;
     // A local choice proves nothing about the network: keep offline (and its
     // server-error label), or the next rating is sent into a dead connection
     // and loses its Undo. Only a delivery or a successful load clears it.
@@ -2163,6 +2162,7 @@ class ReviewController extends ChangeNotifier {
     _interactionGeneration++;
     // Undo positions refer to the previous slice, as in keepGoing().
     _undoHistory.clear();
+    _hideUndo = null;
     final next = plan.copyWith(dueCount: waiting.length);
     _catchUpViewDays[next] = context;
     _set(
@@ -2190,6 +2190,7 @@ class ReviewController extends ChangeNotifier {
     final loadToken = ++_loadSequence;
     _undoHistory
         .clear(); // the finished queue's positions stop meaning anything
+    _hideUndo = null;
     _set(_state.copyWith(loading: true, error: null));
 
     try {
@@ -2665,7 +2666,7 @@ class ReviewController extends ChangeNotifier {
     if (loadToken != _loadSequence || entry['delivery_attempted'] == true) {
       _undoHistory.clear();
     } else {
-      _rememberUndo(
+      _undoHistory.add(
         _UndoRecord(
           clientId: clientId,
           addedSuggestions: addedSuggestions,
@@ -2681,7 +2682,9 @@ class ReviewController extends ChangeNotifier {
           bonus: _aheadSession,
         ),
       );
+      if (_undoHistory.length > reviewUndoLimit) _undoHistory.removeAt(0);
     }
+    _hideUndo = null;
     _clearFlagNotice();
     if (!ratingCurrent()) return;
     haptics.rating();
@@ -2965,7 +2968,6 @@ class ReviewController extends ChangeNotifier {
     if (_undoHistory.isEmpty || _undoInFlight) return;
     for (var index = 0; index < _undoHistory.length; index++) {
       final undo = _undoHistory[index];
-      if (undo is! _UndoRecord) continue;
       final restored = [
         for (final record in _undoHistory.skip(index))
           if (!source.any((card) => card.id == record.card.id)) record.card,
@@ -3271,15 +3273,14 @@ class ReviewController extends ChangeNotifier {
         );
         return;
       }
+      _undoHistory.clear();
       final countsTowardsGlobalDue = _countsTowardsGlobalDue(card);
-      _rememberUndo(
-        _HideUndoRecord(
-          card: card,
-          index: _state.index,
-          clientId: clientId,
-          reducedGlobalDue:
-              countsTowardsGlobalDue && (_state.globalDueCount ?? 0) > 0,
-        ),
+      _hideUndo = _HideUndoRecord(
+        card: card,
+        index: _state.index,
+        clientId: clientId,
+        reducedGlobalDue:
+            countsTowardsGlobalDue && (_state.globalDueCount ?? 0) > 0,
       );
       _showFlagNotice(
         reason == 'delete'
@@ -3304,6 +3305,8 @@ class ReviewController extends ChangeNotifier {
     }
     _syncInBackground(_flushFlagOutbox());
   }
+
+  _HideUndoRecord? _hideUndo;
 
   Future<void> _undoHide(_HideUndoRecord record) async {
     final ownerScope = store.activeOwnerScope;
@@ -3379,12 +3382,9 @@ class ReviewController extends ChangeNotifier {
         // restore in the new queue.
         return;
       }
-      _undoHistory.removeLast();
+      _hideUndo = null;
       _interactionGeneration++;
       if (_hiddenCardIds.contains(record.card.id)) {
-        // Another device hid it too, so it stays away. Going back further
-        // would lead over it again.
-        _undoHistory.clear();
         _set(_state);
         haptics.undo();
         return;
@@ -3517,15 +3517,6 @@ class ReviewController extends ChangeNotifier {
       }
       if (server == null && setEquals(next, _hiddenFlags)) return;
       _hiddenFlags = next;
-      // Undo would bring back a rated card that another device has hidden. What
-      // came after it can still be taken back.
-      final gone = _undoHistory.lastIndexWhere(
-        (step) => step is _UndoRecord && _hiddenCardIds.contains(step.card.id),
-      );
-      if (gone >= 0) {
-        _undoHistory.removeRange(0, gone + 1);
-        notifyListeners();
-      }
       unawaited(
         _quietly(
           () => store.replaceHiddenFlags(
@@ -3757,22 +3748,8 @@ class ReviewController extends ChangeNotifier {
 
   // --- Undo (bounded, session-only) ---
 
-  /// Ratings and hidden cards in the order they happened. Only the last one
-  /// can be taken back, so the queue is always the one that step left behind.
-  final List<_UndoStep> _undoHistory = [];
-  _UndoRecord? get _undo => switch (_undoHistory.lastOrNull) {
-    final _UndoRecord rating => rating,
-    _ => null,
-  };
-  _HideUndoRecord? get _hideUndo => switch (_undoHistory.lastOrNull) {
-    final _HideUndoRecord hide => hide,
-    _ => null,
-  };
-
-  void _rememberUndo(_UndoStep step) {
-    _undoHistory.add(step);
-    if (_undoHistory.length > reviewUndoLimit) _undoHistory.removeAt(0);
-  }
+  final List<_UndoRecord> _undoHistory = [];
+  _UndoRecord? get _undo => _undoHistory.lastOrNull;
 
   Timer? _reviewSyncTimer;
 
@@ -3795,14 +3772,14 @@ class ReviewController extends ChangeNotifier {
 
   Set<Object> get _heldReviewIds => {
     if (_reviewSyncTimer?.isActive == true)
-      for (final undo in _undoHistory.whereType<_UndoRecord>()) undo.clientId,
+      for (final undo in _undoHistory) undo.clientId,
     ?_ratingClientId,
     if (_unconfirmedReview != null) _unconfirmedReview!.clientId,
   };
   bool _undoInFlight = false;
 
   /// Whether the most recent rating or hide can still be reverted.
-  bool get canUndo => !_rateInFlight && _undoHistory.isNotEmpty;
+  bool get canUndo => !_rateInFlight && (_undo != null || _hideUndo != null);
 
   /// True while [undo] is completing. [rate] is blocked for the duration and
   /// the UI disables Undo, so nothing can interleave with the
@@ -3863,17 +3840,9 @@ class ReviewController extends ChangeNotifier {
           _showFlagNotice('Couldn’t undo. Try again.');
         }
         return;
-      } catch (_) {
-        // The rating may still be saved. Going back past it would show its card
-        // again, so nothing before it can be taken back.
-        _undoHistory.clear();
-        if (undoCurrent()) _showFlagNotice('Couldn’t undo that rating.');
-        rethrow;
       }
       if (!undoCurrent()) return;
       if (!result.removed) {
-        // Nothing before a sent rating can be taken back either.
-        _undoHistory.clear();
         _showFlagNotice('That rating is already sent, so it can’t be undone.');
         return;
       }
@@ -4014,9 +3983,7 @@ class ReviewController extends ChangeNotifier {
         final id = entry['client_id'];
         return id != _ratingClientId &&
             id != _unconfirmedReview?.clientId &&
-            !_undoHistory.any(
-              (undo) => undo is _UndoRecord && undo.clientId == id,
-            );
+            !_undoHistory.any((undo) => undo.clientId == id);
       },
       beforeSend: (eventId) {
         final unconfirmed = _unconfirmedReview;
@@ -4034,15 +4001,9 @@ class ReviewController extends ChangeNotifier {
             rating: unconfirmed.rating,
           );
         }
-        // Undo goes back one step at a time, so a rating on its way out
-        // closes everything up to and including itself.
-        final sent = _undoHistory.indexWhere(
-          (undo) => undo is _UndoRecord && undo.clientId == eventId,
-        );
-        if (sent >= 0) {
-          _undoHistory.removeRange(0, sent + 1);
-          notifyListeners();
-        }
+        final undoCount = _undoHistory.length;
+        _undoHistory.removeWhere((undo) => undo.clientId == eventId);
+        if (_undoHistory.length != undoCount) notifyListeners();
       },
       reviewsChanged: () => RecallReadCache.of(api).reviewsChanged(),
       onReceipts: (acknowledged) {
@@ -4252,16 +4213,20 @@ class PendingSyncException implements Exception {
   String toString() => userMessage;
 }
 
-/// One thing Undo can take back.
-sealed class _UndoStep {
+/// Everything needed to revert the most recent rating: the pre-rating card
+/// (the queue's ReviewCard is never mutated by a rating, so it IS the
+/// scheduling snapshot — stability/difficulty/due/state/reps/lapses/
+/// last_review/cloud_seen), the queue position to return to, the outbox
+/// identity of the review, and — once a flush delivers it — the review_log
+/// row id to delete. It also keeps the presentation-only catch-up source and
+/// progress before the rating so undo cannot consume a daily slot permanently.
+class _HideUndoRecord {
   final ReviewCard card;
   final int index;
   final String clientId;
-  // Undo reverses the actual count change, even after a due-time boundary or
-  // when a stale aggregate was already clamped at zero.
   final bool reducedGlobalDue;
 
-  const _UndoStep({
+  const _HideUndoRecord({
     required this.card,
     required this.index,
     required this.clientId,
@@ -4269,41 +4234,32 @@ sealed class _UndoStep {
   });
 }
 
-class _HideUndoRecord extends _UndoStep {
-  const _HideUndoRecord({
-    required super.card,
-    required super.index,
-    required super.clientId,
-    required super.reducedGlobalDue,
-  });
-}
-
-/// Everything needed to revert a rating: the pre-rating card (the queue's
-/// ReviewCard is never mutated by a rating, so it IS the scheduling snapshot —
-/// stability/difficulty/due/state/reps/lapses/last_review/cloud_seen), the
-/// queue position to return to and the outbox identity of the review. It also
-/// keeps the presentation-only catch-up source and progress before the rating
-/// so undo cannot consume a daily slot permanently.
-class _UndoRecord extends _UndoStep {
+class _UndoRecord {
   final List<String> addedSuggestions;
+  final String clientId;
+  final ReviewCard card;
+  final int index;
   final CatchUpView catchUp;
   final String? catchUpStream;
   final List<ReviewCard> catchUpSourceQueue;
   final DateTime? previousLastReviewedAt;
   final bool previousReviewActivityKnown;
+  // Undo reverses the actual count change, even after a due-time boundary or
+  // when a stale aggregate was already clamped at zero.
+  final bool reducedGlobalDue;
   final bool bonus;
 
-  const _UndoRecord({
-    required super.card,
-    required super.index,
-    required super.clientId,
-    required super.reducedGlobalDue,
+  _UndoRecord({
     required this.addedSuggestions,
+    required this.clientId,
+    required this.card,
+    required this.index,
     required this.catchUp,
     required this.catchUpStream,
     required this.catchUpSourceQueue,
     required this.previousLastReviewedAt,
     required this.previousReviewActivityKnown,
+    required this.reducedGlobalDue,
     required this.bonus,
   });
 }

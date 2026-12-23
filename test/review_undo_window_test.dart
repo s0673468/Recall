@@ -10,43 +10,31 @@ import 'package:health_anki_flutter/features/review/data/local_review_store.dart
 
 import 'support/recall_test_harness.dart';
 
-class _BreakingStore extends LocalReviewStore {
-  bool broken = false;
-
-  @override
-  Future<({bool removed, int remaining})> removeEntry(
-    Object clientId, {
-    String? ownerScope,
-  }) => broken
-      ? Future.error(StateError('invented'))
-      : super.removeEntry(clientId, ownerScope: ownerScope);
-}
-
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   Future<
     ({ReviewController controller, FakeRecallApi api, LocalReviewStore store})
   >
-  session({int cards = 5, LocalReviewStore? store}) async {
+  session({int cards = 5}) async {
     SharedPreferences.setMockInitialValues({});
     final now = DateTime.utc(2026, 10, 26, 12);
     final api = FakeRecallApi([
       for (var id = 1; id <= cards; id++)
         testCard(id: id, state: 2, due: now.subtract(const Duration(days: 1))),
     ]);
-    final saved = store ?? LocalReviewStore();
+    final store = LocalReviewStore();
     final controller = ReviewController(
       api: api,
       engine: FsrsEngine(),
-      store: saved,
+      store: store,
       clock: () => now,
       reviewSyncDelay: ReviewController.interactiveReviewSyncDelay,
       reviewUndoLimit: ReviewController.interactiveReviewUndoLimit,
     );
     addTearDown(controller.dispose);
     await controller.load();
-    return (controller: controller, api: api, store: saved);
+    return (controller: controller, api: api, store: store);
   }
 
   Future<void> rate(
@@ -213,73 +201,6 @@ void main() {
       expect((await store.outbox()).single['card_id'], 1);
       expect(controller.canUndo, isFalse);
       expect(api.applied, isEmpty);
-    },
-  );
-
-  test('Undo goes back over a hidden card to the rating before it', () async {
-    final (:controller, :api, :store) = await session();
-    await rate(controller); // 1
-    await controller.hideCurrent('dislike'); // 2
-    await rate(controller, Rating.hard); // 3
-    expect(controller.hiddenCardIds, {2});
-
-    await controller.undo();
-    expect(controller.state.current?.id, 3);
-    expect(controller.hiddenCardIds, {2});
-    await controller.undo();
-    expect(controller.state.current?.id, 2);
-    expect(controller.hiddenCardIds, isEmpty);
-    await controller.undo();
-    expect(controller.state.current?.id, 1);
-    expect(controller.canUndo, isFalse);
-    expect(await store.outbox(), isEmpty);
-    expect(controller.state.reviewedToday, 0);
-
-    // On again from there: every card once, in the same order.
-    final seen = <int>[];
-    while (!controller.state.isDone) {
-      seen.add(controller.state.current!.id);
-      await rate(controller, Rating.easy);
-    }
-    expect(seen, [1, 2, 3, 4, 5]);
-    await controller.syncPending();
-    expect(api.applied.map((entry) => entry['card_id']), [1, 2, 3, 4, 5]);
-  });
-
-  test('a rating on its way out closes Undo for all that came before', () async {
-    final (:controller, :api, :store) = await session();
-    await rate(controller); // 1
-    await controller.hideCurrent('dislike'); // 2
-    await rate(controller); // 3
-    await controller.syncPending();
-    expect(await store.outbox(), isEmpty);
-    // The hidden card lies before a sent rating: going back would show 3 again.
-    expect(controller.canUndo, isFalse);
-    await controller.hideCurrent('delete'); // 4
-    expect(controller.canUndo, isTrue);
-    await controller.undo();
-    expect(controller.state.current?.id, 4);
-    expect(controller.canUndo, isFalse);
-    expect(controller.hiddenCardIds, {2});
-  });
-
-  test(
-    'storage that breaks during Undo never leads past that rating',
-    () async {
-      final store = _BreakingStore();
-      final (:controller, :api, store: _) = await session(store: store);
-      await rate(controller); // 1
-      await controller.hideCurrent('dislike'); // 2
-      await rate(controller); // 3
-      store.broken = true;
-      await expectLater(controller.undo(), throwsStateError);
-      store.broken = false;
-      expect(controller.flagNotice, 'Couldn’t undo that rating.');
-      expect(controller.canUndo, isFalse);
-      await controller.undo();
-      expect(controller.state.current?.id, 4);
-      await controller.syncPending();
-      expect(api.applied.map((entry) => entry['card_id']), [1, 3]);
     },
   );
 
