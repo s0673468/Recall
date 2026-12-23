@@ -265,6 +265,8 @@ void main() {
     await look.shot('01-question');
     await look.tap('Show answer');
     await look.shot('02-answer');
+    await look.tap(find.byTooltip('More options'));
+    await look.shot('03-menu');
     await look.close();
   });
 
