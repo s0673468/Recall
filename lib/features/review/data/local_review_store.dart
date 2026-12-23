@@ -388,12 +388,31 @@ class LocalReviewStore {
       }
     }
     cards.addAll(retained);
+    // The outbox can advance even when every queue write fails. Record
+    // exactly which reductions this aggregate already incorporates.
+    final counted = <String>[];
+    if (saved.globalDueCount != null) {
+      final outbox = key.replaceFirst(_snapshotKey, _outboxKey);
+      final pending = _readOutbox(await _prefsFor([outbox]), outbox);
+      if (canWrite != null && !canWrite()) {
+        return (written: false, prior: prior);
+      }
+      for (final entry in pending) {
+        final id = entry['client_id'];
+        if (id is String &&
+            id != saved.countRestoredBy &&
+            entry['reduced_global_due'] == true) {
+          counted.add(id);
+        }
+      }
+    }
     final written = await _putSnapshot(
       key,
       jsonEncode({
         'unified': true,
         'savedAt': DateTime.now().toUtc().toIso8601String(),
         'globalDueCount': saved.globalDueCount,
+        if (counted.isNotEmpty) 'countedReviews': counted,
         if (saved.countRestoredBy != null)
           'countRestoredBy': saved.countRestoredBy,
         'globalDueUpdatedAt': saved.globalDueUpdatedAt
@@ -587,35 +606,41 @@ class LocalReviewStore {
     return [raw];
   }
 
-  // The restored aggregate belongs to the same commit as the withdrawal.
-  // Before that write, only this exact event still covers one due card.
-  Future<String?> _visibleSnapshot(
+  // Project unrecorded reductions on read. Delivery makes the same
+  // projection durable before draining the events, including partial sends.
+  Future<Map<String, dynamic>?> _visibleSnapshot(
     String key, {
     bool discardLegacy = true,
   }) async {
     final raw = await _readSnapshot(key, discardLegacy: discardLegacy);
-    if (raw == null || !raw.contains('"countRestoredBy"')) return raw;
+    if (raw == null) return null;
     final data = jsonDecode(raw) as Map<String, dynamic>;
-    final id = data['countRestoredBy'];
-    if (id == null) return raw;
+    if (data['globalDueCount'] == null) return data;
     final outbox = key.replaceFirst(_snapshotKey, _outboxKey);
     final pending = _readOutbox(await _prefsFor([outbox]), outbox);
-    return _settleUndoCount(data, pending) ? jsonEncode(data) : raw;
+    _settleCount(data, pending);
+    return data;
   }
 
-  bool _settleUndoCount(
+  bool _settleCount(
     Map<String, dynamic> data,
     Iterable<Map<String, dynamic>> entries,
   ) {
-    final id = data['countRestoredBy'];
     final count = data['globalDueCount'];
-    if (id == null ||
-        count is! int ||
-        !entries.any((e) => e['client_id'] == id)) {
-      return false;
+    if (count is! int) return false;
+    final counted = {...?data['countedReviews'] as List?};
+    final before = counted.length;
+    for (final entry in entries) {
+      final id = entry['client_id'];
+      if (id is! String) continue;
+      if (entry['reduced_global_due'] == true ||
+          id == data['countRestoredBy']) {
+        counted.add(id);
+      }
     }
-    data.remove('countRestoredBy');
-    data['globalDueCount'] = max(0, count - 1);
+    if (before == counted.length) return false;
+    data['countedReviews'] = counted.toList();
+    data['globalDueCount'] = max(0, count - (counted.length - before));
     return true;
   }
 
@@ -624,9 +649,8 @@ class LocalReviewStore {
     String ownerId,
   ) async {
     final key = _storageKey(_snapshotKey, ownerScope: _scopeForOwner(ownerId));
-    final raw = await _visibleSnapshot(key, discardLegacy: false);
-    if (raw == null) return null;
-    final value = jsonDecode(raw) as Map<String, dynamic>;
+    final value = await _visibleSnapshot(key, discardLegacy: false);
+    if (value == null) return null;
     return (
       count: value['globalDueCount'] as int?,
       updatedAt: DateTime.tryParse(
@@ -638,9 +662,8 @@ class LocalReviewStore {
   Future<SavedSnapshot?> loadSnapshot({int? deckId}) async {
     final key = _storageKey(_snapshotKey);
     try {
-      final raw = await _withOutboxLock(() => _visibleSnapshot(key));
-      if (raw == null) return null;
-      final m = jsonDecode(raw) as Map<String, dynamic>;
+      final m = await _withOutboxLock(() => _visibleSnapshot(key));
+      if (m == null) return null;
       return (
         decks: [
           for (final d in (m['decks'] as List))
@@ -1112,7 +1135,7 @@ class LocalReviewStore {
     final data = jsonDecode(raw) as Map<String, dynamic>;
     if (data['queue'] is! List) return;
     final queue = <dynamic>[];
-    var changed = _settleUndoCount(data, delivered);
+    var changed = _settleCount(data, delivered);
     for (final card in data['queue'] as List) {
       final entry = card is Map ? latest[card['id']] : null;
       if (entry == null || card['guid'] != entry['guid']) {
@@ -1401,9 +1424,33 @@ class LocalReviewStore {
       }
       final entry = list[at];
       list.removeWhere((e) => e['client_id'] == clientId);
-      final prior = restored == null
-          ? null
-          : await _prepareUndo(snapshotKey, restored, rating: true);
+      String? prior;
+      if (restored != null) {
+        try {
+          prior = await _prepareUndo(snapshotKey, restored, rating: true);
+        } on LocalOutboxWriteException {
+          // A failed earlier cache write can leave several originals on disk.
+          // Check the one being withdrawn. Other pending cards retain their
+          // own durable events and are overlaid independently on restart.
+          final raw = await _readSnapshot(snapshotKey);
+          final id = entry['card_id'];
+          final original = restored.queue.where((c) => c.id == id);
+          if (raw == null ||
+              original.length != 1 ||
+              original.single.guid != entry['guid'] ||
+              list.any((e) => e['card_id'] == id)) {
+            rethrow;
+          }
+          final durable = _cards(jsonDecode(raw)).where((c) => c.id == id);
+          if (durable.length != 1 ||
+              !_sameJsonValue(
+                durable.single.toJson(),
+                original.single.toJson(),
+              )) {
+            rethrow;
+          }
+        }
+      }
       try {
         await _writeList(prefs, key, list);
       } catch (_) {

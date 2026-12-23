@@ -1204,6 +1204,15 @@ class ReviewController extends ChangeNotifier {
           final pendingIds = pending.map((entry) => entry['card_id']).toSet();
           _steps.removeWhere((id, _) => !pendingIds.contains(id));
         }
+        // An overlapping Undo owns this question until the next load.
+        // Put it in the source used by both the screen and the saved queue.
+        final returned = _returned;
+        if (returned != null &&
+            identical(returned, _state.current) &&
+            !_hiddenCardIds.contains(returned.id) &&
+            !fetchedQueue.any((card) => card.id == returned.id)) {
+          available.insert(0, returned);
+        }
         queue = _sessionCards(available);
         catchUp = await _buildCurrentCatchUpView(
           queue,
@@ -1250,10 +1259,14 @@ class ReviewController extends ChangeNotifier {
           );
         }
       }
-      final globalDueCount = sessionUnchanged && fetchedDue != null
+      // The aggregate and queue are independent reads. A delivery between
+      // them could be in either response. Keep the local count and its age
+      // until a clean refresh instead of subtracting a rating twice.
+      final useAggregate = sessionUnchanged && delivered.isEmpty;
+      final globalDueCount = useAggregate && fetchedDue != null
           ? _globalDueWithoutUnappliedReviews(fetchedDue, pending, fetchedQueue)
           : _state.globalDueCount;
-      final globalDueUpdatedAt = sessionUnchanged && fetchedDue != null
+      final globalDueUpdatedAt = useAggregate && fetchedDue != null
           ? fetchedDue.updatedAt
           : _state.globalDueUpdatedAt;
       if (shown != null) {
@@ -1472,7 +1485,11 @@ class ReviewController extends ChangeNotifier {
     _refreshCatchUpUndo(queue, catchUp);
     final shown = _presentedQueue(queue, catchUp);
     final returned = _returned;
-    if (returned == null || !identical(returned, _state.current)) return shown;
+    if (returned == null ||
+        !identical(returned, _state.current) ||
+        _hiddenCardIds.contains(returned.id)) {
+      return shown;
+    }
     final front = queue.firstWhere(
       (card) => card.id == returned.id,
       orElse: () => returned,
@@ -2690,6 +2707,9 @@ class ReviewController extends ChangeNotifier {
     // RecallApi.applyReview sends — so a repeat would make the server discard a
     // genuine review as a replay. See [LocalReviewStore.newEventId].
     entry['client_id'] = clientId;
+    if (countsTowardsGlobalDue && (_state.globalDueCount ?? 0) > 0) {
+      entry['reduced_global_due'] = true;
+    }
     // Reconnect may have sent and drained this uncertain save while the
     // gesture still showed its original card. Re-enqueue only as attempted:
     // a local Undo must never pretend to undo the already-committed review.

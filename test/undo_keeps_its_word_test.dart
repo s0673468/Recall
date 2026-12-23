@@ -135,12 +135,14 @@ void main() {
       'a late queue cannot offer a rating delivered during refresh',
       () async {
         final (controller, api) = await session();
+        api.deckCounts = {1: (due: 4, neu: 0)};
+        await controller.refresh();
         await rate(controller);
         api.failApplyReview = true;
         final release = Completer<void>();
         api.beforeQueue = () => release.future;
         final loading = controller.refresh();
-        await until(() => api.queueFetches == 2);
+        await until(() => api.queueFetches == 3);
         api.failApplyReview = false;
         await controller.syncPending();
         expect(api.applied, hasLength(1));
@@ -148,6 +150,8 @@ void main() {
         api.server.cards.clear();
         release.complete();
         await loading;
+        expect(controller.state.globalDueCount, 3);
+        expect((await controller.store.loadSnapshot())!.globalDueCount, 3);
         expect(ahead(controller), [2, 3, 4]);
         expect(await controller.store.outbox(), isEmpty);
       },
@@ -428,6 +432,57 @@ void main() {
         ),
         isEmpty,
       );
+    });
+
+    for (final savedFirst in [false, true]) {
+      test(
+        'outbox-only Undo counts each rating once, first saved: $savedFirst',
+        () async {
+          final (controller, api) = await session();
+          api.deckCounts = {1: (due: 4, neu: 0)};
+          await controller.refresh();
+          await controller.store.outbox();
+          if (savedFirst) await rate(controller);
+          disk.onWrite = _isOutbox;
+          if (!savedFirst) await rate(controller);
+          await rate(controller);
+          await rate(controller);
+          expect((await controller.store.loadSnapshot())!.globalDueCount, 1);
+          await controller.undo();
+          expect(ahead(controller), [3, 4]);
+          expect(controller.state.globalDueCount, 2);
+          expect((await controller.store.loadSnapshot())!.globalDueCount, 2);
+          await controller.undo();
+          expect(ahead(controller), [2, 3, 4]);
+          expect(controller.state.globalDueCount, 3);
+          disk.onWrite = null;
+          final next = await restart();
+          expect(ahead(next), [2, 3, 4]);
+          expect(next.state.globalDueCount, 3);
+          await controller.syncPending();
+          expect(api.applied.map((e) => e['card_id']), [1]);
+          expect((await restart()).state.globalDueCount, 3);
+        },
+      );
+    }
+
+    test('overlapping omission lasts one load and survives restart', () async {
+      final (controller, api) = await session();
+      await rate(controller);
+      final gate = Completer<void>();
+      api.beforeQueue = () => gate.future;
+      api.queue.removeAt(0);
+      final loading = controller.refresh();
+      await controller.undo();
+      gate.complete();
+      await loading;
+      expect(ahead(controller), [1, 2, 3, 4]);
+      expect(await controller.store.outbox(), isEmpty);
+      expect(ahead(await restart()), [1, 2, 3, 4]);
+      await controller.refresh();
+      expect(ahead(controller), [2, 3, 4]);
+      await controller.store.outbox();
+      expect(ahead(await restart()), [2, 3, 4]);
     });
 
     test('a durable earlier card needs no new queue write', () async {

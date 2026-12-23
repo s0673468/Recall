@@ -205,8 +205,11 @@ a different deck is open. In those cases Recall confirms the Undo in a line.
 If the queue cannot be saved normally, Recall tries an account-specific
 recovery copy. If both full writes fail, Recall checks whether the earlier
 card is already safe or saves just the changes against the existing queue.
-The rating stays available to retry if recovery fails. The due count changes
-when the pending rating is removed. Once transport starts, a lost response may
+The rating stays available to retry if recovery fails. The saved count records
+which queued reviews it already includes. If only ratings can be saved, an
+offline restart still subtracts each outstanding reduction once. A refresh
+that overlaps delivery keeps the local count until the next clean read.
+Once transport starts, a lost response may
 still represent a committed review, so that rating cannot be undone.
 Undo history is session-only. Pending ratings survive a restart and
 replay using their original event identities.
