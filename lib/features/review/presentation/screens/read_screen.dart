@@ -202,6 +202,8 @@ class ReadScreenState extends State<ReadScreen> {
   }
 
   Future<void> _openPage(ConceptPage page, List<ConceptNodeInfo> nodes) async {
+    // Otherwise the keyboard is back over the list when the page closes.
+    _queryFocus.unfocus();
     unawaited(widget.store.primerOpened(page.nodeId));
     await Navigator.of(context).push(
       buildRecallPageRoute<void>(

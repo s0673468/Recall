@@ -163,6 +163,24 @@ void main() {
       expect(tops.toSet(), hasLength(4));
     });
 
+    testWidgets('a topic opened from search leaves no keyboard behind', (
+      tester,
+    ) async {
+      await open(tester, library());
+      await tester.tap(search);
+      await type(tester, 'atten');
+      expect(tester.testTextInput.isVisible, isTrue);
+
+      await tester.tap(row(attention));
+      await tester.pumpAndSettle();
+      expect(find.byType(PrimerScreen), findsOneWidget);
+      await tester.tap(find.byKey(const Key('recall_page_back')));
+      await tester.pumpAndSettle();
+      expect(find.byType(PrimerScreen), findsNothing);
+      expect(tester.testTextInput.isVisible, isFalse);
+      expect(tester.widget<TextField>(search).controller!.text, 'atten');
+    });
+
     testWidgets('search finds titles first, then whole chapters', (
       tester,
     ) async {
