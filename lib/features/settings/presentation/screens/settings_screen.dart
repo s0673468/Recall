@@ -281,7 +281,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
               padding: const EdgeInsets.only(bottom: 8),
               child: BookLink(
                 key: const Key('recall_reminder_time'),
-                label: 'Every day at ${settings.formattedTime}',
+                // Written like the clock it opens: 19:00 or 7:00 PM.
+                label:
+                    'Every day at ${TimeOfDay(hour: settings.hour, minute: settings.minute).format(context)}',
                 onTap: () => _chooseReminderTime(context, reminder),
               ),
             ),
