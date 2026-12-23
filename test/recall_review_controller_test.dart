@@ -908,6 +908,8 @@ void main() {
           'client_id': 'other-device',
         });
       final gate = Completer<void>();
+      // First capture the cached queue before either server read settles.
+      api.onFetchHidden = () => gate.future;
       api.beforeQueue = () => gate.future;
       final controller = ReviewController(
         api: api,

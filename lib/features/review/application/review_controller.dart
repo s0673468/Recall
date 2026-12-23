@@ -48,9 +48,9 @@ typedef _RatingSession = ({
   String? ownerId,
 });
 
-/// A rating or flag whose native write threw with unknown commit status and
-/// that native truth then showed absent. Like a refused save, nothing was
-/// stored or sent, and the user has been told.
+/// A study action that failed before enqueue or that native storage
+/// confirmed was absent after a write error. Nothing was sent and the
+/// user has been told.
 class StudyActionNotSavedException implements Exception {
   final Object cause;
   const StudyActionNotSavedException(this.cause);
@@ -959,6 +959,23 @@ class ReviewController extends ChangeNotifier {
     required int? deckId,
     required bool keepReviewed,
   }) async {
+    // A same-deck reload must not invalidate a tap waiting for the native
+    // producer lease. Switching deck or owner still cancels that producer.
+    final rating = _ratingSave;
+    if (rating != null &&
+        rating.loadToken == _loadSequence &&
+        deckId == _state.deckFilter) {
+      final previous = _loadSequence;
+      final ownsSession = _sessionGuard();
+      _set(_state.copyWith(loading: true));
+      final saved = await rating.done;
+      if (previous != _loadSequence || !ownsSession()) return;
+      if (!saved) {
+        // Keep the revealed answer and the notice so it can be retried.
+        _set(_state.copyWith(loading: false));
+        return;
+      }
+    }
     _sessionLoaded = true;
     final loadToken = ++_loadSequence;
     var undone = _undone;
@@ -1324,6 +1341,20 @@ class ReviewController extends ChangeNotifier {
           (_) => _showUpcomingDue(loadToken, sessionGeneration),
         ),
       );
+      // Persist only the front placement from the displayed slice. Keep
+      // the full source, including cards beyond the daily catch-up cap.
+      final front = _returned;
+      if (front != null &&
+          shown != null &&
+          shown.isNotEmpty &&
+          identical(shown.first, front) &&
+          queue.indexOf(front) > 0) {
+        queue = [
+          front,
+          for (final card in queue)
+            if (card.id != front.id) card,
+        ];
+      }
       // Persist off the critical path — the UI shouldn't wait on storage.
       unawaited(
         _saveSnapshotQuietly(
@@ -1487,7 +1518,8 @@ class ReviewController extends ChangeNotifier {
     final returned = _returned;
     if (returned == null ||
         !identical(returned, _state.current) ||
-        _hiddenCardIds.contains(returned.id)) {
+        _hiddenCardIds.contains(returned.id) ||
+        (_steps[returned.id]?.due?.isAfter(clock()) ?? false)) {
       return shown;
     }
     final front = queue.firstWhere(
@@ -2564,6 +2596,7 @@ class ReviewController extends ChangeNotifier {
   int? _timedCardId;
   DateTime? _cardShownAt;
 
+  ({int loadToken, Future<bool> done})? _ratingSave;
   bool _rateInFlight = false;
   bool get rateInFlight => _rateInFlight;
 
@@ -2634,6 +2667,9 @@ class ReviewController extends ChangeNotifier {
       ownerId: api.currentUser?.id,
     );
 
+    final save = Completer<bool>();
+    _ratingSave = (loadToken: _loadSequence, done: save.future);
+    var saved = false;
     _rateInFlight = true;
     notifyListeners();
     try {
@@ -2647,10 +2683,16 @@ class ReviewController extends ChangeNotifier {
           retryClientId: retry?.clientId,
         ),
       );
+      saved = true;
     } finally {
       _rateInFlight = false;
       _ratingClientId = null;
-      if (!_disposed) notifyListeners();
+      _ratingSave = null;
+      save.complete(saved);
+      if (!_disposed) {
+        if (_pruneAfterAction) _removeHiddenQuestions();
+        notifyListeners();
+      }
     }
   }
 
@@ -2696,8 +2738,14 @@ class ReviewController extends ChangeNotifier {
     // The queue's card remains the pre-rating scheduling snapshot. Catch-up
     // Undo metadata is captured after enqueue, when a concurrent refresh may
     // have expanded the remaining source.
-    final clientId =
-        retryClientId ?? await _reviewClientId(card.id, ownerScope);
+    final String clientId;
+    try {
+      clientId = retryClientId ?? await _reviewClientId(card.id, ownerScope);
+    } catch (error, stackTrace) {
+      // Even if the install ID landed, no rating was appended yet.
+      if (ratingCurrent()) _showFlagNotice(saveRefusedNotice);
+      _throwNotSaved(error, stackTrace);
+    }
     _ratingClientId = clientId;
     // A deck/account change before commit cancels this producer. Recheck in
     // the store lock too, since enqueue can wait behind another local write.
@@ -3457,6 +3505,7 @@ class ReviewController extends ChangeNotifier {
       if (_state.isDone) haptics.completion();
     } finally {
       _rateInFlight = false;
+      if (_pruneAfterAction) _removeHiddenQuestions();
       notifyListeners();
     }
     _syncInBackground(_flushFlagOutbox());
@@ -3641,27 +3690,36 @@ class ReviewController extends ChangeNotifier {
           ),
         ),
       );
-      final hidden = _hiddenCardIds;
-      if (!_rateInFlight && hidden.contains(_state.current?.id)) {
-        // The current card may have just been restored by a local Undo. Drop
-        // it immediately, even if the accompanying queue fetch fails.
-        final index = _state.index;
-        _set(
-          _state.copyWith(
-            queue: [
-              ..._state.queue.take(index),
-              for (final card in _state.queue.skip(index))
-                if (!hidden.contains(card.id)) card,
-            ],
-            showBack: false,
-          ),
-        );
-      }
+      _removeHiddenQuestions();
     } finally {
       if (identical(_hiddenEditsDuringRead, edited)) {
         _hiddenEditsDuringRead = null;
       }
     }
+  }
+
+  bool _pruneAfterAction = false;
+
+  // A successful hidden-list read is authoritative even when the queue
+  // fetch fails. Preserve the consumed prefix for Undo and never change
+  // the card underneath a pending rating or hide.
+  void _removeHiddenQuestions() {
+    _pruneAfterAction = _rateInFlight;
+    if (_rateInFlight || _disposed || _hiddenFlags.isEmpty) return;
+    final hidden = _hiddenCardIds;
+    final index = _state.index;
+    final remaining = _state.queue.skip(index);
+    if (!remaining.any((card) => hidden.contains(card.id))) return;
+    _set(
+      _state.copyWith(
+        queue: [
+          ..._state.queue.take(index),
+          for (final card in remaining)
+            if (!hidden.contains(card.id)) card,
+        ],
+        showBack: _state.showBack && !hidden.contains(_state.current?.id),
+      ),
+    );
   }
 
   Future<void> _quietly(Future<void> Function() write) async {

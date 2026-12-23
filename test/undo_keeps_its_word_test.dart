@@ -64,9 +64,14 @@ void main() {
     });
   });
 
-  ReviewController open(FakeRecallApi api, {LocalReviewStore? store}) {
+  ReviewController open(
+    FakeRecallApi api, {
+    LocalReviewStore? store,
+    Future<void> Function(Future<void> Function())? producer,
+  }) {
     final controller = ReviewController(
       api: api,
+      reviewProducer: producer,
       engine: FsrsEngine(clock: () => now),
       store: store ?? LocalReviewStore(),
       clock: () => now,
@@ -110,6 +115,73 @@ void main() {
   }
 
   group('while cards are loading', () {
+    for (final refuse in [false, true]) {
+      test(
+        'same-deck refresh waits for a delayed rating, refused: $refuse',
+        () async {
+          final entered = Completer<void>();
+          final release = Completer<void>();
+          final api = FakeRecallApi([testCard(id: 1), testCard(id: 2)]);
+          final controller = open(
+            api,
+            producer: (write) async {
+              entered.complete();
+              await release.future;
+              await write();
+            },
+          );
+          await controller.load();
+          await controller.store.outbox();
+          api.failApplyReview = true;
+          api.beforeQueue = () async => throw StateError('offline');
+          if (refuse) disk.onWrite = (key) => !_isOutbox(key);
+          controller.flip();
+          final rating = controller.rate(Rating.good);
+          await entered.future;
+          final loading = controller.refresh();
+          release.complete();
+          if (refuse) {
+            await expectLater(
+              rating,
+              throwsA(isA<LocalOutboxWriteException>()),
+            );
+          } else {
+            await rating;
+          }
+          await loading;
+          expect(controller.state.loading, isFalse);
+          expect(controller.state.showBack, refuse);
+          expect(ahead(controller), refuse ? [1, 2] : [2]);
+          expect(await controller.store.outbox(), hasLength(refuse ? 0 : 1));
+          if (refuse) {
+            expect(controller.flagNotice, ReviewController.saveRefusedNotice);
+          }
+        },
+      );
+    }
+
+    test('failure before the first rating ID leaves a visible retry', () async {
+      final (controller, api) = await session();
+      disk.onWrite = (key) {
+        if (key.contains('recall_install_id')) {
+          throw PlatformException(code: _failure);
+        }
+        return true;
+      };
+      controller.flip();
+      final rating = controller.rate(Rating.good);
+      final reload = controller.refresh();
+      await expectLater(rating, throwsA(isA<StudyActionNotSavedException>()));
+      await reload;
+      expect(controller.flagNotice, ReviewController.saveRefusedNotice);
+      expect(controller.state.showBack, isTrue);
+      expect(await controller.store.outbox(), isEmpty);
+      disk.onWrite = null;
+      await controller.rate(Rating.good);
+      await controller.syncPending();
+      expect(api.applied.map((e) => e['card_id']), [1]);
+    });
+
     test('an Undo pressed before the sending keeps its rating home', () async {
       final (controller, api) = await session();
       await rate(controller);
@@ -465,6 +537,68 @@ void main() {
         },
       );
     }
+
+    test(
+      'a confirmed remote hide removes a later question even offline',
+      () async {
+        final (controller, api) = await session();
+        await rate(controller);
+        await controller.undo();
+        controller.flip();
+        api.flagged.add({
+          'card_id': 3,
+          'reason': 'dislike',
+          'client_id': 'other',
+        });
+        api.beforeQueue = () async => throw StateError('offline');
+        await controller.refresh();
+        expect(controller.state.showBack, isTrue);
+        await controller.rate(Rating.good);
+        await rate(controller);
+        expect(ahead(controller), [4]);
+        expect(ahead(await restart()), [4]);
+      },
+    );
+
+    test(
+      'only the overlapping Undo moves ahead of a fresh due order',
+      () async {
+        final (controller, api) = await session();
+        await rate(controller);
+        await rate(controller);
+        api.queue
+          ..removeAt(0)
+          ..sort((a, b) => b.id.compareTo(a.id));
+        final loading = controller.refresh();
+        await controller.undo();
+        await loading;
+        await controller.store.outbox();
+        expect(api.applied.map((e) => e['card_id']), [1]);
+        expect(ahead(controller), [2, 4, 3]);
+        expect(ahead(await restart()), [2, 4, 3]);
+        await controller.refresh();
+        expect(ahead(controller), [4, 3, 2]);
+        await controller.store.outbox();
+        expect(ahead(await restart()), [4, 3, 2]);
+      },
+    );
+
+    test('a fresh future retry cannot be pinned ahead by Undo', () async {
+      final (controller, api) = await session();
+      await rate(controller);
+      api.server.cards[1]!
+        ..lastReview = now
+        ..state = 3
+        ..due = now.add(const Duration(minutes: 10))
+        ..stability = 3
+        ..difficulty = 5;
+      final loading = controller.refresh();
+      await controller.undo();
+      await loading;
+      await controller.store.outbox();
+      expect(ahead(controller), [2, 3, 4]);
+      expect(ahead(await restart()), [2, 3, 4]);
+    });
 
     test('overlapping omission lasts one load and survives restart', () async {
       final (controller, api) = await session();

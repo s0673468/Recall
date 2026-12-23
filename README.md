@@ -192,8 +192,9 @@ The Android study flow keeps the last three ratings undoable in its durable
 local outbox. Older ratings sync while study continues; after a one-minute
 pause, the remaining ratings sync too. Foreground, reconnect and background
 sync respect this correction window. Reload, Keep going and sign-out explicitly
-drain the outbox before leaving the session. A refresh waits for an Undo
-already in progress. A later refresh respects the server’s current exclusions
+drain the outbox before leaving the session. A same-deck refresh waits for a rating or Undo
+already in progress. The saved queue keeps a returned question first when
+Undo overlaps the refresh. A later refresh respects the server’s current exclusions
 and retry dates.
 A hide or deletion mark can be withdrawn until the next rating or mark,
 even after delivery. Its withdrawal is queued locally before the card returns.
