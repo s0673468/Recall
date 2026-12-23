@@ -17,6 +17,7 @@ import os
 import sqlite3
 import time
 from pathlib import Path
+from typing import NamedTuple
 
 import anki_common as ac
 
@@ -34,9 +35,456 @@ class ApplyError(ValueError):
     """Raised when a changeset cannot be proved safe to apply."""
 
 
+def _unique_object(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ApplyError("duplicate JSON key")
+        result[key] = value
+    return result
+
+
+def _review_file(path: Path) -> tuple[dict, str]:
+    try:
+        if path.is_symlink() or not path.is_file():
+            raise ApplyError("deletion evidence must be a regular file")
+        raw = path.read_bytes()
+        value = json.loads(raw.decode("utf-8"), object_pairs_hook=_unique_object)
+    except (OSError, UnicodeError, json.JSONDecodeError) as error:
+        raise ApplyError("cannot read deletion evidence") from error
+    if not isinstance(value, dict):
+        raise ApplyError("invalid deletion evidence")
+    return value, hashlib.sha256(raw).hexdigest()
+
+
+def _identifier(value: object) -> bool:
+    return isinstance(value, str) and bool(value) and value == value.strip()
+
+
+class DeletionReview(NamedTuple):
+    approved: dict[int, dict]
+    markers: tuple[Path, ...]
+    choices_sha256: str
+    target_sha256: str
+
+
+def _review_id(value):
+    return _identifier(value) or (type(value) is int and value > 0)
+
+
+def _same(left, right):
+    return type(left) is type(right) and left == right
+
+
+def _weekly_hidden(snapshot, source):
+    """Flags affect study visibility only. They never supply an answer."""
+    hidden, seen_flags = set(), set()
+    for key, row in source.items():
+        flags = row.get("flags")
+        if not isinstance(flags, list) or any(
+            not isinstance(flag, dict) or not _identifier(flag.get("reason"))
+            for flag in flags
+        ):
+            raise ApplyError("incomplete weekly flags")
+        for flag in flags:
+            ident = flag.get("id")
+            if (
+                not _review_id(ident)
+                or str(ident) in seen_flags
+                or not _review_id(row.get("card_id"))
+                or not _same(flag.get("card_id"), row["card_id"])
+            ):
+                raise ApplyError("ambiguous or misdirected weekly flag")
+            seen_flags.add(str(ident))
+        if any(f["reason"] in ("dislike", "delete") for f in flags):
+            hidden.add(key)
+    ids = snapshot.get("hidden_ids")
+    if (
+        not isinstance(ids, list)
+        or len(ids) != len(hidden)
+        or {str(i) for i in ids} != hidden
+        or any(not _same(i, source[str(i)]["id"]) for i in ids)
+    ):
+        raise ApplyError("weekly flags and hidden cards disagree")
+    return ids
+
+
+def _verify_cloud_card(snapshot, row):
+    """Refuse to delete a note if its one active cloud card is ambiguous."""
+    note_id, card_id, guid = row["id"], row["card_id"], row["guid"]
+    notes, cards = snapshot.get("notes"), snapshot.get("cards")
+    if (
+        not isinstance(notes, list)
+        or not isinstance(cards, list)
+        or not all(isinstance(note, dict) for note in notes)
+        or not all(isinstance(card, dict) for card in cards)
+    ):
+        raise ApplyError("missing weekly cloud records")
+    targets = [
+        n for n in notes if str(n.get("id")) == str(note_id) or n.get("guid") == guid
+    ]
+    matches = [
+        c
+        for c in cards
+        if str(c.get("id")) == str(card_id)
+        or str(c.get("note_id")) == str(note_id)
+        or c.get("guid") == guid
+    ]
+    if (
+        len(targets) != 1
+        or targets[0] != row["original"]
+        or not _same(targets[0].get("id"), note_id)
+        or targets[0].get("deleted") is not False
+        or len(matches) != 1
+        or not _same(matches[0].get("id"), card_id)
+        or not _same(matches[0].get("note_id"), note_id)
+        or matches[0].get("guid") != guid
+        or matches[0].get("deleted") is not False
+    ):
+        raise ApplyError("unproven weekly cloud card")
+
+
+def _weekly_approvals(directory, batch, digest, answers, answer_digest, job):
+    """Read the original weekly export without converting or reissuing choices."""
+    manifest, existing = job
+    snapshot, _ = _review_file(directory / "snapshot.json")
+    reviewed = snapshot.get("reviewed")
+    revision = batch.get("source_revision")
+    if (
+        set(batch)
+        != {
+            "schema",
+            "batch_id",
+            "source_sha256",
+            "source_revision",
+            "window",
+            "meta",
+            "hidden_ids",
+            "records",
+        }
+        or not _identifier(batch.get("batch_id"))
+        or not _identifier(revision)
+        or not isinstance(reviewed, list)
+        or not isinstance(batch["records"], list)
+        or not isinstance(batch["hidden_ids"], list)
+        or not all(_review_id(x) for x in batch["hidden_ids"])
+        or manifest.get("mode") != "revise"
+        or "delete_review_kind" in manifest
+        or not all(type(n) is int for n in manifest["nids"])
+        or manifest.get("batch_id") != batch["batch_id"]
+        or not _same(manifest.get("source_revision"), revision)
+        or snapshot.get("source_revision") != revision
+        or snapshot.get("flags_error", True) is not None
+        or any(snapshot.get(k) != [] for k in ("missing", "mismatches", "stale_flags"))
+        or manifest.get("selection_export_sha256") != answer_digest
+        or manifest.get("batch_content_sha256", digest) != digest
+        or set(answers)
+        != {
+            "schema",
+            "batch_id",
+            "batch_content_sha256",
+            "choices",
+            "notes",
+            "updated_at",
+        }
+        or answers["schema"] != "recall.preference-selections/v1"
+        or answers["batch_id"] != batch["batch_id"]
+        or answers["batch_content_sha256"] != digest
+        or not isinstance(answers["choices"], dict)
+        or not isinstance(answers["notes"], dict)
+        or not _identifier(answers["updated_at"])
+    ):
+        raise ApplyError("weekly review or manifest mismatch")
+    try:
+        dt.datetime.fromisoformat(answers["updated_at"].replace("Z", "+00:00"))
+        raw = json.dumps(
+            reviewed, sort_keys=True, ensure_ascii=False, allow_nan=False
+        ).encode()
+    except ValueError as error:
+        raise ApplyError("invalid weekly export") from error
+    if hashlib.sha256(raw).hexdigest() != batch["source_sha256"]:
+        raise ApplyError("weekly source mismatch")
+
+    source = {}
+    for row in reviewed:
+        if (
+            not isinstance(row, dict)
+            or not _review_id(row.get("id"))
+            or str(row["id"]) in source
+        ):
+            raise ApplyError("ambiguous weekly source")
+        source[str(row["id"])] = row
+
+    allowed = {
+        "edit": ("original", "suggested", "undecided"),
+        "delete": ("delete", "keep", "undecided"),
+        "add": ("add", "skip", "undecided"),
+    }
+    seen, expected, approved = set(), set(), {}
+    hidden = _weekly_hidden(snapshot, source)
+    if len(batch["hidden_ids"]) != len(hidden) or any(
+        not _same(a, b) for a, b in zip(batch["hidden_ids"], hidden)
+    ):
+        raise ApplyError("weekly hidden cards changed")
+    for proposal in batch["records"]:
+        if not isinstance(proposal, dict) or not _review_id(proposal.get("id")):
+            raise ApplyError("invalid weekly proposal")
+        key = str(proposal["id"])
+        action = proposal.get("action")
+        if (
+            key in seen
+            or not isinstance(action, str)
+            or action not in (*allowed, "keep")
+        ):
+            raise ApplyError("ambiguous weekly proposal")
+        seen.add(key)
+        if action != "add":
+            row = source.get(key)
+            if not row or not _same(row["id"], proposal["id"]):
+                raise ApplyError("weekly proposal missing from snapshot")
+            if proposal.get("flags") != row["flags"]:
+                raise ApplyError("weekly proposal flags changed")
+        elif key in source:
+            raise ApplyError("weekly addition aliases existing note")
+        if action == "keep":
+            continue
+        expected.add(key)
+        choice = answers["choices"].get(key)
+        if choice not in allowed[action]:
+            raise ApplyError("invalid weekly choice")
+        if choice != "delete":
+            continue
+
+        nid = row.get("local_nid")
+        original = row.get("original")
+        if (
+            type(nid) is not int
+            or nid <= 0
+            or row.get("local_matches") is not True
+            or not _identifier(row.get("guid"))
+            or not _review_id(row.get("card_id"))
+            or not isinstance(original, dict)
+            or not _same(original.get("id"), row["id"])
+            or original.get("guid") != row["guid"]
+            or original.get("deleted") is not False
+        ):
+            raise ApplyError("unproven weekly deletion identity")
+        _verify_cloud_card(snapshot, row)
+        for field in ("guid", "card_id", "local_nid"):
+            if any(
+                other is not row and str(other.get(field)) == str(row[field])
+                for other in reviewed
+            ):
+                raise ApplyError("ambiguous weekly deletion identity")
+        record = existing.get(nid, {})
+        if (
+            record.get("action") != "delete"
+            or not _same(record.get("nid"), nid)
+            or not _same(record.get("proposal_id"), row["id"])
+            or not _same(record.get("cloud_note_id"), row["id"])
+            or record.get("guid") != row["guid"]
+            or "cid" in record
+            or not _same(record.get("card_id", row["card_id"]), row["card_id"])
+        ):
+            raise ApplyError("weekly deletion target mismatch")
+        for field in ("front", "back"):
+            value = original.get(field)
+            if (
+                not isinstance(value, str)
+                or not value.strip()
+                or ac.FSEP in value
+                or proposal.get("old_" + field) != value
+                or record.get("original_" + field) != value
+            ):
+                raise ApplyError("weekly original content mismatch")
+        approved[nid] = {
+            "guid": row["guid"],
+            "front": original["front"],
+            "back": original["back"],
+        }
+        # Cloud card IDs belong to a separate namespace. If the exporter
+        # captured a local card row, bind that value, never the cloud ID.
+        if "local_cid" in row:
+            if type(row["local_cid"]) is not int or row["local_cid"] <= 0:
+                raise ApplyError("invalid weekly local card")
+            approved[nid]["cid"] = row["local_cid"]
+    if not source.keys() <= seen:
+        raise ApplyError("incomplete weekly proposal set")
+    if expected != set(answers["choices"]):
+        raise ApplyError("weekly choices must cover exactly the proposals")
+    return approved
+
+
+def _manual_approvals(batch, batch_id, digest, answers, answer_digest, job):
+    if job:
+        manifest, existing = job
+        if (
+            manifest.get("delete_review_kind") != "manual"
+            or {"source_revision", "selection_export_sha256"} & manifest.keys()
+            or any("proposal_id" in record for record in existing.values())
+        ):
+            raise ApplyError("weekly jobs require weekly review")
+    if (
+        set(batch) != {"schema", "operation", "batch_id", "cards"}
+        or batch.get("schema") != "recall.delete-batch/v1"
+        or batch.get("operation") != ("apply" if job else "restore")
+        or not _identifier(batch_id)
+        or answers.get("batch_id") != batch_id
+        or answers.get("batch_content_sha256") != digest
+        or set(answers) != {"batch_id", "batch_content_sha256", "choices"}
+    ):
+        raise ApplyError("deletion batch or version mismatch")
+    if job:
+        manifest, existing = job
+        if (
+            manifest.get("batch_id") != batch_id
+            or manifest.get("batch_content_sha256") != digest
+            or manifest.get("choices_sha256") != answer_digest
+        ):
+            raise ApplyError("deletion review does not match manifest")
+
+    choices = answers["choices"]
+    cards = batch.get("cards")
+    if not isinstance(cards, list) or not isinstance(choices, dict):
+        raise ApplyError("invalid deletion review")
+    seen = {key: set() for key in ("card_id", "nid", "cid", "guid", "cloud_note_id")}
+    approved = {}
+    for card in cards:
+        if not isinstance(card, dict):
+            raise ApplyError("invalid reviewed card")
+        for key, values in seen.items():
+            value = card.get(key)
+            if key in ("nid", "cid"):
+                valid = type(value) is int and 0 < value < 2**63
+            elif key == "cloud_note_id" and type(value) is int:
+                valid = value > 0
+            else:
+                valid = _identifier(value)
+            if not valid or str(value) in values:
+                raise ApplyError("invalid or duplicate review identity")
+            values.add(str(value))
+        choice = choices.get(card["card_id"])
+        if choice not in (
+            "suggested",
+            "delete",
+            "add",
+            "original",
+            "keep",
+            "undecided",
+        ):
+            raise ApplyError("missing or invalid card choice")
+        if choice != "delete":
+            continue
+        nid = card["nid"]
+        if not all(
+            isinstance(card.get(k), str) and card[k].strip() and ac.FSEP not in card[k]
+            for k in ("front", "back")
+        ):
+            raise ApplyError("missing original deletion content")
+        if job:
+            record = existing.get(nid, {})
+            for key in ("nid", "guid", "cloud_note_id", "card_id", "cid"):
+                if key in ("card_id", "cid") and key not in record:
+                    continue
+                if (
+                    type(record.get(key)) is not type(card[key])
+                    or record[key] != card[key]
+                ):
+                    raise ApplyError("deletion target mismatch")
+        approved[nid] = card
+    if set(choices) != seen["card_id"]:
+        raise ApplyError("manual choices must cover exactly the cards")
+    return approved
+
+
+def deletion_review(
+    directory: Path | None,
+    targets: set[int],
+    db_path: Path,
+    *,
+    job: tuple[dict, dict] | None = None,
+) -> DeletionReview | None:
+    """Match an independently supplied answer to the complete deletion set."""
+    if not targets:
+        if directory is not None:
+            raise ApplyError("unexpected deletion review")
+        return None
+    if directory is None or directory.is_symlink():
+        raise ApplyError("deletions require --delete-review")
+    batch, digest = _review_file(directory / "batch.json")
+    answers, answer_digest = _review_file(directory / "choices.json")
+    batch_id = batch.get("batch_id")
+    if batch.get("schema") == "recall.card-review-batch/v1":
+        if job is None:
+            raise ApplyError("weekly approval cannot authorize restore")
+        approved = _weekly_approvals(
+            directory, batch, digest, answers, answer_digest, job
+        )
+    else:
+        approved = _manual_approvals(
+            batch, batch_id, digest, answers, answer_digest, job
+        )
+    if set(approved) != targets:
+        raise ApplyError("deletions must exactly match explicit choices")
+
+    name = hashlib.sha256(batch_id.encode()).hexdigest()
+    # A restored copy in another folder must not inherit the right to
+    # replay an approval. Reserve both sides, including the evidence itself.
+    live, evidence = db_path.resolve(), directory.resolve()
+    dirs = dict.fromkeys((evidence, live.parent))
+    markers = tuple(d / (".recall-delete-" + name) for d in dirs)
+    if any(m.exists() or m.is_symlink() for m in markers):
+        raise ApplyError("deletion batch already reserved")
+    location = hashlib.sha256(
+        os.fsencode(live) + b"\0" + os.fsencode(evidence)
+    ).hexdigest()
+    return DeletionReview(approved, markers, answer_digest, location)
+
+
+def verify_deletions(
+    connection: sqlite3.Connection, review: DeletionReview | None
+) -> None:
+    if review is None:
+        return
+    for nid, card in review.approved.items():
+        rows = connection.execute(
+            "SELECT n.id,n.guid,n.flds,c.id FROM notes n "
+            "LEFT JOIN cards c ON c.nid=n.id WHERE n.id=? OR n.guid=?",
+            (nid, card["guid"]),
+        ).fetchall()
+        fields = card["front"] + ac.FSEP + card["back"]
+        if (
+            len(rows) != 1
+            or rows[0][:3] != (nid, card["guid"], fields)
+            or type(rows[0][3]) is not int
+            or rows[0][3] <= 0
+            or ("cid" in card and rows[0][3] != card["cid"])
+        ):
+            raise ApplyError("deletion requires one exact live card")
+
+
+def reserve_deletions(review: DeletionReview | None) -> None:
+    """Consume before the first write. Even ambiguous failures require review."""
+    if review is None:
+        return
+    try:
+        for marker in review.markers:
+            fd = os.open(marker, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            os.close(fd)
+            parent = os.open(marker.parent, os.O_RDONLY)
+            try:
+                os.fsync(parent)
+            finally:
+                os.close(parent)
+    except OSError as error:
+        raise ApplyError("cannot reserve deletion batch") from error
+
+
 def _read_json(path: Path) -> object:
     try:
-        return json.loads(path.read_text(encoding="utf-8"))
+        return json.loads(
+            path.read_text(encoding="utf-8"), object_pairs_hook=_unique_object
+        )
     except (OSError, json.JSONDecodeError) as error:
         raise ApplyError(f"could not read {path}: {error}") from error
 
@@ -414,12 +862,19 @@ def execute_job(
     db_path: Path,
     tag: str,
     commit: bool,
+    delete_review: Path | None = None,
     backup_path: Path | None = None,
     dry_run_receipt: Path | None = None,
     handoff_resolution: Path | None = None,
 ) -> tuple[dict[str, object], Path]:
     manifest, records = load_job(job_dir)
     existing, adds, marker = validate_records(manifest, records)
+    review = deletion_review(
+        delete_review,
+        {nid for nid, row in existing.items() if row["action"] == "delete"},
+        db_path,
+        job=(manifest, existing),
+    )
     handoff_evidence = validate_handoff(job_dir, records, tag, handoff_resolution)
     digest = changeset_digest(manifest, records, tag, handoff_evidence)
     if not db_path.is_file() or db_path.is_symlink():
@@ -429,6 +884,7 @@ def execute_job(
         if commit:
             connection.execute("BEGIN IMMEDIATE")
         require_collection(connection, "live database")
+        verify_deletions(connection, review)
         before_digest = collection_digest(connection)
         existing_rows = {
             int(nid): {
@@ -482,6 +938,8 @@ def execute_job(
                 "collection_digest_before": before_digest,
                 "tag": tag,
             }
+            if review:
+                expected_receipt["delete_target_sha256"] = review.target_sha256
             for key, expected_value in expected_receipt.items():
                 if receipt.get(key) != expected_value:
                     raise ApplyError(
@@ -509,6 +967,8 @@ def execute_job(
             "expected_note_count_after": expected_note_count_after,
             "handoff_evidence": handoff_evidence,
         }
+        if review:
+            base_receipt["delete_target_sha256"] = review.target_sha256
         tag_changes = [
             {
                 "nid": nid,
@@ -577,6 +1037,7 @@ def execute_job(
             )
             return nid
 
+        reserve_deletions(review)
         for nid, record in existing.items():
             action = str(record["action"])
             original = existing_rows[nid]
@@ -730,6 +1191,7 @@ def main() -> int:
     parser.add_argument("--db", type=Path, default=Path(ac.LIVE_DB))
     parser.add_argument("--root", type=Path, default=Path(ac.ROOT))
     parser.add_argument("--tag", required=True)
+    parser.add_argument("--delete-review", type=Path)
     parser.add_argument("--backup", type=Path)
     parser.add_argument("--dry-run-receipt", type=Path)
     parser.add_argument("--handoff-resolution", type=Path)
@@ -744,6 +1206,7 @@ def main() -> int:
             db_path=args.db,
             tag=args.tag,
             commit=args.apply,
+            delete_review=args.delete_review,
             backup_path=args.backup,
             dry_run_receipt=args.dry_run_receipt,
             handoff_resolution=args.handoff_resolution,

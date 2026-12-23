@@ -351,6 +351,7 @@ def execute_restore(
     pass_tag: str,
     marker: str,
     commit: bool,
+    delete_review: Path | None = None,
     backup_path: Path | None = None,
     dry_run_receipt: Path | None = None,
     tag_reversal_path: Path | None = None,
@@ -375,6 +376,13 @@ def execute_restore(
         if commit:
             current.execute("BEGIN IMMEDIATE")
         plan = _plan(current, source, reversals)
+        review = anki_apply.deletion_review(
+            delete_review, set(plan["delete_nids"]), db_path
+        )
+        anki_apply.verify_deletions(current, review)
+        if review:
+            plan["choices_sha256"] = review.choices_sha256
+            plan["delete_target_sha256"] = review.target_sha256
         current_digest = anki_apply.collection_digest(current)
         source_digest = anki_apply.collection_digest(source)
         review_history_digest = _table_digest(current, "revlog")
@@ -436,6 +444,7 @@ def execute_restore(
         now_s = int(time.time())
         original_common_cards = {nid: current_cards[nid] for nid in plan["common_nids"]}
 
+        anki_apply.reserve_deletions(review)
         for nid in plan["delete_nids"]:
             for card in current_cards.get(nid, []):
                 current.execute(
@@ -584,6 +593,7 @@ def main() -> int:
     parser.add_argument("--pass-tag", required=True)
     parser.add_argument("--marker", required=True)
     parser.add_argument("--tag-reversals", type=Path)
+    parser.add_argument("--delete-review", type=Path)
     parser.add_argument("--backup", type=Path)
     parser.add_argument("--dry-run-receipt", type=Path)
     parser.add_argument("--apply", action="store_true")
@@ -599,6 +609,7 @@ def main() -> int:
             pass_tag=args.pass_tag,
             marker=args.marker,
             commit=args.apply,
+            delete_review=args.delete_review,
             backup_path=args.backup,
             dry_run_receipt=args.dry_run_receipt,
             tag_reversal_path=args.tag_reversals,

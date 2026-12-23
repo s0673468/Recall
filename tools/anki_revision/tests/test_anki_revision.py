@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import io
 import json
 import shutil
@@ -370,6 +371,33 @@ class SnapshotRestoreTest(unittest.TestCase):
         current_db.commit()
         current_db.close()
         shutil.copy2(current, backup)
+        batch = {
+            "schema": "recall.delete-batch/v1",
+            "operation": "restore",
+            "batch_id": "synthetic-restore",
+            "cards": [
+                {
+                    "card_id": "new",
+                    "nid": 8,
+                    "cid": 80,
+                    "guid": "guid-8",
+                    "cloud_note_id": 18,
+                    "front": "New?",
+                    "back": "New.",
+                }
+            ],
+        }
+        raw = json.dumps(batch).encode()
+        (root / "batch.json").write_bytes(raw)
+        (root / "choices.json").write_text(
+            json.dumps(
+                {
+                    "batch_id": batch["batch_id"],
+                    "batch_content_sha256": hashlib.sha256(raw).hexdigest(),
+                    "choices": {"new": "delete"},
+                }
+            )
+        )
         return current, source, backup
 
     def _reversals(self, root: Path) -> Path:
@@ -400,6 +428,7 @@ class SnapshotRestoreTest(unittest.TestCase):
             summary, dry_receipt = anki_restore_snapshot.execute_restore(
                 db_path=current,
                 source_path=source,
+                delete_review=root,
                 receipts_dir=root / "receipts",
                 pass_tag="content_rollback::claude",
                 marker="content_revalidate::20260902T120000Z",
@@ -412,6 +441,7 @@ class SnapshotRestoreTest(unittest.TestCase):
             applied, _ = anki_restore_snapshot.execute_restore(
                 db_path=current,
                 source_path=source,
+                delete_review=root,
                 receipts_dir=root / "receipts",
                 pass_tag="content_rollback::claude",
                 marker="content_revalidate::20260902T120000Z",
@@ -456,6 +486,7 @@ class SnapshotRestoreTest(unittest.TestCase):
             _, dry_receipt = anki_restore_snapshot.execute_restore(
                 db_path=current,
                 source_path=source,
+                delete_review=root,
                 receipts_dir=root / "receipts",
                 pass_tag="content_rollback::claude",
                 marker="content_revalidate::20260902T120000Z",
@@ -471,6 +502,7 @@ class SnapshotRestoreTest(unittest.TestCase):
                 anki_restore_snapshot.execute_restore(
                     db_path=current,
                     source_path=source,
+                    delete_review=root,
                     receipts_dir=root / "receipts",
                     pass_tag="content_rollback::claude",
                     marker="content_revalidate::20260902T120000Z",
