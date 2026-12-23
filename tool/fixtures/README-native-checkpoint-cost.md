@@ -109,3 +109,11 @@ The reminder refresh builds both variants at main commit `78657e17`.
 The preparer verifies the Controller and Store against that commit before
 copying, and the checkpoint variant applies the three existing experimental
 hunks to that source. This refresh establishes no new timing result.
+
+The redrawn Recall (1.3.2) changes the live `pubspec.yaml`, not this frozen
+profile. The preparer now checks the frozen copy against the manifest pin of
+its own commit, `native_checkpoint_contract.SOURCE_PUBSPEC_SHA`
+`15674fe41de9fa28a3baecfc45af6f3f1b39ceb0db36d9716f75725d976377d5`, while
+`measure_android_cold_start.BASE_PUBSPEC_SHA` keeps pinning the live manifest.
+When `SOURCE` moves, refresh this pin with `cold.pubspec_pin_sha` of that
+commit's `pubspec.yaml`. This refresh establishes no new timing result.

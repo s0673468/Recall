@@ -105,8 +105,8 @@ def pubspec_pin_sha(data: bytes) -> str:
     return sha(normalized)
 
 
-def technical_assets_only(data: bytes) -> bytes:
-    require(pubspec_pin_sha(data) == BASE_PUBSPEC_SHA, 'pubspec_source_pin_changed')
+def technical_assets_only(data: bytes, pin: str | None = None) -> bytes:
+    require(pubspec_pin_sha(data) == (pin or BASE_PUBSPEC_SHA), 'pubspec_source_pin_changed')
     # The exact approved base has one assets stanza, containing technical font
     # assets only. The fixture drops every asset stanza and re-adds this closed
     # font directory; no corpus/article/media path can enter its build manifest.
@@ -155,7 +155,9 @@ def permitted_source(relative: Path) -> bool:
     return False
 
 
-def prepare(args: argparse.Namespace) -> dict:
+def prepare(args: argparse.Namespace, pubspec_pin: str | None = None) -> dict:
+    # The live manifest is pinned above. An experiment on a frozen commit names
+    # that commit's own manifest pin instead.
     require_ci()
     source = args.source.resolve(strict=True)
     destination = args.destination.absolute()
@@ -168,7 +170,7 @@ def prepare(args: argparse.Namespace) -> dict:
     original_pubspec = regular_bytes(source / 'pubspec.yaml')
     original_manifest = regular_bytes(source / MANIFEST)
     patched_gradle = isolated_gradle(original_gradle)
-    patched_pubspec = technical_assets_only(original_pubspec)
+    patched_pubspec = technical_assets_only(original_pubspec, pubspec_pin)
     patched_manifest = isolated_manifest(original_manifest)
     destination.mkdir(mode=0o700, parents=True, exist_ok=False)
     copied = 0

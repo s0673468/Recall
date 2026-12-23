@@ -262,7 +262,7 @@ class PreparerTests(unittest.TestCase):
                            ('FIXTURE_SHA',H(self.FIXTURE)),('PATCH_SHA',H(self.PATCH))]:
             self.mocks.enter_context(patch.object(contract,name,value))
         self.mocks.enter_context(patch.object(cold,'BASE_GRADLE_SHA',H(self.GRADLE)))
-        self.mocks.enter_context(patch.object(cold,'BASE_PUBSPEC_SHA',cold.pubspec_pin_sha(self.PUBSPEC)))
+        self.mocks.enter_context(patch.object(contract,'SOURCE_PUBSPEC_SHA',cold.pubspec_pin_sha(self.PUBSPEC)))
 
     def test_invented_exact_patch_scope_context_and_result_pins(self):
         # This independent check binds the tracked technical patch, without
@@ -332,6 +332,35 @@ class PreparerTests(unittest.TestCase):
                 prepare.prepare(args)
             self.assertEqual(caught.exception.code, 'baseline_source_pin_invalid')
             self.assertFalse(args.destination.exists())
+
+    def test_only_the_frozen_manifest_pin_admits_the_pinned_commit(self):
+        # The live app's manifest moves on; the frozen copy answers to its own pin.
+        other = cold.pubspec_pin_sha(self.PUBSPEC + b'  # A later dependency.\n')
+        for frozen, live, admitted in [
+            (cold.pubspec_pin_sha(self.PUBSPEC), other, True),
+            (other, cold.pubspec_pin_sha(self.PUBSPEC), False),
+        ]:
+            with self.subTest(admitted=admitted), tempfile.TemporaryDirectory() as temp:
+                root = Path(temp)
+                source, _, payload = self.source(root)
+                args = types.SimpleNamespace(
+                    source=source, destination=root / 'copy',
+                    source_commit=contract.SOURCE, variant='baseline',
+                    fixture_sha=H(self.FIXTURE), patch=payload, fixture=source / prepare.ENTRY,
+                )
+                with (
+                    patch.dict(os.environ, {'RUNNER_TEMP': temp}),
+                    patch.object(cold, 'require_ci', lambda: None),
+                    patch.object(contract, 'SOURCE_PUBSPEC_SHA', frozen),
+                    patch.object(cold, 'BASE_PUBSPEC_SHA', live),
+                ):
+                    if admitted:
+                        self.assertEqual(prepare.prepare(args)['variant'], 'baseline')
+                        continue
+                    with self.assertRaises(cold.Refused) as caught:
+                        prepare.prepare(args)
+                self.assertEqual(caught.exception.code, 'pubspec_source_pin_changed')
+                self.assertFalse(args.destination.exists())
 
     def test_both_variant_technical_copies_preserve_source_and_exclude_data(self):
         with tempfile.TemporaryDirectory() as temp:
