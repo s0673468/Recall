@@ -204,6 +204,53 @@ void main() {
     },
   );
 
+  test('Undo goes back over a hidden card to the rating before it', () async {
+    final (:controller, :api, :store) = await session();
+    await rate(controller); // 1
+    await controller.hideCurrent('dislike'); // 2
+    await rate(controller, Rating.hard); // 3
+    expect(controller.hiddenCardIds, {2});
+
+    await controller.undo();
+    expect(controller.state.current?.id, 3);
+    expect(controller.hiddenCardIds, {2});
+    await controller.undo();
+    expect(controller.state.current?.id, 2);
+    expect(controller.hiddenCardIds, isEmpty);
+    await controller.undo();
+    expect(controller.state.current?.id, 1);
+    expect(controller.canUndo, isFalse);
+    expect(await store.outbox(), isEmpty);
+    expect(controller.state.reviewedToday, 0);
+
+    // On again from there: every card once, in the same order.
+    final seen = <int>[];
+    while (!controller.state.isDone) {
+      seen.add(controller.state.current!.id);
+      await rate(controller, Rating.easy);
+    }
+    expect(seen, [1, 2, 3, 4, 5]);
+    await controller.syncPending();
+    expect(api.applied.map((entry) => entry['card_id']), [1, 2, 3, 4, 5]);
+  });
+
+  test('a rating on its way out closes Undo for all that came before', () async {
+    final (:controller, :api, :store) = await session();
+    await rate(controller); // 1
+    await controller.hideCurrent('dislike'); // 2
+    await rate(controller); // 3
+    await controller.syncPending();
+    expect(await store.outbox(), isEmpty);
+    // The hidden card lies before a sent rating: going back would show 3 again.
+    expect(controller.canUndo, isFalse);
+    await controller.hideCurrent('delete'); // 4
+    expect(controller.canUndo, isTrue);
+    await controller.undo();
+    expect(controller.state.current?.id, 4);
+    expect(controller.canUndo, isFalse);
+    expect(controller.hiddenCardIds, {2});
+  });
+
   test('an older send in flight leaves later ratings undoable', () async {
     final (:controller, :api, :store) = await session();
     for (var i = 0; i < 3; i++) {

@@ -351,7 +351,7 @@ void main() {
     await controller.rate(Rating.good);
     await controller.syncPending();
     await tester.pumpAndSettle();
-    expect(find.text('Synced reviews cannot be undone'), findsNothing);
+    expect(find.textContaining('can’t be undone'), findsNothing);
     expect(studyCount, findsNothing);
     // Undo is only on the page while it works.
     expect(controller.canUndo, isFalse);
@@ -359,7 +359,7 @@ void main() {
     expect(tester.takeException(), isNull);
     await tester.pump(const Duration(seconds: 3));
     await tester.pumpAndSettle();
-    expect(find.text('Synced reviews cannot be undone'), findsNothing);
+    expect(find.textContaining('can’t be undone'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 
