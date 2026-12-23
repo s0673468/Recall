@@ -35,12 +35,15 @@ class StudyPad extends StatefulWidget {
     Rating.easy: 'Easy',
   };
 
+  /// How long a fresh answer can't be rated yet. A slow double tap on the key
+  /// that showed it is a quarter of a second long.
+  static const settling = Duration(milliseconds: 500);
+
   @override
-  State<StudyPad> createState() => _StudyPadState();
+  State<StudyPad> createState() => StudyPadState();
 }
 
-class _StudyPadState extends State<StudyPad>
-    with SingleTickerProviderStateMixin {
+class StudyPadState extends State<StudyPad> with TickerProviderStateMixin {
   late final _motion = AnimationController(
     vsync: this,
     duration: HouseMotion.base,
@@ -49,29 +52,47 @@ class _StudyPadState extends State<StudyPad>
     // full length when motion is reduced; then the keys just don't move.
     animationBehavior: AnimationBehavior.preserve,
   );
+  late final AnimationController _settling;
+
+  /// Whether the answer came up so shortly ago that a second press of the same
+  /// key can't be meant as a rating.
+  bool get settling => widget.revealed && _settling.isAnimating;
 
   @override
-  void didUpdateWidget(StudyPad old) {
-    super.didUpdateWidget(old);
-    if (old.revealed == widget.revealed) return;
+  void initState() {
+    super.initState();
+    _settling = AnimationController(
+      vsync: this,
+      duration: StudyPad.settling,
+      animationBehavior: AnimationBehavior.preserve,
+    );
+  }
+
+  @override
+  void didUpdateWidget(StudyPad oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.revealed == widget.revealed) return;
     if (widget.revealed) {
       _motion.forward();
+      _settling.forward(from: 0);
     } else {
       _motion.reverse();
+      _settling.stop();
     }
   }
 
   @override
   void dispose() {
     _motion.dispose();
+    _settling.dispose();
     super.dispose();
   }
 
   /// A second tap this soon was meant for the key that was there before, so it
-  /// never rates or reveals by accident.
+  /// never rates or reveals by accident. The keys look and give way as always.
   void _press(VoidCallback action) {
-    final far = widget.revealed ? 1 - _motion.value : _motion.value;
-    if (_motion.isAnimating && far > .1) return;
+    if (settling) return;
+    if (!widget.revealed && _motion.isAnimating && _motion.value > .1) return;
     action();
   }
 

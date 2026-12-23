@@ -121,7 +121,7 @@ class HtmlBreak extends InlineHtmlNode {
 
 /// An image. [url] is a renderable absolute `https` URL; when null the source
 /// is a relative / `collection.media` reference that was never uploaded, and
-/// [CardFace] shows a small "media not synced" chip instead.
+/// [CardFace] shows a small "picture isn’t here" chip instead.
 class HtmlImage extends InlineHtmlNode {
   final String? url;
   final String rawSrc;

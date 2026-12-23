@@ -243,7 +243,7 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('relative <img> shows a "media not synced" chip', (
+    testWidgets('relative <img> shows a "picture isn’t here" chip', (
       tester,
     ) async {
       await tester.pumpWidget(
@@ -255,7 +255,7 @@ void main() {
           ),
         ),
       );
-      expect(find.text('media not synced'), findsOneWidget);
+      expect(find.text('Picture isn’t here'), findsOneWidget);
       expect(find.byType(Image), findsNothing);
       expect(tester.takeException(), isNull);
     });

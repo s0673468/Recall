@@ -58,7 +58,7 @@ class _StudyScreenState extends State<StudyScreen> {
   /// away still holds its own, so every page gets a new one.
   ({Object page, GlobalKey<StudyReadingActionState> key})? _reading;
   final _explainerScroll = ScrollController();
-  final _pad = GlobalKey();
+  final _pad = GlobalKey<StudyPadState>();
   final _keys = FocusNode(debugLabel: 'Study keys');
   bool _here = true;
 
@@ -192,6 +192,8 @@ class _StudyScreenState extends State<StudyScreen> {
       if (reading) {
         _scrollBeside();
       } else if (revealed) {
+        // The second press of a slow double one was not meant as Good.
+        if (_pad.currentState?.settling ?? false) return KeyEventResult.handled;
         onRate(Rating.good);
       } else {
         controller.flip();

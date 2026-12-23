@@ -906,7 +906,7 @@ class _ClozeLine extends StatelessWidget {
   );
 }
 
-/// A note image. Relative Anki media shows the existing "media not synced"
+/// A note image. Relative Anki media shows the existing "picture isn’t here"
 /// chip. Remote media loads independently of the rest of the card.
 class _ImageFragment extends StatelessWidget {
   final HtmlImage node;
@@ -939,7 +939,7 @@ class _ImageFragment extends StatelessWidget {
     } else {
       image = _chip(
         icon: Icons.image_not_supported_outlined,
-        label: 'media not synced',
+        label: 'Picture isn’t here',
       );
     }
 

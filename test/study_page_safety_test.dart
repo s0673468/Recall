@@ -8,6 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' show PostgrestException;
 
 import 'package:house_style/house_style.dart';
+import 'package:health_anki_flutter/core/widgets/frame/main_button.dart';
 import 'package:health_anki_flutter/features/review/application/fsrs_engine.dart';
 import 'package:health_anki_flutter/features/review/application/review_controller.dart';
 import 'package:health_anki_flutter/features/review/data/local_review_store.dart';
@@ -135,6 +136,32 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  testWidgets('a slow second Space doesn’t rate, a number key does', (
+    tester,
+  ) async {
+    final (:controller, api: _) = await _study(tester);
+    await tester.sendKeyEvent(LogicalKeyboardKey.space);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 260));
+    await tester.sendKeyEvent(LogicalKeyboardKey.space);
+    await tester.pump();
+    expect(await _saved(controller), isEmpty);
+    expect(controller.state.showBack, isTrue);
+    await tester.sendKeyEvent(LogicalKeyboardKey.digit2);
+    await tester.pumpAndSettle();
+    expect(await _saved(controller), [(1, Rating.hard.value)]);
+    // And Space rates again once the answer has been there a moment.
+    await tester.sendKeyEvent(LogicalKeyboardKey.space);
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.space);
+    await tester.pumpAndSettle();
+    expect(await _saved(controller), [
+      (1, Rating.hard.value),
+      (2, Rating.good.value),
+    ]);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('a number key never rates an answer that was not shown yet', (
     tester,
   ) async {
@@ -164,6 +191,34 @@ void main() {
         await tester.pumpWidget(const SizedBox());
       },
     );
+
+    testWidgets('a slow second tap on Show answer doesn’t rate either, and the '
+        'keys stay awake (reduced motion: $still)', (tester) async {
+      final (:controller, api: _) = await _study(tester, still: still);
+      final spot = tester.getCenter(find.text('Show answer'));
+      await tester.tapAt(spot);
+      await tester.pump();
+      for (final (wait, word) in [
+        (150, 'Good'),
+        (110, 'Good'),
+        (100, 'Again'),
+        (100, 'Easy'),
+      ]) {
+        await tester.pump(Duration(milliseconds: wait));
+        final key = tester.widget<PadKey>(studyKey(word));
+        expect(key.onPressed, isNotNull, reason: 'It never looks switched off');
+        await tester.tapAt(tester.getCenter(studyKey(word)));
+        await tester.pump();
+        expect(await _saved(controller), isEmpty, reason: '$word after $wait');
+        expect(controller.state.current?.id, 1);
+      }
+      // Half a second after the answer came up, a tap counts.
+      await tester.pump(const Duration(milliseconds: 60));
+      await tester.tapAt(tester.getCenter(studyKey('Good')));
+      await tester.pumpAndSettle();
+      expect(await _saved(controller), [(1, Rating.good.value)]);
+      await tester.pumpWidget(const SizedBox());
+    });
 
     testWidgets('a double tap on Good saves once and hides the next answer '
         '(reduced motion: $still)', (tester) async {

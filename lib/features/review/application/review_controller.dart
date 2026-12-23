@@ -8,6 +8,7 @@ import 'package:supabase_flutter/supabase_flutter.dart'
         AuthApiException,
         AuthChangeEvent,
         AuthException,
+        AuthRetryableFetchException,
         AuthState,
         PostgrestException,
         User;
@@ -109,9 +110,9 @@ class ReviewController extends ChangeNotifier {
   static const interactiveReviewUndoLimit = 3;
 
   static const _accountSetupError =
-      'Recall could not prepare this account. Try again.';
+      'Couldn’t open your account just now. Try again.';
   static const _offlineLoadError =
-      'Recall is offline and no saved study queue is available.';
+      'Recall can’t be reached, and no cards are saved here yet.';
   static const _serverLoadError =
       "Recall's server returned an error. Try again later.";
 
@@ -746,7 +747,11 @@ class ReviewController extends ChangeNotifier {
     if (e is AuthException && e.code == 'invalid_credentials') {
       return 'Wrong email or password.';
     }
-    return 'Could not sign in. Try again.';
+    // Without a status nothing answered: no internet, or Recall out of reach.
+    if (e is AuthRetryableFetchException && e.statusCode == null) {
+      return 'No connection. Check your internet and try again.';
+    }
+    return 'Couldn’t sign in. Try again.';
   }
 
   // --- Study ---
@@ -783,8 +788,8 @@ class ReviewController extends ChangeNotifier {
         _state.copyWith(
           loading: false,
           error:
-              'Recall could not read the pending study actions. Reinstall '
-              'only after exporting or recovering them.',
+              'Recall couldn’t read the ratings saved on this phone, so it '
+              'stopped to keep them safe. Don’t uninstall it.',
         ),
       );
     }
@@ -1043,7 +1048,9 @@ class ReviewController extends ChangeNotifier {
       _set(
         _state.copyWith(
           loading: false,
-          error: 'Recall could not sync the pending study actions. Try again.',
+          error:
+              'Your last ratings couldn’t be sent yet. They’re safe on this '
+              'phone. Try again.',
         ),
       );
       return;
@@ -4191,11 +4198,9 @@ class PendingSyncException implements Exception {
     required this.pendingFlags,
   });
 
-  int get total => pendingReviews + pendingFlags;
-
   String get userMessage =>
-      'Recall is keeping $total pending study ${total == 1 ? 'action' : 'actions'} '
-      'on this device. Connect to the internet and try signing out again.';
+      'Your last ${pendingReviews > 0 ? 'ratings aren’t' : 'changes aren’t'} '
+      'sent yet. Connect to the internet, then sign out.';
 
   @override
   String toString() => userMessage;

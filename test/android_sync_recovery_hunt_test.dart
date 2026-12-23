@@ -191,7 +191,7 @@ void main() {
 
       await expectLater(c.initialize(), completes);
       expect(c.state.loading, isFalse);
-      expect(c.state.error, contains('pending study actions'));
+      expect(c.state.error, contains('couldn’t be sent yet'));
       expect(c.state.offline, isFalse); // A local failure is not a radio loss.
       expect(api.server.reviewLog, hasLength(1));
       expect(api.server.cards[1]!.reps, 1);

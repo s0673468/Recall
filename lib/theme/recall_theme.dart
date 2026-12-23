@@ -37,6 +37,20 @@ ThemeData buildRecallTheme(RecallPalette p) {
       shape: _object,
     ),
     timePickerTheme: TimePickerThemeData(
+      // Without its own size the clock takes the family's largest type, which
+      // is for one number on a page and is cut off in here.
+      hourMinuteTextStyle: HsType.display,
+      // Whole at the largest text size too.
+      dayPeriodTextStyle: HsType.label,
+      dayPeriodColor: WidgetStateColor.resolveWith(
+        (states) => states.contains(WidgetState.selected)
+            ? p.liftDown
+            : Colors.transparent,
+      ),
+      dayPeriodTextColor: WidgetStateColor.resolveWith(
+        (states) => states.contains(WidgetState.selected) ? p.accent : p.soft,
+      ),
+      dayPeriodBorderSide: BorderSide(color: p.liftDown),
       backgroundColor: p.lift,
       dialBackgroundColor: p.liftDown,
       dialHandColor: p.accent,
