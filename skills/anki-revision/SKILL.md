@@ -41,6 +41,12 @@ compiled contract and lint the resulting collection afterward. Never bypass a
 failed guard. The applier preserves existing card rows, including scheduling
 and decks.
 
+No card job deletes a card, whether or not it is marked for deletion, before
+German has seen that card and said yes to deleting it, with a verified backup
+taken first. A `delete` or `dislike` flag is a request to show him the card; it
+is not that yes. This covers the weekly review, gardening, bulk passes and
+deduplication alike.
+
 Classify changed facts as `revision_kind: material` and provide one job-level
 UTC `revision_at`; wording-only changes use `revision_kind: wording`. Material
 edits receive a timestamped `content_revalidate::*` marker so Recall can surface
