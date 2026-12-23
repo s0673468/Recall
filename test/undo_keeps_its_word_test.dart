@@ -131,6 +131,28 @@ void main() {
       expect(await controller.store.outbox(), isEmpty);
     });
 
+    test(
+      'a late queue cannot offer a rating delivered during refresh',
+      () async {
+        final (controller, api) = await session();
+        await rate(controller);
+        api.failApplyReview = true;
+        final release = Completer<void>();
+        api.beforeQueue = () => release.future;
+        final loading = controller.refresh();
+        await until(() => api.queueFetches == 2);
+        api.failApplyReview = false;
+        await controller.syncPending();
+        expect(api.applied, hasLength(1));
+        // Return the stale schedule that the query saw before delivery.
+        api.server.cards.clear();
+        release.complete();
+        await loading;
+        expect(ahead(controller), [2, 3, 4]);
+        expect(await controller.store.outbox(), isEmpty);
+      },
+    );
+
     test('a refresh that begins during an Undo waits for it', () async {
       final (controller, api) = await session();
       await rate(controller);
@@ -241,6 +263,9 @@ void main() {
     Future<ReviewController> restart() async {
       SharedPreferences.resetStatic();
       final api = FakeRecallApi(const [])
+        ..failFetchHidden = true
+        ..failApplyFlag = true
+        ..failDismissFlag = true
         ..failApplyReview = true
         ..beforeQueue = () async => throw StateError('offline');
       final controller = open(api);
@@ -248,33 +273,195 @@ void main() {
       return controller;
     }
 
-    test('the card is there as it was before the rating', () async {
-      final (controller, _) = await session();
-      final before = controller.state.current!;
-      await rate(controller);
-      // The app dies the moment the rating is gone.
-      late Map<String, Object> left;
-      final gone = Completer<void>();
-      disk.afterWrite = (key) {
-        if (_isOutbox(key) && !gone.isCompleted) gone.complete();
-      };
-      unawaited(gone.future.then((_) async => left = await disk.getAll()));
-      await controller.undo();
-      disk
-        ..afterWrite = null
-        ..onWrite = null;
+    Future<void> restore(Map<String, Object> image) async {
       await disk.clear();
-      for (final entry in left.entries) {
+      for (final entry in image.entries) {
         await disk.setValue('String', entry.key, entry.value);
       }
+    }
 
-      final next = await restart();
-      expect(ahead(next), [1, 2, 3, 4]);
-      expect(next.state.current!.lastReview, before.lastReview);
-      expect(next.state.current!.due, before.due);
-      expect(next.state.current!.stability, before.stability);
-      expect(next.canUndo, isFalse);
+    for (final withdraw in [false, true]) {
+      test('a failed hidden-list save cannot reverse a delivered '
+          '${withdraw ? "withdrawal" : "hide"} offline', () async {
+        final (controller, _) = await session();
+        if (withdraw) {
+          await controller.hideCurrent('dislike');
+          await controller.syncPending();
+        }
+        var refused = false;
+        disk.onWrite = (key) {
+          if (!refused && key.contains('recall_hidden_cards')) {
+            refused = true;
+            return false;
+          }
+          return true;
+        };
+        if (withdraw) {
+          await controller.undo();
+        } else {
+          await controller.hideCurrent('delete');
+        }
+        await controller.syncPending();
+        expect(refused, isTrue);
+        expect(await controller.store.flagOutbox(), isEmpty);
+        disk.onWrite = null;
+        final next = await restart();
+        expect(ahead(next), withdraw ? [1, 2, 3, 4] : [2, 3, 4]);
+      });
+    }
+
+    test('after refresh the withdrawal is the single point of change '
+        'at every write boundary', () async {
+      final (controller, _) = await session();
+      await controller.hideCurrent('delete');
+      await controller.syncPending();
+      await controller.refresh();
+      await controller.store.flagOutbox();
+      final images = <(bool, Future<Map<String, Object>>)>[];
+      var withdrawn = false;
+      disk.afterWrite = (key) {
+        if (key.contains('flag_outbox')) withdrawn = true;
+        images.add((withdrawn, disk.getAll()));
+      };
+      await controller.undo();
+      await controller.syncPending();
+      disk.afterWrite = null;
+      expect(images.map((image) => image.$1), containsAll([false, true]));
+      for (final (committed, image) in images) {
+        await restore(await image);
+        final next = await restart();
+        expect(ahead(next), committed ? [1, 2, 3, 4] : [2, 3, 4]);
+        expect(next.canUndo, isFalse);
+      }
     });
+
+    test('a refused primary snapshot preserves the pre-Again schedule '
+        'only for its owner and yields to the next save', () async {
+      final (controller, _) = await session();
+      final original = controller.state.current!;
+      await rate(controller, Rating.again);
+      disk.onWrite = (key) => !_isQueue(key);
+      await controller.undo();
+      final store = controller.store;
+      final owner = store.activeOwnerScope;
+      final other = LocalReviewStore();
+      await other.activateOwner('invented-other-owner');
+      expect(await other.loadSnapshot(), isNull);
+      disk.onWrite = null;
+      final next = await restart();
+      expect(next.store.activeOwnerScope, owner);
+      expect(ahead(next), [1, 2, 3, 4]);
+      expect(next.state.current!.due, original.due);
+      expect(next.state.current!.stability, original.stability);
+      await rate(next);
+      expect(ahead(await restart()), [2, 3, 4]);
+    });
+
+    for (final mark in [false, true]) {
+      test('when neither queue copy can be saved, the '
+          '${mark ? "mark" : "rating"} can be retried', () async {
+        final (controller, _) = await session();
+        if (mark) {
+          await controller.hideCurrent('delete');
+          await controller.syncPending();
+          await controller.refresh();
+        } else {
+          await rate(controller);
+        }
+        disk.onWrite = (key) =>
+            !_isQueue(key) && !key.contains('recall_queue_recovery');
+        await controller.undo();
+        expect(controller.flagNotice, ReviewController.undoNotSavedNotice);
+        expect(controller.canUndo, isTrue);
+        expect(ahead(controller), [2, 3, 4]);
+        disk.onWrite = null;
+        await controller.undo();
+        expect(ahead(controller), [1, 2, 3, 4]);
+        expect(controller.canUndo, isFalse);
+      });
+    }
+
+    for (final fallback in [false, true]) {
+      test(
+        'restart at each rating Undo write, recovery copy $fallback',
+        () async {
+          final (controller, _) = await session();
+          final before = controller.state.current!;
+          await rate(controller);
+          final images = <(bool, Future<Map<String, Object>>)>[];
+          var removed = false;
+          disk.onWrite = (key) => !fallback || !_isQueue(key);
+          disk.afterWrite = (key) {
+            if (_isOutbox(key)) removed = true;
+            images.add((removed, disk.getAll()));
+          };
+          await controller.undo();
+          disk
+            ..afterWrite = null
+            ..onWrite = null;
+          expect(images.map((image) => image.$1), containsAll([false, true]));
+          for (final (committed, image) in images) {
+            await restore(await image);
+            final next = await restart();
+            expect(next.canUndo, isFalse);
+            expect(ahead(next), committed ? [1, 2, 3, 4] : [2, 3, 4]);
+            expect(await next.store.outbox(), hasLength(committed ? 0 : 1));
+            if (committed) {
+              expect(next.state.current!.lastReview, before.lastReview);
+              expect(next.state.current!.due, before.due);
+              expect(next.state.current!.stability, before.stability);
+            }
+          }
+        },
+      );
+    }
+
+    for (final rating in [Rating.good, Rating.again]) {
+      test('delivery after a kill between Undo writes settles '
+          'the earlier ${rating.name} card before the next restart', () async {
+        final controller = open(
+          FakeRecallApi([
+            for (var id = 1; id <= 4; id++)
+              testCard(
+                id: id,
+                state: 2,
+                reps: 4,
+                stability: 5,
+                difficulty: 5,
+                lastReview: now.subtract(const Duration(days: 7)),
+                due: now.subtract(const Duration(days: 1)),
+              ),
+          ]),
+        );
+        await controller.load();
+        await rate(controller, rating);
+        final entry = (await controller.store.outbox()).single;
+        Future<Map<String, Object>>? image;
+        disk.afterWrite = (key) {
+          if (_isQueue(key)) image ??= disk.getAll();
+        };
+        await controller.undo();
+        disk.afterWrite = null;
+        await restore(await image!);
+        SharedPreferences.resetStatic();
+        final store = LocalReviewStore();
+        final api = FakeRecallApi(const []);
+        final sender = open(api, store: store);
+        await sender.syncPending();
+        expect(await store.outbox(), isEmpty);
+        expect(api.applied.single['client_id'], entry['client_id']);
+        final next = await restart();
+        expect(ahead(next), [2, 3, 4]);
+        final cached = (await next.store.loadSnapshot())!.queue;
+        if (rating == Rating.again) {
+          final step = cached.singleWhere((card) => card.id == 1);
+          expect(step.due, DateTime.parse(entry['due']));
+          expect(step.stability, entry['stability']);
+        } else {
+          expect(cached.map((card) => card.id), isNot(contains(1)));
+        }
+      });
+    }
 
     test('or the rating still stands, and nothing in between', () async {
       final (controller, _) = await session();
@@ -362,6 +549,29 @@ void main() {
         expect(ahead(controller), [1, 2, 3, 4]);
         await controller.syncPending();
         expect(api.applied, isEmpty);
+      },
+    );
+
+    test(
+      'a lost withdrawal reply and one failed read still restore the card',
+      () async {
+        final (controller, api) = await session();
+        await controller.hideCurrent('delete');
+        await controller.syncPending();
+        disk.afterWrite = (key) {
+          if (!key.contains('flag_outbox')) return;
+          disk.afterWrite = null;
+          disk.onRead = () {
+            disk.onRead = null;
+            throw PlatformException(code: _failure);
+          };
+          throw PlatformException(code: _failure);
+        };
+        await controller.undo();
+        expect(ahead(controller), [1, 2, 3, 4]);
+        expect(controller.flagNotice, isNull);
+        await controller.syncPending();
+        expect(api.dismissedFlags, [api.flagged.single['client_id']]);
       },
     );
 

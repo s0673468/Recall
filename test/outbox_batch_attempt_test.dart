@@ -579,6 +579,28 @@ void main() {
   );
 
   test(
+    'an immediate Undo beats the online redo waiting behind a batch',
+    () async {
+      final api = api5();
+      final controller = build(api, LocalReviewStore());
+      final (:ids, :unconfirmed, :cardId) = await unconfirmedAfterBatch(
+        api,
+        controller,
+      );
+      await controller.rate(Rating.good);
+      await controller.undo();
+      await controller.syncPending();
+      expect(controller.state.current?.id, cardId);
+      expect(loggedEvents(api), ids);
+      expect(
+        api.applied.map((e) => e['client_id']),
+        isNot(contains(unconfirmed)),
+      );
+      expect(await native.outbox(), isEmpty);
+    },
+  );
+
+  test(
     'an online redo of an unconfirmed save is sent once, closing its own Undo',
     () async {
       final api = api5();
@@ -594,8 +616,10 @@ void main() {
         canUndo: controller.canUndo,
       ));
 
-      // Online again: the redo syncs behind the UI.
+      // Let the background send win this race. The preceding case covers
+      // tapping Undo before the redo reaches the head of the batch.
       await controller.rate(Rating.good);
+      await controller.syncPending();
       expect(controller.state.current?.id, isNot(cardId));
       await controller.undo();
 

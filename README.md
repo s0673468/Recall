@@ -192,14 +192,21 @@ The Android study flow keeps the last three ratings undoable in its durable
 local outbox. Older ratings sync while study continues; after a one-minute
 pause, the remaining ratings sync too. Foreground, reconnect and background
 sync respect this correction window. Reload, Keep going and sign-out explicitly
-drain the outbox before leaving the session. The Undo control remains visible
-and disables when no action can be reverted; sync never replaces the daily
-completed count with a temporary message.
+drain the outbox before leaving the session. A refresh waits for an Undo
+already in progress.
+A hide or deletion mark can be withdrawn until the next rating or mark,
+even after delivery. Its withdrawal is queued locally before the card returns.
+An offline restart applies pending marks and withdrawals over the hidden list.
 
 Undo removes only a never-attempted local rating and restores its session
-progress. Once transport starts, a lost response may still represent a committed
-review, so that rating cannot be undone. Undo history is session-only; pending
-ratings survive a restart and replay using their original event identities.
+progress. The question returns first unless another mark still hides it or
+a different deck is open. In those cases Recall confirms the Undo in a line.
+If the queue cannot be saved normally, Recall tries an account-specific
+recovery copy before removing the rating. If neither save works, the rating
+stays and Undo can be retried. Once transport starts, a lost response may
+still represent a committed review, so that rating cannot be undone.
+Undo history is session-only. Pending ratings survive a restart and
+replay using their original event identities.
 The controller's noninteractive default retains immediate delivery; the Android
 composition root supplies the correction window explicitly.
 

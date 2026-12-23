@@ -134,6 +134,21 @@ void main() {
     }
   }
 
+  test('Undo never removes two different cards sharing an event id', () async {
+    final rows = [
+      _event,
+      {..._event, 'card_id': 2, 'guid': 'synthetic-guid-2'},
+    ];
+    await native.seed(rows);
+    final store = LocalReviewStore();
+    await expectLater(
+      store.removeEntry(_event['client_id']!),
+      throwsA(isA<LocalOutboxWriteException>()),
+    );
+    expect(await store.outbox(), rows);
+    expect(native.reviewWrites, 0);
+  });
+
   test('Undo removes all copies when every copy was never attempted', () async {
     await native.seed([
       _event,

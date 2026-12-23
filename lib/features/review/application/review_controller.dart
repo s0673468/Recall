@@ -246,6 +246,9 @@ class ReviewController extends ChangeNotifier {
   ReviewState _state = const ReviewState(loading: false);
   final Map<String, DailyReviewEvent> _dailyEvents = {};
   int _dailyEventsRevision = 0;
+  // Receipts that overtook a queue fetch. Its server response may predate
+  // their delivery even though the local outbox is already empty.
+  List<Map<String, dynamic>>? _deliveredDuringFetch;
   Timer? _studyDayTimer;
   ({StudyDayWindow day, int revision, int count})? _dailyCount;
 
@@ -736,6 +739,7 @@ class ReviewController extends ChangeNotifier {
     _interactionGeneration++;
     _catchUpRatingProgress = null;
     _catchUpProgressRevision++;
+    _deliveredDuringFetch = null;
     _dailyEvents.clear();
     _dailyEventsRevision++;
     _undoHistory.clear();
@@ -1074,6 +1078,8 @@ class ReviewController extends ChangeNotifier {
     _syncInBackground(_flushFlagOutbox());
     _syncInBackground(_refreshLikedFlags());
 
+    if (loadToken != _loadSequence) return;
+    final delivered = _deliveredDuringFetch = <Map<String, dynamic>>[];
     final generationAtFetch = _interactionGeneration;
     final queueAtFetch = _state.queue;
     final indexAtFetch = _state.index;
@@ -1090,13 +1096,15 @@ class ReviewController extends ChangeNotifier {
         final includedDeckIds = deckFilter == null
             ? automaticReviewDeckIds(await decksFuture)
             : null;
-        return api.fetchQueue(
-          deckId: deckFilter,
-          includedDeckIds: includedDeckIds,
-          newLimit: active.newLimitForDeck(deckFilter),
-          order: active.newOrder,
-          excludeCardIds: hidden,
-        );
+        return api
+            .fetchQueue(
+              deckId: deckFilter,
+              includedDeckIds: includedDeckIds,
+              newLimit: active.newLimitForDeck(deckFilter),
+              order: active.newOrder,
+              excludeCardIds: hidden,
+            )
+            .timeout(const Duration(seconds: 45));
       }
 
       // Exclude the hidden set already known on this device so the queue
@@ -1187,7 +1195,7 @@ class ReviewController extends ChangeNotifier {
                   for (final card in fetchedQueue)
                     if (!consumedDuringFetch.contains(card.id)) card,
                 ],
-          pending,
+          [...delivered, ...pending],
         );
         if (_interactionGeneration == generationAtFetch) {
           final pendingIds = pending.map((entry) => entry['card_id']).toSet();
@@ -1220,6 +1228,13 @@ class ReviewController extends ChangeNotifier {
       final sessionUnchanged = _interactionGeneration == generationAtFetch;
       final shown = sessionUnchanged ? _replaceQueue(queue, catchUp) : null;
       if (shown == null) {
+        // A rating can also finish during the catch-up and history reads,
+        // after the outbox overlay above. Never let a later Undo of another
+        // card restore that consumed copy from the refreshed source.
+        queue = [
+          for (final card in queue)
+            if (!_ratedCatchUpCardIds.contains(card.id)) card,
+        ];
         _catchUpSourceQueue = queue;
         _refreshCatchUpUndo(queue, catchUp);
       }
@@ -1386,6 +1401,10 @@ class ReviewController extends ChangeNotifier {
           ),
         );
       }
+    } finally {
+      if (identical(_deliveredDuringFetch, delivered)) {
+        _deliveredDuringFetch = null;
+      }
     }
   }
 
@@ -1403,10 +1422,13 @@ class ReviewController extends ChangeNotifier {
     while (true) {
       await _undoSettled();
       final undone = _undone;
-      final snapshot = await store.loadSnapshot(deckId: _state.deckFilter);
-      if (loadToken != _loadSequence || snapshot == null) return null;
+      // If delivery drains a rating between these reads, its schedule is
+      // still present in this overlay. The reverse order could expose a
+      // pre-Undo copy just as the rating stopped covering it.
       final pending = await store.outbox();
       if (loadToken != _loadSequence) return null;
+      final snapshot = await store.loadSnapshot(deckId: _state.deckFilter);
+      if (loadToken != _loadSequence || snapshot == null) return null;
       final automaticDeckIds = automaticReviewDeckIds(snapshot.decks);
       _automaticDeckIds = automaticDeckIds;
       final queue = _sessionCards(
@@ -3119,11 +3141,11 @@ class ReviewController extends ChangeNotifier {
   /// One-tap reasons that also take the card out of rotation until the weekly
   /// review resolves the flag: `dislike` asks for a rewrite, `delete` asks for
   /// removal.
-  static const Set<String> hideReasons = {'dislike', 'delete'};
+  static const Set<String> hideReasons = LocalReviewStore.hideReasons;
 
   /// Flag-outbox entry kind that withdraws an undone one-tap flag on the
   /// server. Plain flag entries carry no `op`.
-  static const String dismissOp = 'dismiss';
+  static const String dismissOp = LocalReviewStore.dismissOp;
 
   /// Queue a bad-card report for the current card and kick off a flag flush.
   /// Flagging is a pure side-channel: it never rates, skips, or advances the
@@ -3429,6 +3451,33 @@ class ReviewController extends ChangeNotifier {
       'card_id': record.card.id,
       'client_id': record.clientId,
     };
+    // A refresh may have omitted this card. Restore its snapshot while
+    // the hide still covers it, before the withdrawal can survive a crash.
+    final card = record.card;
+    final missing = !_catchUpSourceQueue.any((other) => other.id == card.id);
+    final count = _state.globalDueCount;
+    final restoredCount = !record.reducedGlobalDue || count == null
+        ? count
+        : count + 1;
+    if (missing && !record.bonus) {
+      try {
+        await store.prepareHiddenUndo(
+          _savedQueue(
+            changedCardId: card.id,
+            decks: _state.decks,
+            queue: [card, ..._catchUpSourceQueue],
+            steps: _steps,
+            globalDueCount: restoredCount,
+            globalDueUpdatedAt: _state.globalDueUpdatedAt,
+          ),
+          ownerScope: ownerScope,
+        );
+      } catch (_) {
+        if (ownsSession()) _showFlagNotice(undoNotSavedNotice);
+        return;
+      }
+      if (!ownsSession()) return;
+    }
     try {
       // enqueueFlag captures this verified owner's namespace synchronously.
       await store.enqueueFlag(withdrawal);
@@ -3444,7 +3493,16 @@ class ReviewController extends ChangeNotifier {
           ),
         );
       } on StudyActionUnconfirmedException {
-        // The mark stands until a look at the phone's storage says otherwise.
+        // Retry the read, never the write. The first native read can fail
+        // independently of a withdrawal that has already committed.
+        try {
+          saved = await store.settleUnknownFlagWithdrawal(
+            withdrawal,
+            ownerScope: ownerScope,
+          );
+        } catch (_) {
+          // Still unreadable. Leave the same withdrawal available for retry.
+        }
       }
       if (saved == null) {
         if (ownsSession()) _showFlagNotice(undoNotSavedNotice);
@@ -3464,10 +3522,6 @@ class ReviewController extends ChangeNotifier {
     // Only the queued withdrawal goes out. A send of the mark itself may
     // still be running, and overtaking it would withdraw nothing.
     _syncInBackground(_flushFlagOutbox());
-    final card = record.card;
-    final globalDueCount = _state.globalDueCount;
-    // A refresh since then left this card out of what is saved.
-    final missing = !_catchUpSourceQueue.any((other) => other.id == card.id);
     if (card.isTimedStep) {
       _steps.putIfAbsent(card.id, () => card);
     } else if (missing && !record.bonus) {
@@ -3479,24 +3533,10 @@ class ReviewController extends ChangeNotifier {
         queue: place?.queue,
         index: place?.index,
         showBack: place == null ? null : false,
-        globalDueCount: !record.reducedGlobalDue || globalDueCount == null
-            ? globalDueCount
-            : globalDueCount + 1,
+        globalDueCount: restoredCount,
       ),
     );
     haptics.undo();
-    if (missing && !record.bonus) {
-      unawaited(
-        _saveSnapshotQuietly(
-          changedCardId: card.id,
-          loadToken: _loadSequence,
-          decks: _state.decks,
-          queue: _catchUpSourceQueue,
-          globalDueCount: _state.globalDueCount,
-          globalDueUpdatedAt: _state.globalDueUpdatedAt,
-        ),
-      );
-    }
   }
 
   /// The cached hidden set plus the durable flag outbox. The outbox is the
@@ -3512,43 +3552,12 @@ class ReviewController extends ChangeNotifier {
         ownerId == api.currentUser?.id &&
         _flushStillOwnsSession(ownerId, ownerScope);
     if (!stillCurrent()) return null;
-    Set<HiddenFlag> cached;
     try {
-      cached = await store.hiddenFlags();
+      final hidden = await store.hiddenFlags();
+      return stillCurrent() ? hidden : null;
     } catch (_) {
-      cached = _hiddenFlags;
+      return stillCurrent() ? _hiddenFlags : null;
     }
-    if (!stillCurrent()) return null;
-    try {
-      final pending = await store.flagOutbox(ownerScope: ownerScope);
-      return stillCurrent() ? _applyPendingFlagOps(cached, pending) : null;
-    } catch (_) {
-      return stillCurrent() ? cached : null;
-    }
-  }
-
-  /// Apply queued hides and withdrawals, oldest first, on top of [base].
-  Set<HiddenFlag> _applyPendingFlagOps(
-    Set<HiddenFlag> base,
-    List<Map<String, dynamic>> pending,
-  ) {
-    final next = {...base};
-    for (final entry in pending) {
-      final id = entry['card_id'];
-      if (id is! num) continue;
-      final clientId = entry['client_id'];
-      if (entry['op'] == dismissOp && entry['reason'] != 'like') {
-        if (clientId is String) {
-          next.remove((cardId: id.toInt(), clientId: clientId));
-        }
-      } else if (hideReasons.contains(entry['reason'])) {
-        next.add((
-          cardId: id.toInt(),
-          clientId: clientId is String ? clientId : null,
-        ));
-      }
-    }
-    return next;
   }
 
   /// Replace the hidden set with the server's open hide flags plus any that
@@ -3585,7 +3594,10 @@ class ReviewController extends ChangeNotifier {
       // On a failed server read, reconcile against the local set as it was
       // when the read started. In both cases newer local actions win over the
       // earlier outbox snapshot. An Undo only removes its own hide event.
-      final next = _applyPendingFlagOps(server ?? before, pending);
+      final next = LocalReviewStore.applyPendingFlagOps(
+        server ?? before,
+        pending,
+      );
       for (final edit in edited.entries) {
         if (edit.value) {
           next.add(edit.key);
@@ -4162,7 +4174,7 @@ class ReviewController extends ChangeNotifier {
       clock: clock,
       parked: parked,
       canSend: (entry) =>
-          entry['client_id'] != _undoingId &&
+          (_undoingId == null || entry['client_id'] != _undoingId) &&
           (!preserveUndo || !_heldReviewIds.contains(entry['client_id'])),
       canBatchMark: (entry) {
         final id = entry['client_id'];
@@ -4193,6 +4205,7 @@ class ReviewController extends ChangeNotifier {
       },
       reviewsChanged: () => RecallReadCache.of(api).reviewsChanged(),
       onReceipts: (acknowledged) {
+        _deliveredDuringFetch?.addAll(acknowledged);
         _dailyEventsRevision++;
         _mergeDailyEvents(acknowledged.map(DailyReviewEvent.fromPending));
       },
@@ -4389,13 +4402,7 @@ class PendingSyncException implements Exception {
   String toString() => userMessage;
 }
 
-/// Everything needed to revert the most recent rating: the pre-rating card
-/// (the queue's ReviewCard is never mutated by a rating, so it IS the
-/// scheduling snapshot — stability/difficulty/due/state/reps/lapses/
-/// last_review/cloud_seen), the queue position to return to, the outbox
-/// identity of the review, and — once a flush delivers it — the review_log
-/// row id to delete. It also keeps the presentation-only catch-up source and
-/// progress before the rating so undo cannot consume a daily slot permanently.
+/// A mark can be withdrawn by its original identity even after delivery.
 class _HideUndoRecord {
   final ReviewCard card;
   final int index;
@@ -4414,6 +4421,8 @@ class _HideUndoRecord {
   });
 }
 
+/// The pre-rating schedule and session progress. Only a review whose
+/// delivery has never started can be removed from the local outbox.
 class _UndoRecord {
   final List<String> addedSuggestions;
   final String clientId;
