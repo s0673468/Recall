@@ -21,6 +21,7 @@ typedef SavedQueue = ({
   List<ReviewCard> queue,
   int? deckId,
   Set<int>? changedCardIds,
+  String? countRestoredBy,
   int? globalDueCount,
   DateTime? globalDueUpdatedAt,
 });
@@ -342,6 +343,7 @@ class LocalReviewStore {
         queue: queue,
         deckId: deckId,
         changedCardIds: changedCardIds,
+        countRestoredBy: null,
         globalDueCount: globalDueCount,
         globalDueUpdatedAt: globalDueUpdatedAt,
       ), canWrite: canWrite),
@@ -352,6 +354,7 @@ class LocalReviewStore {
   Future<({bool written, String? prior})> _writeSnapshot(
     String key,
     SavedQueue saved, {
+    bool allowPatch = false,
     bool Function()? canWrite,
   }) async {
     final changedCardIds = saved.changedCardIds;
@@ -391,12 +394,15 @@ class LocalReviewStore {
         'unified': true,
         'savedAt': DateTime.now().toUtc().toIso8601String(),
         'globalDueCount': saved.globalDueCount,
+        if (saved.countRestoredBy != null)
+          'countRestoredBy': saved.countRestoredBy,
         'globalDueUpdatedAt': saved.globalDueUpdatedAt
             ?.toUtc()
             .toIso8601String(),
         'decks': [for (final d in saved.decks) d.toJson()],
         'queue': [for (final c in cards.values) c.toJson()],
       }),
+      allowPatch: allowPatch,
     );
     if (written && _acknowledgedSnapshot != null) {
       _acknowledgedCardIds = cards.keys.toSet();
@@ -407,12 +413,58 @@ class LocalReviewStore {
   // A refused queue write must not cost the user Undo. Keep an alternate
   // copy only on failure, tied to the exact native value it supersedes.
   // A later successful save wins even if cleanup is interrupted.
+  static String _undoKey(String key) =>
+      key.replaceFirst(_snapshotKey, 'recall_undo_cards_v1');
+
   static String _recoveryKey(String key) =>
       key.replaceFirst(_snapshotKey, 'recall_queue_recovery_v1');
   static String _fingerprint(String? raw) =>
       raw == null ? 'absent' : sha256.convert(utf8.encode(raw)).toString();
 
-  Future<bool> _putSnapshot(String key, String raw) async {
+  // If storage refuses both full copies, keep only schedule changes and
+  // order against the exact durable base. Recompute from that base each
+  // time, so several Undos compose and a fresh server save supersedes them.
+  Future<bool> _saveQueueChanges(String key, String raw) async {
+    final prefs = await _prefsFor([key, _recoveryKey(key), _undoKey(key)]);
+    final base = await _baseSnapshot(key, prefs, false);
+    final existing = base == null
+        ? null
+        : jsonDecode(base) as Map<String, dynamic>;
+    final target = jsonDecode(raw) as Map<String, dynamic>;
+    final before = {
+      for (final row in existing?['queue'] ?? const []) row['id']: row,
+    };
+    final rows = target.remove('queue') as List;
+    final changed = [
+      for (final row in rows)
+        if (!_sameJsonValue(row, before[row['id']])) row,
+    ];
+    if (changed.isEmpty &&
+        before.length == rows.length &&
+        existing?['globalDueCount'] == target['globalDueCount'] &&
+        prefs.getString(_undoKey(key)) == null &&
+        existing != null) {
+      return true;
+    }
+    _acknowledgedSnapshot = null;
+    final stored = await prefs.setString(
+      _undoKey(key),
+      jsonEncode({
+        ...target,
+        'base': _fingerprint(base),
+        'order': [for (final row in rows) row['id']],
+        'cards': changed,
+      }),
+    );
+    if (stored) _snapshotRevision.value++;
+    return stored;
+  }
+
+  Future<bool> _putSnapshot(
+    String key,
+    String raw, {
+    bool allowPatch = false,
+  }) async {
     final writer = await _writerPrefs;
     final prefs = LocalReviewPreferences.writeOnly(writer);
     final recovery = _recoveryKey(key);
@@ -426,12 +478,15 @@ class LocalReviewStore {
       _acknowledgedSnapshot = null;
       final native = (await _prefsFor([key])).getString(key);
       if (native != raw) {
-        if (!await prefs.setString(
-          recovery,
-          jsonEncode({'replaces': _fingerprint(native), 'value': raw}),
-        )) {
-          return false;
+        try {
+          written = await prefs.setString(
+            recovery,
+            jsonEncode({'replaces': _fingerprint(native), 'value': raw}),
+          );
+        } catch (_) {
+          if (!allowPatch) rethrow;
         }
+        if (!written) return allowPatch && await _saveQueueChanges(key, raw);
         _snapshotRevision.value++;
         return true;
       }
@@ -439,9 +494,10 @@ class LocalReviewStore {
     _acknowledgedCardIds = null;
     _acknowledgedSnapshot = raw;
     _snapshotRevision.value++;
-    if (writer.containsKey(recovery)) {
+    for (final obsolete in [recovery, _undoKey(key)]) {
+      if (!writer.containsKey(obsolete)) continue;
       try {
-        await prefs.remove(recovery);
+        await prefs.remove(obsolete);
       } catch (_) {
         // The fingerprint already invalidates the stale copy.
       }
@@ -459,7 +515,36 @@ class LocalReviewStore {
   // Foreground callers hold the outbox lock. Never clear durable reviews.
   Future<String?> _readSnapshot(String key, {bool discardLegacy = true}) async {
     final recovery = _recoveryKey(key);
-    final prefs = await _prefsFor([key, recovery]);
+    final prefs = await _prefsFor([key, recovery, _undoKey(key)]);
+    final base = await _baseSnapshot(key, prefs, discardLegacy);
+    final patch = prefs.getString(_undoKey(key));
+    if (patch == null) return base;
+    try {
+      final delta = jsonDecode(patch) as Map<String, dynamic>;
+      if (delta.remove('base') != _fingerprint(base)) return base;
+      final cards = <int, dynamic>{
+        if (base != null)
+          for (final card in jsonDecode(base)['queue'] as List)
+            card['id']: card,
+        for (final card in delta.remove('cards') as List) card['id']: card,
+      };
+      delta['queue'] = [
+        for (final id in delta.remove('order') as List) cards[id]!,
+      ];
+      return jsonEncode(delta);
+    } on FormatException {
+      return base;
+    } on TypeError {
+      return base;
+    }
+  }
+
+  Future<String?> _baseSnapshot(
+    String key,
+    LocalReviewPreferences prefs,
+    bool discardLegacy,
+  ) async {
+    final recovery = _recoveryKey(key);
     if (discardLegacy) {
       final writer = await _writerPrefs;
       for (final old in writer.getKeys()) {
@@ -502,12 +587,44 @@ class LocalReviewStore {
     return [raw];
   }
 
+  // The restored aggregate belongs to the same commit as the withdrawal.
+  // Before that write, only this exact event still covers one due card.
+  Future<String?> _visibleSnapshot(
+    String key, {
+    bool discardLegacy = true,
+  }) async {
+    final raw = await _readSnapshot(key, discardLegacy: discardLegacy);
+    if (raw == null || !raw.contains('"countRestoredBy"')) return raw;
+    final data = jsonDecode(raw) as Map<String, dynamic>;
+    final id = data['countRestoredBy'];
+    if (id == null) return raw;
+    final outbox = key.replaceFirst(_snapshotKey, _outboxKey);
+    final pending = _readOutbox(await _prefsFor([outbox]), outbox);
+    return _settleUndoCount(data, pending) ? jsonEncode(data) : raw;
+  }
+
+  bool _settleUndoCount(
+    Map<String, dynamic> data,
+    Iterable<Map<String, dynamic>> entries,
+  ) {
+    final id = data['countRestoredBy'];
+    final count = data['globalDueCount'];
+    if (id == null ||
+        count is! int ||
+        !entries.any((e) => e['client_id'] == id)) {
+      return false;
+    }
+    data.remove('countRestoredBy');
+    data['globalDueCount'] = max(0, count - 1);
+    return true;
+  }
+
   /// The headless reminder must not activate an owner or migrate data.
   Future<({int? count, DateTime? updatedAt})?> latestReminderSnapshot(
     String ownerId,
   ) async {
     final key = _storageKey(_snapshotKey, ownerScope: _scopeForOwner(ownerId));
-    final raw = await _readSnapshot(key, discardLegacy: false);
+    final raw = await _visibleSnapshot(key, discardLegacy: false);
     if (raw == null) return null;
     final value = jsonDecode(raw) as Map<String, dynamic>;
     return (
@@ -521,7 +638,7 @@ class LocalReviewStore {
   Future<SavedSnapshot?> loadSnapshot({int? deckId}) async {
     final key = _storageKey(_snapshotKey);
     try {
-      final raw = await _withOutboxLock(() => _readSnapshot(key));
+      final raw = await _withOutboxLock(() => _visibleSnapshot(key));
       if (raw == null) return null;
       final m = jsonDecode(raw) as Map<String, dynamic>;
       return (
@@ -984,13 +1101,18 @@ class LocalReviewStore {
     final ids = _acknowledgedCardIds;
     // Normally rating already removed these cards. Avoid decoding an entire
     // study queue on every delivery in a live session.
-    if (reuse && ids != null && !latest.keys.any(ids.contains)) return;
+    if (reuse &&
+        ids != null &&
+        !latest.keys.any(ids.contains) &&
+        !cached.contains('"countRestoredBy"')) {
+      return;
+    }
     final raw = reuse ? cached : await _readSnapshot(key, discardLegacy: false);
     if (raw == null) return;
     final data = jsonDecode(raw) as Map<String, dynamic>;
     if (data['queue'] is! List) return;
     final queue = <dynamic>[];
-    var changed = false;
+    var changed = _settleUndoCount(data, delivered);
     for (final card in data['queue'] as List) {
       final entry = card is Map ? latest[card['id']] : null;
       if (entry == null || card['guid'] != entry['guid']) {
@@ -1026,7 +1148,7 @@ class LocalReviewStore {
     }
     if (!changed) return;
     data['queue'] = queue;
-    if (!await _putSnapshot(key, jsonEncode(data))) {
+    if (!await _putSnapshot(key, jsonEncode(data), allowPatch: true)) {
       throw LocalOutboxWriteException(key);
     }
   }
@@ -1229,11 +1351,15 @@ class LocalReviewStore {
     return _withOutboxLock(() => _prepareUndo(key, restored));
   }
 
-  Future<String?> _prepareUndo(String key, SavedQueue restored) async {
+  Future<String?> _prepareUndo(
+    String key,
+    SavedQueue restored, {
+    bool rating = false,
+  }) async {
     // Retry transient read errors before committing either kind of Undo.
     for (var attempt = 0; attempt < 2; attempt++) {
       try {
-        final saved = await _writeSnapshot(key, restored);
+        final saved = await _writeSnapshot(key, restored, allowPatch: rating);
         if (saved.written) return saved.prior;
       } catch (_) {
         // Never lose both the card and the action that covered it.
@@ -1277,7 +1403,7 @@ class LocalReviewStore {
       list.removeWhere((e) => e['client_id'] == clientId);
       final prior = restored == null
           ? null
-          : await _prepareUndo(snapshotKey, restored);
+          : await _prepareUndo(snapshotKey, restored, rating: true);
       try {
         await _writeList(prefs, key, list);
       } catch (_) {
@@ -1798,6 +1924,7 @@ class LocalReviewStore {
       for (final key in prefs.getKeys()) {
         if (key == snapshotKey ||
             key == _recoveryKey(snapshotKey) ||
+            key == _undoKey(snapshotKey) ||
             key == '$snapshotKey:current' ||
             key.startsWith('$snapshotKey:deck:')) {
           await prefs.remove(key);

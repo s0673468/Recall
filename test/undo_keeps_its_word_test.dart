@@ -153,6 +153,28 @@ void main() {
       },
     );
 
+    for (final omitted in [true, false]) {
+      test('a later successful refresh respects a server '
+          '${omitted ? "exclusion" : "future retry"}', () async {
+        final (controller, api) = await session();
+        await rate(controller);
+        await controller.undo();
+        expect(ahead(controller).first, 1);
+        if (omitted) {
+          api.queue.removeAt(0);
+        } else {
+          api.server.cards[1]!
+            ..lastReview = now
+            ..state = 3
+            ..due = now.add(const Duration(minutes: 10))
+            ..stability = 3
+            ..difficulty = 5;
+        }
+        await controller.refresh();
+        expect(ahead(controller), [2, 3, 4]);
+      });
+    }
+
     test('a refresh that begins during an Undo waits for it', () async {
       final (controller, api) = await session();
       await rate(controller);
@@ -369,7 +391,9 @@ void main() {
           await rate(controller);
         }
         disk.onWrite = (key) =>
-            !_isQueue(key) && !key.contains('recall_queue_recovery');
+            !_isQueue(key) &&
+            !key.contains('recall_queue_recovery') &&
+            !key.contains('recall_undo_cards');
         await controller.undo();
         expect(controller.flagNotice, ReviewController.undoNotSavedNotice);
         expect(controller.canUndo, isTrue);
@@ -381,16 +405,57 @@ void main() {
       });
     }
 
-    for (final fallback in [false, true]) {
+    test('three Undos compose when both full queue writes fail', () async {
+      final (controller, _) = await session();
+      for (var i = 0; i < 3; i++) {
+        await rate(controller);
+      }
+      disk.onWrite = (key) => !_isQueue(key) && !key.contains('queue_recovery');
+      for (var i = 0; i < 3; i++) {
+        await controller.undo();
+      }
+      expect(await controller.store.outbox(), isEmpty);
+      expect(ahead(await restart()), [1, 2, 3, 4]);
+      final other = LocalReviewStore();
+      await other.activateOwner('unrelated-owner');
+      expect(await other.loadSnapshot(), isNull);
+      disk.onWrite = null;
+      await controller.store.saveSnapshot(decks: const [], queue: const []);
+      expect((await controller.store.loadSnapshot())!.queue, isEmpty);
+      expect(
+        (await disk.getAll()).keys.where(
+          (key) => key.contains('recall_undo_cards'),
+        ),
+        isEmpty,
+      );
+    });
+
+    test('a durable earlier card needs no new queue write', () async {
+      final (controller, _) = await session();
+      await controller.store.outbox();
+      disk.onWrite = (key) => _isOutbox(key);
+      await rate(controller);
+      await controller.undo();
+      expect(await controller.store.outbox(), isEmpty);
+      disk.onWrite = null;
+      expect(ahead(await restart()), [1, 2, 3, 4]);
+    });
+
+    for (final fallback in [0, 1, 2]) {
       test(
         'restart at each rating Undo write, recovery copy $fallback',
         () async {
-          final (controller, _) = await session();
+          final (controller, api) = await session();
+          api.deckCounts = {1: (due: 4, neu: 0)};
+          await controller.refresh();
           final before = controller.state.current!;
           await rate(controller);
           final images = <(bool, Future<Map<String, Object>>)>[];
           var removed = false;
-          disk.onWrite = (key) => !fallback || !_isQueue(key);
+          disk.onWrite = (key) =>
+              fallback == 0 ||
+              (!_isQueue(key) &&
+                  (fallback == 1 || !key.contains('queue_recovery')));
           disk.afterWrite = (key) {
             if (_isOutbox(key)) removed = true;
             images.add((removed, disk.getAll()));
@@ -404,6 +469,7 @@ void main() {
             await restore(await image);
             final next = await restart();
             expect(next.canUndo, isFalse);
+            expect(next.state.globalDueCount, committed ? 4 : 3);
             expect(ahead(next), committed ? [1, 2, 3, 4] : [2, 3, 4]);
             expect(await next.store.outbox(), hasLength(committed ? 0 : 1));
             if (committed) {
@@ -431,7 +497,7 @@ void main() {
                 lastReview: now.subtract(const Duration(days: 7)),
                 due: now.subtract(const Duration(days: 1)),
               ),
-          ]),
+          ])..deckCounts = {1: (due: 4, neu: 0)},
         );
         await controller.load();
         await rate(controller, rating);
@@ -452,6 +518,7 @@ void main() {
         expect(api.applied.single['client_id'], entry['client_id']);
         final next = await restart();
         expect(ahead(next), [2, 3, 4]);
+        expect(next.state.globalDueCount, 3);
         final cached = (await next.store.loadSnapshot())!.queue;
         if (rating == Rating.again) {
           final step = cached.singleWhere((card) => card.id == 1);

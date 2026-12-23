@@ -962,6 +962,9 @@ class ReviewController extends ChangeNotifier {
     _sessionLoaded = true;
     final loadToken = ++_loadSequence;
     var undone = _undone;
+    // Only a load overlapping Undo may keep its restored question in front.
+    // A later server queue can exclude it or schedule it for the future.
+    if (!_undoInFlight) _returned = null;
     if (_undoInFlight) {
       await _undoSettled();
       if (loadToken != _loadSequence) return;
@@ -1855,6 +1858,7 @@ class ReviewController extends ChangeNotifier {
   }
 
   SavedQueue _savedQueue({
+    String? countRestoredBy,
     required int? changedCardId,
     required List<DeckRow> decks,
     required List<ReviewCard> queue,
@@ -1874,6 +1878,7 @@ class ReviewController extends ChangeNotifier {
       ...steps.values,
     ],
     deckId: _state.deckFilter,
+    countRestoredBy: countRestoredBy,
     globalDueCount: globalDueCount,
     globalDueUpdatedAt: globalDueUpdatedAt,
   );
@@ -3879,8 +3884,7 @@ class ReviewController extends ChangeNotifier {
   /// waits on this phone is no longer true.
   int _undone = 0;
 
-  /// The card the last Undo brought back. A new queue keeps it in front for
-  /// as long as nothing else was done with it.
+  /// The question restored during this load, if any.
   ReviewCard? _returned;
 
   /// Changes with every new queue. A card taken back returns to its own
@@ -3983,6 +3987,7 @@ class ReviewController extends ChangeNotifier {
         u.clientId,
         ownerScope: ownerScope,
         restored: _savedQueue(
+          countRestoredBy: u.reducedGlobalDue ? u.clientId : null,
           changedCardId: card.id,
           decks: _state.decks,
           queue: source(),

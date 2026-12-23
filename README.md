@@ -193,7 +193,8 @@ local outbox. Older ratings sync while study continues; after a one-minute
 pause, the remaining ratings sync too. Foreground, reconnect and background
 sync respect this correction window. Reload, Keep going and sign-out explicitly
 drain the outbox before leaving the session. A refresh waits for an Undo
-already in progress.
+already in progress. A later refresh respects the server’s current exclusions
+and retry dates.
 A hide or deletion mark can be withdrawn until the next rating or mark,
 even after delivery. Its withdrawal is queued locally before the card returns.
 An offline restart applies pending marks and withdrawals over the hidden list.
@@ -202,8 +203,10 @@ Undo removes only a never-attempted local rating and restores its session
 progress. The question returns first unless another mark still hides it or
 a different deck is open. In those cases Recall confirms the Undo in a line.
 If the queue cannot be saved normally, Recall tries an account-specific
-recovery copy before removing the rating. If neither save works, the rating
-stays and Undo can be retried. Once transport starts, a lost response may
+recovery copy. If both full writes fail, Recall checks whether the earlier
+card is already safe or saves just the changes against the existing queue.
+The rating stays available to retry if recovery fails. The due count changes
+when the pending rating is removed. Once transport starts, a lost response may
 still represent a committed review, so that rating cannot be undone.
 Undo history is session-only. Pending ratings survive a restart and
 replay using their original event identities.
