@@ -195,7 +195,9 @@ sync respect this correction window. Reload, Keep going and sign-out explicitly
 drain the outbox before leaving the session. A same-deck refresh waits for a rating or Undo
 already in progress. The saved queue keeps a returned question first when
 Undo overlaps the refresh. A later refresh respects the server’s current exclusions
-and retry dates.
+and retry dates. If the first queue after delivery repeats the same question
+with its old schedule, Recall uses the just-saved rating to prevent a second
+answer. A newer schedule or changed question takes precedence.
 A hide or deletion mark can be withdrawn until the next rating or mark,
 even after delivery. Its withdrawal is queued locally before the card returns.
 An offline restart applies pending marks and withdrawals over the hidden list.

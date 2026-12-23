@@ -246,9 +246,9 @@ class ReviewController extends ChangeNotifier {
   ReviewState _state = const ReviewState(loading: false);
   final Map<String, DailyReviewEvent> _dailyEvents = {};
   int _dailyEventsRevision = 0;
-  // Receipts that overtook a queue fetch. Its server response may predate
-  // their delivery even though the local outbox is already empty.
-  List<Map<String, dynamic>>? _deliveredDuringFetch;
+  // Receipts for the current load. Keep the pre-fetch flush separate from
+  // sends overlapping the queries: only the latter invalidate the count.
+  List<Map<String, dynamic>>? _loadReceipts;
   Timer? _studyDayTimer;
   ({StudyDayWindow day, int revision, int count})? _dailyCount;
 
@@ -739,7 +739,7 @@ class ReviewController extends ChangeNotifier {
     _interactionGeneration++;
     _catchUpRatingProgress = null;
     _catchUpProgressRevision++;
-    _deliveredDuringFetch = null;
+    _loadReceipts = null;
     _dailyEvents.clear();
     _dailyEventsRevision++;
     _undoHistory.clear();
@@ -1073,6 +1073,7 @@ class ReviewController extends ChangeNotifier {
     // Push queued reviews before fetching so the fetched queue excludes them.
     // The snapshot (if any) is already on screen, so this no longer delays
     // first paint the way it used to.
+    final flushed = _loadReceipts = <Map<String, dynamic>>[];
     try {
       await _flushOutbox();
     } on LocalOutboxCorruptException {
@@ -1092,6 +1093,8 @@ class ReviewController extends ChangeNotifier {
         ),
       );
       return;
+    } finally {
+      if (identical(_loadReceipts, flushed)) _loadReceipts = null;
     }
     // Flags have no bearing on the fetched queue, so drain them off the
     // critical path — never let a flag flush delay the load.
@@ -1099,7 +1102,7 @@ class ReviewController extends ChangeNotifier {
     _syncInBackground(_refreshLikedFlags());
 
     if (loadToken != _loadSequence) return;
-    final delivered = _deliveredDuringFetch = <Map<String, dynamic>>[];
+    final delivered = _loadReceipts = <Map<String, dynamic>>[];
     final generationAtFetch = _interactionGeneration;
     final queueAtFetch = _state.queue;
     final indexAtFetch = _state.index;
@@ -1216,6 +1219,7 @@ class ReviewController extends ChangeNotifier {
                     if (!consumedDuringFetch.contains(card.id)) card,
                 ],
           [...delivered, ...pending],
+          flushed: flushed,
         );
         if (_interactionGeneration == generationAtFetch) {
           final pendingIds = pending.map((entry) => entry['card_id']).toSet();
@@ -1449,8 +1453,8 @@ class ReviewController extends ChangeNotifier {
         );
       }
     } finally {
-      if (identical(_deliveredDuringFetch, delivered)) {
-        _deliveredDuringFetch = null;
+      if (identical(_loadReceipts, delivered)) {
+        _loadReceipts = null;
       }
     }
   }
@@ -1567,11 +1571,54 @@ class ReviewController extends ChangeNotifier {
   static bool _isServerError(Object error) =>
       error is PostgrestException || error is AuthApiException;
 
+  // A slow due query can echo the exact pre-rating row, or the committed
+  // schedule even though it is not due yet. Only trust this load's receipt
+  // for the same question we actually showed. A changed schedule, revision
+  // or replacement belongs to the server. Never synthesize an omitted card.
+  ReviewCard? _afterFlush(ReviewCard card, Map<String, dynamic> receipt) {
+    final original = _ratedCards[card.id];
+    if (original == null ||
+        original.guid != card.guid ||
+        receipt['guid'] != card.guid ||
+        original.deckId != card.deckId ||
+        original.front != card.front ||
+        original.back != card.back ||
+        original.hasLatex != card.hasLatex ||
+        original.latexSvg != card.latexSvg ||
+        original.tags != card.tags ||
+        card.contentRevalidationPending) {
+      return card;
+    }
+    final reviewed = DateTime.tryParse('${receipt['last_review']}');
+    final due = DateTime.tryParse('${receipt['due']}');
+    if (reviewed == null || due == null) return card;
+    final echo =
+        card.lastReview == reviewed &&
+        card.due == due &&
+        card.state == receipt['state'];
+    final stale =
+        (card.lastReview?.isBefore(reviewed) ?? true) &&
+        card.lastReview == original.lastReview &&
+        card.due == original.due &&
+        card.state == original.state &&
+        card.stability == original.stability &&
+        card.difficulty == original.difficulty &&
+        card.reps == original.reps &&
+        card.lapses == original.lapses;
+    if (!echo && !stale) return card;
+    if (receipt['state'] == 1 || receipt['state'] == 3) {
+      return echo ? card : _scheduledCard(card, receipt);
+    }
+    return due.isAfter(clock()) ? null : card;
+  }
+
   // Overlay pending schedules by card ID unless a later review won.
   List<ReviewCard> _applyPendingSchedules(
     List<ReviewCard> cards,
-    List<Map<String, dynamic>> pending,
-  ) {
+    List<Map<String, dynamic>> pending, {
+    List<Map<String, dynamic>> flushed = const [],
+  }) {
+    final receipts = {for (final entry in flushed) entry['card_id']: entry};
     final latest = {for (final entry in pending) entry['card_id']: entry};
     final visible = <ReviewCard>[];
     final hidden = _hiddenCardIds;
@@ -1579,7 +1626,9 @@ class ReviewController extends ChangeNotifier {
       if (hidden.contains(card.id)) continue;
       final entry = latest[card.id];
       if (entry == null) {
-        visible.add(card);
+        final receipt = receipts[card.id];
+        final eligible = receipt == null ? card : _afterFlush(card, receipt);
+        if (eligible != null) visible.add(eligible);
         continue;
       }
       final reviewed = DateTime.tryParse('${entry['last_review']}');
@@ -4288,7 +4337,7 @@ class ReviewController extends ChangeNotifier {
       },
       reviewsChanged: () => RecallReadCache.of(api).reviewsChanged(),
       onReceipts: (acknowledged) {
-        _deliveredDuringFetch?.addAll(acknowledged);
+        _loadReceipts?.addAll(acknowledged);
         _dailyEventsRevision++;
         _mergeDailyEvents(acknowledged.map(DailyReviewEvent.fromPending));
       },

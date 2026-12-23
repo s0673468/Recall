@@ -10,6 +10,8 @@ import 'package:shared_preferences_platform_interface/types.dart';
 import 'package:health_anki_flutter/features/review/application/fsrs_engine.dart';
 import 'package:health_anki_flutter/features/review/application/review_controller.dart';
 import 'package:health_anki_flutter/features/review/data/local_review_store.dart';
+import 'package:health_anki_flutter/features/review/data/models.dart'
+    show ReviewCard;
 
 import 'support/recall_test_harness.dart';
 
@@ -51,10 +53,11 @@ bool _isQueue(String key) => key.contains('recall_snapshot_v1');
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  final now = DateTime.utc(2026, 10, 26, 12);
+  late DateTime now;
   late _Disk disk;
 
   setUp(() {
+    now = DateTime.utc(2026, 10, 26, 12);
     final previous = SharedPreferencesStorePlatform.instance;
     SharedPreferences.resetStatic();
     SharedPreferencesStorePlatform.instance = disk = _Disk();
@@ -377,6 +380,121 @@ void main() {
         await disk.setValue('String', entry.key, entry.value);
       }
     }
+
+    // A mature card graduates on Good. A new card would enter a timed
+    // learning step and never exercise the ordinary due queue.
+    Future<(ReviewController, FakeRecallApi)> matureSession({
+      int cards = 4,
+    }) async {
+      final api = FakeRecallApi([
+        for (var id = 1; id <= cards; id++)
+          testCard(
+            id: id,
+            state: 2,
+            stability: 4,
+            difficulty: 5,
+            reps: 3,
+            lastReview: now.subtract(const Duration(days: 5)),
+            due: now.subtract(const Duration(days: 1)),
+          ),
+      ]);
+      final controller = open(api);
+      await controller.load();
+      return (controller, api);
+    }
+
+    for (final oldRow in [false, true]) {
+      test(
+        'a flush cannot offer the same Good again, old row: $oldRow',
+        () async {
+          final (controller, api) = await matureSession();
+          await rate(controller);
+          api.deckCounts = {1: (due: 7, neu: 0)};
+          api.beforeQueue = () async {
+            if (oldRow) api.server.cards.remove(1);
+          };
+          await controller.refresh();
+          await controller.store.outbox();
+          expect(api.applied.map((e) => e['card_id']), [1]);
+          expect(controller.state.globalDueCount, 7);
+          expect(ahead(controller), [2, 3, 4]);
+          expect(ahead(await restart()), [2, 3, 4]);
+          // No receipt from this load may suppress a later independent read.
+          api.server.cards.remove(1);
+          await controller.refresh();
+          expect(ahead(controller), [1, 2, 3, 4]);
+        },
+      );
+    }
+
+    for (final change in [
+      'newer review',
+      'reschedule',
+      'revalidation',
+      'edit',
+      'replacement',
+      'due again',
+    ]) {
+      test('a flush respects a server $change', () async {
+        final (controller, api) = await matureSession();
+        await rate(controller);
+        api.beforeQueue = () async {
+          final row = api.server.cards[1]!;
+          switch (change) {
+            case 'newer review':
+              row.lastReview = now.add(const Duration(hours: 1));
+              now = row.due = now.add(const Duration(hours: 2));
+            case 'reschedule':
+              row.due = now;
+            case 'revalidation':
+              api.queue[0] = api.queue.first.asContentRevalidationPending();
+            case 'edit':
+            case 'replacement':
+              api.server.cards.remove(1);
+              api.queue[0] = ReviewCard.fromJson({
+                ...api.queue.first.toJson(),
+                if (change == 'edit') 'front': 'Revised',
+                if (change == 'replacement') 'guid': 'replacement',
+              });
+            case 'due again':
+              now = row.due!;
+          }
+        };
+        await controller.refresh();
+        await controller.store.outbox();
+        expect(ahead(controller), [1, 2, 3, 4]);
+        expect(ahead(await restart()), [1, 2, 3, 4]);
+        if (change == 'edit') {
+          expect(controller.state.current!.front, 'Revised');
+        }
+        if (change == 'revalidation') {
+          expect(controller.state.current!.contentRevalidationPending, isTrue);
+        }
+      });
+    }
+
+    test(
+      'a stale row after Again keeps the timed retry and its wake-up',
+      () async {
+        final (controller, api) = await matureSession(cards: 1);
+        await rate(controller, Rating.again);
+        final due = DateTime.parse(
+          (await controller.store.outbox()).single['due'],
+        );
+        api.beforeQueue = () async {
+          api.server.cards.remove(1);
+        };
+        await controller.refresh();
+        await controller.store.outbox();
+        expect(ahead(controller), isEmpty);
+        expect(ahead(await restart()), isEmpty);
+        now = due;
+        controller.addListener(() {});
+        expect(ahead(controller), [1]);
+        expect(controller.state.current!.due, due);
+        expect(ahead(await restart()), [1]);
+      },
+    );
 
     for (final withdraw in [false, true]) {
       test('a failed hidden-list save cannot reverse a delivered '
