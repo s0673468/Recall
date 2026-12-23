@@ -330,15 +330,6 @@ void main() {
       contains('plugins.add(house.style.HouseStylePlugin())'),
     );
     expect(mainActivitySource, isNot(contains('setOnExitAnimationListener')));
-    // A start from a reminder or the widget has no opening to wait for, and the
-    // launch picture would flash over the page.
-    expect(
-      mainActivitySource,
-      contains(
-        'intent?.action != Intent.ACTION_MAIN) {\n'
-        '            splashScreen.clearOnExitAnimationListener()',
-      ),
-    );
 
     final backgroundRegistrationBlock = section(
       'backgroundSyncChannel = MethodChannel('

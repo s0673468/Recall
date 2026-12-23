@@ -2,7 +2,6 @@ package com.german.health_anki_flutter
 
 import android.Manifest
 import android.content.Context
-import android.content.Intent
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
@@ -34,11 +33,6 @@ class MainActivity : FlutterActivity() {
         // to say that it has the focus. The page shows where the focus is.
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             findViewById<View>(FLUTTER_VIEW_ID)?.defaultFocusHighlightEnabled = false
-        }
-        // From a reminder or the widget the page is there at once. The opening's
-        // listener would let the launch picture flash over it on its way out.
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && intent?.action != Intent.ACTION_MAIN) {
-            splashScreen.clearOnExitAnimationListener()
         }
     }
 

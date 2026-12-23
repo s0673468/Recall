@@ -54,7 +54,7 @@ class TechnicalAssetManifestTests(unittest.TestCase):
         self.assertIn(sdk_test, manifest.split(b'dev_dependencies:', 1)[1])
         # What was approved before the family's kit moved to version 2.
         previous_kit = manifest.replace(
-            b'      ref: a6e0f00613f54b273f3f4b8cbad49ca63b20553f\n',
+            b'      ref: 30168c82c2ee667ab4dda52f13e554a04b98bcce\n',
             b'      ref: 08aa9eaa89a09012cb9ea1f12c31b99c3f73caf1\n', 1).replace(
             b'    # The code face. The others come with the kit.\n',
             b'    # Kept for the native benchmark and visual test fixtures.\n', 1)
@@ -85,7 +85,7 @@ class TechnicalAssetManifestTests(unittest.TestCase):
             b'  shared_preferences: ^2.5.5\n', 1)
         self.assertNotEqual(changed_runtime, manifest)
         changed_kit_ref = manifest.replace(
-            b'      ref: a6e0f00613f54b273f3f4b8cbad49ca63b20553f\n',
+            b'      ref: 30168c82c2ee667ab4dda52f13e554a04b98bcce\n',
             b'      ref: main\n', 1)
         self.assertNotEqual(changed_kit_ref, manifest)
         for unapproved in (previous_kit, before_media_search, previous, superseded, changed_dev,
