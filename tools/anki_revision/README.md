@@ -14,6 +14,68 @@ python3 skills/anki-revision/install.py
 python3 skills/anki-revision/install.py --check
 ```
 
+## Deletion review
+
+For any deletion, pass `--delete-review DIR` to both runs of `anki_apply.py`
+or `anki_restore_snapshot.py`. Omit it for other jobs. Supply the trusted review
+directory separately from the compiled job. Verify current consent to apply,
+the cloud mapping and an independent backup even with a matching receipt.
+
+### Weekly apply
+
+Supply the original `batch.json` (recall.card-review-batch/v1), `snapshot.json`
+and untouched `choices.json` (recall.preference-selections/v1). Never reformat,
+convert or regenerate an answer. The revise manifest pins the batch ID, source
+revision and raw answer SHA-256 in `selection_export_sha256`. Answers pin the
+raw batch bytes. The batch pins the sorted-key UTF-8 JSON of `snapshot.reviewed`.
+Every non-keep proposal needs an action-specific answer. Only literal `delete`
+on a delete proposal counts. Its proposal ID, cloud note ID, GUID, local note
+and original text must agree. The cloud card ID is independent of Anki's card
+ID. Require the exporter's JSON boolean `local_matches: true`, one matching
+live cloud card and one matching live local card. A failed flags read, missing
+joins, stale flags or conflicting identities stop the whole job. A flag only
+explains why the card is hidden during study. The snapshot and batch must agree
+on flags and hidden IDs. Flag identifiers must be unique and point to the
+reviewed cloud card. If the exporter includes a local Anki card ID in
+`reviewed[].local_cid`, it must still match. Older exports omit it. These
+cannot distinguish a regenerated local card under the same unchanged note
+before the dry run. Check the local card separately in that case. The dry-run
+receipt pins the collection and evidence locations as well as the data.
+Even on a hidden card, only the answer to that specific
+deletion proposal counts. Weekly evidence cannot authorize a snapshot restore.
+
+Before running either step, confirm the owner has also authorized applying this
+batch. The writer can verify consistency of the files but cannot authenticate
+the person who supplied them. Use the untouched export used to compile the job.
+An answer saved again with different spacing will have a different digest.
+
+### Manual apply and restore
+
+For a non-weekly apply, explicitly set `delete_review_kind` to `manual` in the
+manifest. Weekly jobs cannot fall back to this format. Restore only accepts
+the restore operation. Supply these two unchanged UTF-8 files.
+
+- `batch.json` has exactly `schema` (`recall.delete-batch/v1`), `operation`
+  (`apply` or `restore`), a unique string `batch_id` and a `cards` list.
+  Each entry has unique string `card_id` and `guid`, positive integer Anki
+  `nid` and `cid`, and unique `cloud_note_id` (string or positive integer).
+  Include the original exact `front` and `back` for every deletion candidate.
+- `choices.json` has exactly `batch_id`, `batch_content_sha256` (lowercase
+  SHA-256 of the batch bytes) and `choices` mapping every card ID to its
+  answer. Only literal `delete` approves removal. The entire set must match.
+- For apply, copy both batch fields and `choices_sha256` (hash of the answer
+  bytes) into the job manifest. Each delete record needs matching `nid`,
+  `guid`, `cloud_note_id` and empty `cards`. Restore derives targets from
+  its snapshot plan. Both reject changed text and multi-card notes.
+
+The operator verifies authorship, current approval and cloud identity separately.
+Hashes bind files to receipts and cannot authenticate a user. Preserve the
+`.recall-delete-*` reservations beside the collection and in the independent
+evidence folder across recovery. Both folders must be writable for apply.
+Restoring both from older copies also restores the old reservations. Check the
+independent history before proceeding with a restored collection. A failed
+write can consume a batch. Reconcile it and obtain fresh approval before retrying.
+
 ## Guarded content apply
 
 Every future `edit` or `split` record declares `revision_kind` as `wording` or

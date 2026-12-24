@@ -118,6 +118,7 @@ Each batch has its own folder, `$REVIEW/runs/<date>/`:
    Anki and the cloud before the first window is set. Don't guess it.
 4. **The weekly task** still points to the missing folder. Pause it, or point it
    here once 1 to 3 are done.
-5. **A lock, not only a rule.** `anki_apply.py` can't tell whether German
-   approved a deletion. It should refuse any deletion that isn't in his choices
-   file. That is a small code change with its own check.
+5. **Check the exporter.** Match the [deletion review contract](../tools/anki_revision/README.md#deletion-review)
+   before showing a batch. Pass the original batch, snapshot and untouched choices together with
+   `--delete-review` for both dry run and apply. Never convert old answers
+   into approvals for a new file.
