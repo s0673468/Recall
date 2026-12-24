@@ -39,6 +39,7 @@ class PageTurn extends StatefulWidget {
     required this.child,
     this.turning = Turning.on,
     this.facing = false,
+    this.wait = Duration.zero,
   });
 
   /// A new key turns the page. The same key only updates it.
@@ -49,6 +50,9 @@ class PageTurn extends StatefulWidget {
   /// Whether [child] is two pages side by side. The sheet then turns over the
   /// fold between them, with the next page on its back.
   final bool facing;
+
+  /// How long the page lies there first, for a menu to get out of the way.
+  final Duration wait;
 
   static const duration = Duration(milliseconds: 440);
 
@@ -87,7 +91,11 @@ class _PageTurnState extends State<PageTurn>
       scale: _scale,
       turning: widget.turning,
       facing: widget.facing && old.facing,
+      hold:
+          widget.wait.inMicroseconds /
+          (widget.wait + PageTurn.duration).inMicroseconds,
     );
+    _motion.duration = widget.wait + PageTurn.duration;
     _motion.forward(from: 0);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted && pictures == _pictures) pictures.after = _photograph();
@@ -157,12 +165,16 @@ class _Pictures {
     required this.scale,
     required this.turning,
     required this.facing,
+    required this.hold,
   });
 
   final ui.Image before;
   final double scale;
   final Turning turning;
   final bool facing;
+
+  /// The part of the motion in which nothing moves yet.
+  final double hold;
 
   /// There from the second frame on; until then nothing of it is in sight.
   ui.Image? after;
@@ -183,7 +195,11 @@ class _TurnPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final _Pictures(:before, :after, :scale, :turning, :facing) = pictures;
-    final t = PageTurn.curve.transform(motion.value);
+    final t = Interval(
+      pictures.hold,
+      1,
+      curve: PageTurn.curve,
+    ).transform(motion.value);
     final all = Offset.zero & size;
     void still(Rect part) => drawPart(canvas, before, part, part, scale);
 

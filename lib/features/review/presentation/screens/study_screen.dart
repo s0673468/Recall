@@ -402,6 +402,10 @@ class _StudyScreenState extends State<StudyScreen> {
                         pageKey: turn,
                         turning: turning,
                         facing: spread,
+                        // He sees it go once the menu is off the page.
+                        wait: turning == Turning.lift
+                            ? const Duration(milliseconds: 220)
+                            : Duration.zero,
                         child: page,
                       ),
                       foot: [if (notice != null) _Notice(notice), ?pad],
