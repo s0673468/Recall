@@ -16,8 +16,18 @@ Recall's own:
 - **Two pages when there is room.** On the unfolded phone and a laptop the
   question lies left and its answer or explainer right. Folding or resizing
   keeps the card, the search and the scroll.
-- **The end of a session is a page with a sentence**, not a score.
-- **Stats answer one question:** is more of it staying with him?
+- **Pages are paper.** A rated card turns over to the left; one he missed turns
+  over to the right, among the pages to come; Undo brings the last one back.
+  With two pages the sheet turns over the fold with the next question on its
+  back. The answer unfolds from a crease. The next page is always live from the
+  first frame; what moves over it is a picture (`leaf.dart`, `page_turn.dart`).
+- **The end of a session is a page with a sentence**, not a score. A drawing
+  closes it, one line by two pendulums, different every day.
+- **Read lies open** at the explainer he most likely wants, and every explainer
+  opened there ends with the next one.
+- **Stats answer one question:** is more of it staying with him? The
+  number, a hundred cards and the line are one picture: a finger on the line
+  moves all three.
 - **Card face.** Keep cloze, math, images, and the distinction between the
   answer and its supporting text. Never change the content to fit the design.
 

@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:health_anki_flutter/features/review/presentation/widgets/memory_chart.dart';
+import 'package:health_anki_flutter/core/widgets/book/tailpiece.dart';
+import 'package:health_anki_flutter/theme/recall_palette.dart';
 import 'package:house_style/house_style.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' show PostgrestException;
 
@@ -63,6 +66,14 @@ void main() {
           await look.tap('Show answer');
         }
         await look.shot('10-answer-code');
+        for (final name in const ['cloze', 'bits']) {
+          await look.tap('Good');
+          if (name == 'cloze') await look.tap('Show answer');
+          if (name == 'cloze') await look.tap('Good');
+          await look.shot('10-$name-question');
+          await look.tap('Show answer');
+          await look.shot('10-$name-answer');
+        }
         await look.tap(find.byTooltip('More options'));
         await look.shot('11-menu');
         await look.close();
@@ -131,11 +142,58 @@ void main() {
         then: .4,
       );
       await press('Good', then: .6);
+      await press('Undo', then: .6);
       await press('Stats', then: 1);
       look.write('film-${device.name}.txt', '${film.join('\n')}\n');
       await look.close();
     });
   }
+
+  testWidgets('drawings', (tester) async {
+    // Thirty days of drawings on one sheet.
+    tester.view.physicalSize = const Size(1500, 1250);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final sheet = GlobalKey();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: RepaintBoundary(
+          key: sheet,
+          child: ColoredBox(
+            color: RecallPalette.night.page,
+            child: Wrap(
+              children: [
+                for (var day = 0; day < 30; day++)
+                  Padding(
+                    padding: const EdgeInsets.all(20),
+                    child: Tailpiece(
+                      day: DateTime.utc(2026, 12, 24 + day, 3),
+                      size: 208,
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump(const Duration(seconds: 4));
+    await savePicture(tester, sheet, 'drawings');
+  });
+
+  testWidgets('ending', (tester) async {
+    final look = Look(tester, cover, prefix: 'ending-');
+    Tailpiece.resetForTest();
+    await look.open(due: 1);
+    await look.tap('Show answer');
+    await tester.tap(find.text('Good'));
+    await look.load();
+    for (var i = 0; i < 40; i++) {
+      await look.shot('f${i.toString().padLeft(3, '0')}');
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    await look.close();
+  });
 
   testWidgets('big text', (tester) async {
     final look = Look(tester, cover, prefix: 'big-');
@@ -198,6 +256,13 @@ void main() {
         FocusManager.instance.primaryFocus?.unfocus();
         await look.tap('Stats');
         await look.shot('04-stats');
+        final line = await tester.startGesture(
+          tester.getCenter(find.byType(MemoryChart)),
+        );
+        await look.settle();
+        await look.shot('04b-stats-touched');
+        await line.up();
+        await look.settle();
         await look.tap(find.byTooltip('Settings').hitTestable());
         await look.shot('05-settings');
         await look.tap(find.byKey(const Key('recall_page_back')));

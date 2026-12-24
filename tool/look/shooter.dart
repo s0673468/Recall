@@ -90,6 +90,16 @@ Future<void> loadLookFonts() async {
   }
 }
 
+Future<void> savePicture(WidgetTester tester, GlobalKey key, String name) =>
+    tester.runAsync(() async {
+      final sheet =
+          key.currentContext!.findRenderObject()! as RenderRepaintBoundary;
+      final image = await sheet.toImage();
+      final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
+      image.dispose();
+      File('$_out/$name.png').writeAsBytesSync(bytes!.buffer.asUint8List());
+    });
+
 class Look {
   final WidgetTester tester;
   final Device device;
@@ -133,7 +143,9 @@ class Look {
     tester.platformDispatcher.textScaleFactorTestValue = textScale;
     addTearDown(tester.view.reset);
     addTearDown(tester.platformDispatcher.clearAllTestValues);
-    final at = now ?? DateTime.utc(2026, 12, 22, 21, 40);
+    // Today, because what he missed is kept by the real clock.
+    final today = DateTime.now();
+    final at = now ?? DateTime.utc(today.year, today.month, today.day, 21, 40);
     deps = await createSanitizedAcceptanceDependencies(
       scenario: scenario,
       now: at,
