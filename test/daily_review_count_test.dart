@@ -501,8 +501,13 @@ void main() {
       ),
     );
     expect(find.text(StudyDay.resetDescription), findsNothing);
-    await tester.ensureVisible(find.text('Scheduler details'));
-    await tester.tap(find.text('Scheduler details'));
+    final schedule = find.text('How your schedule works');
+    await tester.scrollUntilVisible(
+      schedule,
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.tap(schedule);
     await tester.pumpAndSettle();
     expect(find.text(StudyDay.resetDescription), findsOneWidget);
     await tester.pumpWidget(const SizedBox());

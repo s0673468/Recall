@@ -13,11 +13,13 @@ typedef PracticeTopic = ({
   List<ReviewCard> cards,
 });
 
-/// The last rating can still be held locally for Undo on the finish screen.
+/// Cards he keeps missing, per topic, weakest topic first. [nodeId] asks for
+/// one topic only. The last rating can still be held locally for Undo.
 Future<List<PracticeTopic>> loadPractice({
   required RecallApi api,
   required ReviewController controller,
   required DateTime now,
+  String? nodeId,
 }) async {
   final service = StatsService(api);
   final (pending, log, tags, nodes, pages) = await (
@@ -64,7 +66,10 @@ Future<List<PracticeTopic>> loadPractice({
   };
   final candidates = {
     for (final node in ranked)
-      if (node.againCount >= 2 && byNode.containsKey(node.nodeId)) node.nodeId,
+      if (node.againCount >= 2 &&
+          (nodeId == null || node.nodeId == nodeId) &&
+          byNode.containsKey(node.nodeId))
+        node.nodeId,
   };
   if (candidates.isEmpty) return [];
   final misses = <String, Map<int, Set<DateTime>>>{};
@@ -90,9 +95,21 @@ Future<List<PracticeTopic>> loadPractice({
         deck.deckId,
   };
   final excluded = {...hidden, ...controller.hiddenCardIds};
+  // A card still to come today must not show its answer here first.
+  final next = {for (final card in state.queue.skip(state.index)) card.id};
+  final today = StudyDay.start(now);
+  final done = {
+    for (final review in history)
+      if (!review.at.isBefore(today)) review.cardId,
+  };
+  bool stillToCome(ReviewCard card) =>
+      next.contains(card.id) ||
+      (!done.contains(card.id) && (card.due?.isBefore(end) ?? false));
   final available = {
     for (final card in cards)
-      if (!excluded.contains(card.id) && allowed.contains(card.deckId))
+      if (!excluded.contains(card.id) &&
+          allowed.contains(card.deckId) &&
+          !stillToCome(card))
         card.id: card,
   };
   final choices = <PracticeTopic>[];

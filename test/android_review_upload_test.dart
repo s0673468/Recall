@@ -497,7 +497,10 @@ void main() {
 
       expect(controller.state.reviewedThisSession, 1);
       expect(controller.canUndo, false);
-      expect(controller.flagNotice, 'Synced reviews cannot be undone');
+      expect(
+        controller.flagNotice,
+        'That rating is already sent, so it can’t be undone.',
+      );
       expect(rpc.reps, {1: 1});
       expect(await store.outbox(), isEmpty);
     },

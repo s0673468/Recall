@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:ui' show Tristate;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -50,12 +51,7 @@ void main() {
   setUpAll(() async {
     if (output == null) return;
     await (FontLoader('packages/house_style/${HsType.family}')
-          ..addFont(
-            rootBundle.load('packages/house_style/fonts/DMSans-Regular.ttf'),
-          )
-          ..addFont(
-            rootBundle.load('packages/house_style/fonts/DMSans-SemiBold.ttf'),
-          ))
+          ..addFont(rootBundle.load('packages/house_style/fonts/DMSans.ttf')))
         .load();
     await (FontLoader(
       'MaterialIcons',
@@ -142,16 +138,22 @@ void main() {
 
   void controls(WidgetTester tester, bool enabled, {String flag = 'Flag'}) {
     for (final label in ['Helpful', flag]) {
-      final button = find.ancestor(
-        of: find.text(label),
-        matching: find.byWidgetPredicate((w) => w is TextButton),
+      final word = find.widgetWithText(HouseChoiceChip, label);
+      expect(tester.widget<HouseChoiceChip>(word).onTap != null, enabled);
+      // Said to a screen reader too, not only shown.
+      expect(
+        tester.getSemantics(word).flagsCollection.isEnabled,
+        enabled ? Tristate.isTrue : Tristate.isFalse,
+        reason: label,
       );
-      expect(tester.widget<TextButton>(button).enabled, enabled, reason: label);
     }
     expect(find.text('Check feedback again'), findsNothing);
   }
 
   Future<void> tap(WidgetTester tester, String label) async {
+    // With large text the choices can open behind the key at the foot.
+    await tester.ensureVisible(find.text(label));
+    await tester.pumpAndSettle();
     await tester.tap(find.text(label));
     await tester.pumpAndSettle();
   }
@@ -242,8 +244,9 @@ void main() {
           .byType(Text)
           .evaluate()
           .map((e) => (e.widget as Text).data)
-          .whereType<String>(),
-      unorderedEquals(['Read', 'Invented topic', 'Helpful', 'Flag']),
+          .whereType<String>()
+          .toSet(), // the title is also in the head, once it scrolls away
+      {'Invented topic', 'Helpful', 'Flag'},
     );
   });
 

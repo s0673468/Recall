@@ -14,25 +14,19 @@ study settings. It does not import a second copy of your collection.
 
 ## Browser layout and features
 
-Wide browser windows use side navigation for Study, Decks, Stats, and Read,
-with a direct Settings action. Narrow windows keep the mobile bottom tabs.
-Resizing preserves the selected tab, search, scroll, and study session.
-The website uses the current quiet Android design: flat charcoal surfaces,
-warm text and a subdued yellow accent from the shared theme.
+The words Study, Read and Stats run down the left side of a wide window and
+along the bottom of a narrow one. Settings and the decks are behind "…".
+The website looks like the Android app: one design, dark only. See
+[the design language](docs/design-language.md).
 
-Study on desktop is a workspace rather than a stretched phone screen. A
-bounded card and its reveal/rating controls sit on the left; connected concepts,
-recent reading and the searchable library sit on the right. Opening a primer
-keeps it in that reading pane while the card remains available. The two areas
-scroll independently. The companion appears when there is at least 1000 pixels
-of content width; narrower windows and large text retain the mobile Study view
-and Read tab. Card reveal, reading search and navigation survive resizing.
+A window from 680 pixels wide shows two pages: the question left, its answer or
+explainer right. The two scroll on their own. Narrower windows and large text
+show one page. The card, the search and the place survive resizing.
 
-The website includes reviewing and interval previews, undo, card flags and
-one-tap hiding, automatic and manual deck selection, statistics and forecasts,
-concept primers, recent reading and weekly chat pages, and scheduling settings.
-Space reveals an answer; keys 1–4 rate it after reveal. Settings and reading
-pages remain accessible with the keyboard.
+The website does everything the phone app does on the page: reviewing, undo,
+marking a card, choosing a deck, reading, search, Stats and Settings. Space
+shows the answer; keys 1–4 rate it once it shows; U or Ctrl+Z undoes. Every page
+is reachable with the keyboard.
 
 Native daily reminder notifications, home-screen widgets, secure OS storage,
 and haptics are device integrations. They remain available in the Android/iOS

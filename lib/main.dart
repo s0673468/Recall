@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:house_style/house_style.dart';
 
 import 'app/recall_app.dart';
 import 'core/background/android_reminder_proof.dart';
@@ -8,33 +9,24 @@ import 'core/config/recall_config.dart';
 import 'core/diagnostics/operational_diagnostics.dart';
 import 'core/diagnostics/operational_diagnostics_export.dart';
 import 'core/diagnostics/recall_error_handlers.dart';
-import 'features/review/presentation/widgets/card_face.dart';
+import 'theme/recall_type.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
-  SystemChrome.setSystemUIOverlayStyle(
-    const SystemUiOverlayStyle(
-      statusBarColor: Colors.transparent,
-      statusBarIconBrightness: Brightness.light,
-      statusBarBrightness: Brightness.dark,
-      systemNavigationBarColor: Colors.transparent,
-      systemNavigationBarDividerColor: Colors.transparent,
-      systemNavigationBarIconBrightness: Brightness.light,
-      systemStatusBarContrastEnforced: false,
-      systemNavigationBarContrastEnforced: false,
-    ),
-  );
+  SystemChrome.setSystemUIOverlayStyle(houseSystemBars);
 
-  final diagnostics = await OperationalDiagnostics.create(
-    exporter: const MethodChannelOperationalEventExporter(),
-  );
+  // Nothing here waits for anything else, so a cold start waits only once.
+  final (diagnostics, _, _) = await (
+    OperationalDiagnostics.create(
+      exporter: const MethodChannelOperationalEventExporter(),
+    ),
+    SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge),
+    loadRecallFonts(),
+  ).wait;
   RecallDiagnostics.install(diagnostics);
   installRecallErrorHandlers(diagnostics);
 
-  await loadRecallGreekMathFont();
-
-  runApp(const RecallBootstrapApp());
+  runRecall();
 }
 
 /// WorkManager starts this entrypoint in a headless Android Flutter engine.

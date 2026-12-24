@@ -52,7 +52,15 @@ class TechnicalAssetManifestTests(unittest.TestCase):
         manifest = (SCRIPT.parent.parent / 'pubspec.yaml').read_bytes()
         sdk_test = b'  integration_test:\n    sdk: flutter\n'
         self.assertIn(sdk_test, manifest.split(b'dev_dependencies:', 1)[1])
-        before_media_search = manifest.replace(b'  unorm_dart: 0.3.2\n', b'', 1)
+        # What was approved before the family's kit moved to version 2.
+        previous_kit = manifest.replace(
+            b'      ref: 30168c82c2ee667ab4dda52f13e554a04b98bcce\n',
+            b'      ref: 08aa9eaa89a09012cb9ea1f12c31b99c3f73caf1\n', 1).replace(
+            b'    # The code face. The others come with the kit.\n',
+            b'    # Kept for the native benchmark and visual test fixtures.\n', 1)
+        self.assertEqual(consumer.pubspec_pin_sha(previous_kit),
+                         '15674fe41de9fa28a3baecfc45af6f3f1b39ceb0db36d9716f75725d976377d5')
+        before_media_search = previous_kit.replace(b'  unorm_dart: 0.3.2\n', b'', 1)
         self.assertEqual(consumer.pubspec_pin_sha(before_media_search),
                          'b46773a3cd45292b1a72f2c08746be78cf986c188a225cc8ef3441cafeb5e854')
         runtime, dev = before_media_search.split(b'dev_dependencies:', 1)
@@ -77,10 +85,10 @@ class TechnicalAssetManifestTests(unittest.TestCase):
             b'  shared_preferences: ^2.5.5\n', 1)
         self.assertNotEqual(changed_runtime, manifest)
         changed_kit_ref = manifest.replace(
-            b'      ref: 08aa9eaa89a09012cb9ea1f12c31b99c3f73caf1\n',
+            b'      ref: 30168c82c2ee667ab4dda52f13e554a04b98bcce\n',
             b'      ref: main\n', 1)
         self.assertNotEqual(changed_kit_ref, manifest)
-        for unapproved in (before_media_search, previous, superseded, changed_dev,
+        for unapproved in (previous_kit, before_media_search, previous, superseded, changed_dev,
                            changed_runtime, changed_kit_ref):
             with self.subTest(pin=consumer.pubspec_pin_sha(unapproved)):
                 with self.assertRaises(consumer.Refused) as caught:

@@ -453,7 +453,7 @@ void main() {
             await controller.syncPending();
           }
           await tester.pumpAndSettle();
-          expect(find.text('All caught up'), findsOneWidget);
+          expect(find.text('Done for today.'), findsOneWidget);
           if (extra) {
             api.queue.removeLast();
             await controller.refresh();
@@ -461,7 +461,7 @@ void main() {
             await controller.keepGoing();
           }
           await tester.pumpAndSettle();
-          expect(find.text('All caught up'), findsOneWidget);
+          expect(find.text('Done for today.'), findsOneWidget);
           await tester.pump(
             due.difference(now()) - const Duration(milliseconds: 1),
           );

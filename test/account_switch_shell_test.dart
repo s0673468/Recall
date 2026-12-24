@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:house_style/house_style.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -21,6 +20,7 @@ import 'package:health_anki_flutter/features/settings/application/recall_prefs_c
 import 'package:health_anki_flutter/navigation/app_shell.dart';
 
 import 'support/recall_test_harness.dart';
+import 'support/study_page.dart';
 
 class _OwnerApi extends FakeRecallApi {
   final auth = StreamController<AuthState>.broadcast(sync: true);
@@ -118,11 +118,7 @@ void main() {
       for (var i = 0; i < 10; i++) {
         await tester.pump(const Duration(milliseconds: 50));
       }
-      Finder destination(String label) => find.descendant(
-        of: find.byType(HouseBottomBar),
-        matching: find.text(label),
-      );
-      await tester.tap(destination('Stats'));
+      await tester.tap(placeWord('Stats'));
       await tester.pump(const Duration(milliseconds: 250));
       final previousStats = tester.state<StatsScreenState>(
         find.byType(StatsScreen),
@@ -159,7 +155,7 @@ void main() {
       }
       expect(api.pageOwners, containsAll(['A', 'B']));
       api.ownerAGate?.complete();
-      await tester.tap(destination('Read'));
+      await tester.tap(placeWord('Read'));
       await tester.pumpAndSettle();
       expect(find.text('Account B primer'), findsNothing);
       await tester.enterText(

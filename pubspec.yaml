@@ -1,7 +1,7 @@
 name: health_anki_flutter
 description: "Recall — cross-device spaced-repetition review for German's Anki collection."
 publish_to: 'none'
-version: 1.2.5+2035
+version: 1.3.2+2038
 
 environment:
   sdk: ^3.11.0
@@ -17,7 +17,7 @@ dependencies:
     git:
       url: https://github.com/s0673468/house-style.git
       path: flutter
-      ref: 08aa9eaa89a09012cb9ea1f12c31b99c3f73caf1
+      ref: 30168c82c2ee667ab4dda52f13e554a04b98bcce
   intl: ^0.20.2
   shared_preferences: ^2.5.4
   shared_preferences_platform_interface: ^2.4.2
@@ -44,5 +44,5 @@ dev_dependencies:
 flutter:
   uses-material-design: true
   assets:
-    # Kept for the native benchmark and visual test fixtures.
+    # The code face. The others come with the kit.
     - assets/fonts/

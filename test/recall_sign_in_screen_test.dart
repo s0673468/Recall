@@ -6,6 +6,10 @@ import 'package:health_anki_flutter/features/auth/presentation/recall_sign_in_sc
 import 'package:health_anki_flutter/features/review/application/review_controller.dart';
 import 'package:health_anki_flutter/features/review/application/review_state.dart';
 import 'package:house_style/house_style.dart';
+import 'package:health_anki_flutter/theme/recall_palette.dart';
+import 'package:health_anki_flutter/theme/recall_theme.dart';
+
+import 'support/study_page.dart';
 
 class _RecordingController extends ChangeNotifier implements ReviewController {
   final submissions = <({String email, String password})>[];
@@ -35,7 +39,7 @@ class _RecordingController extends ChangeNotifier implements ReviewController {
 
 final _emailField = find.byKey(const Key('recall_sign_in_email'));
 final _passwordField = find.byKey(const Key('recall_sign_in_password'));
-final _signInButton = find.widgetWithText(FilledButton, 'Sign in');
+final _signInButton = studyKey('Sign in');
 
 Future<_RecordingController> _pumpSignIn(WidgetTester tester) async {
   final controller = _RecordingController();
@@ -46,7 +50,7 @@ Future<_RecordingController> _pumpSignIn(WidgetTester tester) async {
   addTearDown(tester.view.resetDevicePixelRatio);
   await tester.pumpWidget(
     MaterialApp(
-      theme: buildHouseTheme(),
+      theme: buildRecallTheme(RecallPalette.night),
       debugShowCheckedModeBanner: false,
       builder: (context, child) => MediaQuery(
         data: MediaQuery.of(
@@ -66,6 +70,8 @@ Future<void> _submitFromKeyboard(WidgetTester tester) async {
 }
 
 void main() {
+  setUpAll(loadStudyFonts);
+
   for (final (email, password, message) in [
     ('', '', 'Enter your email and password.'),
     ('   ', 'local-only', 'Enter your email.'),
@@ -85,8 +91,8 @@ void main() {
       }
       await tester.pumpAndSettle();
 
-      final banner = find.byType(HouseStatusBanner);
-      expect(find.text(message), findsOneWidget);
+      final banner = find.text(message);
+      expect(banner, findsOneWidget);
       expect(controller.submissions, isEmpty);
       expect(
         tester
@@ -128,7 +134,9 @@ void main() {
           } else {
             await tester.tap(_signInButton);
           }
-          await tester.pumpAndSettle();
+          // Not until all is still: the dot breathes while he waits.
+          await tester.pump();
+          await tester.pump(const Duration(seconds: 1));
         }
 
         for (final control in [_emailField, _passwordField, _signInButton]) {
@@ -141,12 +149,13 @@ void main() {
         await submit();
         expect(controller.submissions, [(email: email, password: password)]);
 
-        final loadingButton = find.widgetWithText(FilledButton, 'Signing in…');
-        expect(tester.widget<FilledButton>(loadingButton).onPressed, isNull);
+        final loadingButton = studyKey('Signing in…');
+        expect(tester.widget<HouseMainButton>(loadingButton).onPressed, isNull);
         await tester.tap(loadingButton);
         await _submitFromKeyboard(tester);
-        await tester.pumpAndSettle();
+        await tester.pump(const Duration(seconds: 1));
         expect(controller.submissions, hasLength(1));
+        expect(find.semantics.byLabel('Recall, working'), findsOne);
 
         controller.failSignIn('Wrong email or password.');
         await tester.pumpAndSettle();
@@ -162,7 +171,7 @@ void main() {
         await tester.enterText(_passwordField, replacementPassword);
         await tester.pumpAndSettle();
         expect(authError, findsNothing, reason: 'The previous error is stale.');
-        expect(find.byType(HouseStatusBanner), findsNothing);
+        expect(find.text('Enter your password.'), findsNothing);
         expect(controller.submissions, hasLength(1));
 
         await submit();
@@ -179,57 +188,32 @@ void main() {
     );
   }
 
-  testWidgets(
-    'no error leaves no empty band; errors still show and stay capped',
-    (tester) async {
-      final controller = await _pumpSignIn(tester);
-      final panel = find.byType(HousePanel);
-      double gapBelowButton() =>
-          tester.getRect(panel).bottom - tester.getRect(_signInButton).bottom;
+  testWidgets('a long error can be read in full and never moves the key', (
+    tester,
+  ) async {
+    final controller = await _pumpSignIn(tester);
+    final key = tester.getRect(_signInButton);
+    // Where the main button is on every screen.
+    expect(key.bottom, 780 - 100);
 
-      // Only the panel's own padding sits under the button when all is well.
-      expect(gapBelowButton(), lessThanOrEqualTo(HsSpace.panelPadding + 1));
+    await tester.enterText(_emailField, 'learner@example.invalid');
+    await tester.enterText(_passwordField, 'local only');
+    await tester.tap(_signInButton);
+    await tester.pump(const Duration(seconds: 1));
+    final message = 'Synthetic sign-in failure. ' * 12;
+    controller.failSignIn(message);
+    await tester.pumpAndSettle();
+    expect(tester.getRect(_signInButton), key);
 
-      await tester.tap(_signInButton);
-      await tester.pumpAndSettle();
-      final banner = find.byType(HouseStatusBanner);
-      final errorArea = find
-          .ancestor(of: banner, matching: find.byType(SingleChildScrollView))
-          .first;
-      expect(banner, findsOneWidget);
-      // The error area sits inside the card, below the button, and shows the
-      // start of the message (test glyphs are wide, so it may need to scroll).
-      expect(
-        tester.getRect(errorArea).top,
-        greaterThanOrEqualTo(tester.getRect(_signInButton).bottom),
-      );
-      expect(
-        tester.getRect(errorArea).bottom,
-        lessThanOrEqualTo(tester.getRect(panel).bottom - HsSpace.panelPadding),
-      );
-      expect(
-        tester.getRect(banner).top,
-        lessThan(tester.getRect(errorArea).bottom - HsSpace.relatedLines),
-      );
-      expect(gapBelowButton(), greaterThan(HsSpace.panelPadding));
-
-      await tester.enterText(_emailField, 'learner@example.invalid');
-      await tester.pumpAndSettle();
-      expect(banner, findsNothing);
-      expect(gapBelowButton(), lessThanOrEqualTo(HsSpace.panelPadding + 1));
-
-      // A long server error scrolls inside its capped area at 2x text.
-      await tester.enterText(_passwordField, 'local only');
-      await tester.tap(_signInButton);
-      await tester.pumpAndSettle();
-      controller.failSignIn('Synthetic sign-in failure. ' * 12);
-      await tester.pumpAndSettle();
-      expect(
-        tester.getSize(errorArea).height,
-        lessThan(tester.getSize(banner).height),
-      );
-      expect(tester.takeException(), isNull);
-      await tester.pumpWidget(const SizedBox.shrink());
-    },
-  );
+    final error = find.text(message);
+    final page = find
+        .ancestor(of: error, matching: find.byType(Scrollable))
+        .last;
+    final position = tester.state<ScrollableState>(page).position;
+    position.jumpTo(position.maxScrollExtent);
+    await tester.pumpAndSettle();
+    expect(tester.getRect(error).bottom, lessThanOrEqualTo(key.top));
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
 }

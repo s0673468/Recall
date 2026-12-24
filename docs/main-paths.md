@@ -10,12 +10,12 @@ This short run replaces a builder choosing a fresh list of UI tests each time.
 | Path | Expected result |
 |---|---|
 | Open the app | The invented deck and front of a card appear. |
-| Reveal and rate | The answer appears; Good advances once and updates the saved count. |
+| Reveal and rate | The answer appears; Good advances once. No count of the day shows. |
 | Review offline, then Undo | One pending review is saved; Undo restores the card and count. |
-| Flag a card | The fixture records one flag with the selected reason. |
-| Search Decks | The opt-in fixture deck appears in search. |
-| Open Stats and Read | Counts, forecast and concept search use the invented collection. |
-| Open Settings | Scheduling and per-deck controls remain reachable. |
+| Something's wrong with it | The fixture records one flag with the selected reason. |
+| Choose a deck | The manual fixture deck appears in search, among those he picks himself. |
+| Open Stats and Read | The number, its line, what to read again and the search use the invented collection. |
+| Open Settings | New cards by deck, the reminder and Sign out remain reachable. |
 
 There is no card-authoring flow in this app: Desktop Anki authors content. The
 run never creates or edits German's cards to imitate an unsupported Add action.

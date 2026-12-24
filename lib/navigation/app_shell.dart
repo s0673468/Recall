@@ -1,26 +1,24 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
-import 'package:house_style/house_style.dart';
 import 'package:flutter/services.dart' show SystemUiOverlayStyle;
+import 'package:house_style/house_style.dart';
 
 import '../core/diagnostics/operational_diagnostics.dart';
 import '../core/platform/recall_platform.dart';
+import '../core/widgets/frame/app_frame.dart';
 import '../features/review/application/review_controller.dart';
 import '../features/reminders/application/study_reminder_controller.dart';
 import '../features/review/data/recall_api.dart';
-import '../features/review/presentation/screens/card_search_screen.dart';
 import '../features/review/presentation/screens/decks_screen.dart';
 import '../features/review/presentation/screens/read_screen.dart';
 import '../features/review/presentation/screens/stats_screen.dart';
 import '../features/review/presentation/screens/study_screen.dart';
+import '../features/review/presentation/widgets/recall_head.dart';
 import '../features/settings/application/recall_prefs_controller.dart';
 import '../features/settings/presentation/screens/settings_screen.dart';
-import '../theme/ui_tokens.dart';
 import 'recall_deep_links.dart';
 import 'recall_page_route.dart';
-import 'desktop_study_workspace.dart';
 
 export 'recall_page_route.dart' show buildRecallPageRoute;
 
@@ -55,14 +53,12 @@ class AppShell extends StatefulWidget {
 }
 
 class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
-  final _decksKey = GlobalKey<DecksScreenState>();
   final _statsKey = GlobalKey<StatsScreenState>();
   final _readKey = GlobalKey<ReadScreenState>();
   int _index = 0;
   late final bool _nativeIos = widget.nativeIos ?? recallRunsAsNativeIos();
   late final bool _nativeAndroid =
       widget.nativeAndroid ?? recallRunsAsNativeAndroid();
-  late final bool _isWeb = widget.isWeb ?? kIsWeb;
   late final RecallDeepLinkController _deepLinks;
 
   @override
@@ -131,20 +127,6 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
         .ignore();
   }
 
-  void _openCardSearch() {
-    final controller = widget.controller;
-    final ownerId = controller.currentUser?.id;
-    if (ownerId == null) return;
-    Navigator.of(context).push(
-      buildRecallPageRoute<void>(
-        nativeIos: _nativeIos,
-        keyboardOutline: false,
-        builder: (_) =>
-            CardSearchScreen(controller: controller, ownerId: ownerId),
-      ),
-    );
-  }
-
   void _openSettings() {
     final ownerId = widget.controller.currentUser?.id;
     if (ownerId == null) return;
@@ -162,44 +144,62 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     );
   }
 
+  void _openDecks() {
+    Navigator.of(context).push(
+      buildRecallPageRoute<void>(
+        nativeIos: _nativeIos,
+        builder: (route) => DecksScreen(
+          store: widget.controller.store,
+          controller: widget.controller,
+          api: widget.api,
+          prefs: widget.controller.prefs,
+          onStudyDeck: (deckId) {
+            widget.controller.selectDeck(deckId);
+            Navigator.of(route).pop();
+            _selectIndex(0);
+          },
+        ),
+      ),
+    );
+  }
+
+  Widget _place(Widget page) => Column(
+    children: [
+      // Settings is all there is to do here, so "…" opens it at once.
+      RecallHead(
+        controller: widget.controller,
+        onMenu: (_) => _openSettings(),
+        menuLabel: 'Settings',
+      ),
+      Expanded(child: page),
+    ],
+  );
+
   late final List<Widget> _pages = [
-    DesktopStudyWorkspace(
-      enabled: _isWeb || _nativeAndroid,
-      nativeAndroid: _nativeAndroid,
+    StudyScreen(
       controller: widget.controller,
       api: widget.api,
-      study: StudyScreen(
-        controller: widget.controller,
+      store: widget.controller.store,
+      onOpenSettings: _openSettings,
+      onChooseDeck: _openDecks,
+      nativeIos: _nativeIos,
+    ),
+    _place(
+      ReadScreen(
+        key: _readKey,
         api: widget.api,
         store: widget.controller.store,
-        onOpenSettings: _openSettings,
-        nativeIos: _nativeIos,
+        controller: widget.controller,
+        clock: widget.controller.clock,
       ),
     ),
-    DecksScreen(
-      onSearchCards: _openCardSearch,
-      onOpenSettings: _openSettings,
-      key: _decksKey,
-      store: widget.controller.store,
-      controller: widget.controller,
-      api: widget.api,
-      prefs: widget.controller.prefs,
-      onStudyDeck: (deckId) {
-        widget.controller.selectDeck(deckId);
-        _selectIndex(0);
-      },
-    ),
-    StatsScreen(
-      key: _statsKey,
-      api: widget.api,
-      controller: widget.controller,
-      onOpenSettings: _openSettings,
-    ),
-    ReadScreen(
-      key: _readKey,
-      api: widget.api,
-      store: widget.controller.store,
-      onOpenSettings: _openSettings,
+    _place(
+      StatsScreen(
+        key: _statsKey,
+        api: widget.api,
+        controller: widget.controller,
+        clock: widget.controller.clock,
+      ),
     ),
   ];
 
@@ -208,11 +208,9 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
       return;
     }
     if (index == 1) {
-      _reloadQuietly(_decksKey.currentState?.reload(), 'Reload decks');
+      _reloadQuietly(_readKey.currentState?.reload(), 'Reload reading');
     } else if (index == 2) {
       _reloadQuietly(_statsKey.currentState?.reload(), 'Reload stats');
-    } else if (index == 3) {
-      _reloadQuietly(_readKey.currentState?.reload(), 'Reload reading');
     }
     setState(() => _index = index);
   }
@@ -230,13 +228,14 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     });
   }
 
-  bool get _busy {
-    final state = widget.controller.state;
-    return state.loading || state.authSubmitting;
-  }
-
   @override
   Widget build(BuildContext context) {
+    final places = SmoothIndexedStack(
+      key: const Key('recall_places'),
+      index: _index,
+      duration: Duration.zero,
+      children: _pages,
+    );
     return PopScope(
       canPop: _index == 0,
       onPopInvokedWithResult: (didPop, _) {
@@ -246,59 +245,18 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
       },
       child: AnnotatedRegion<SystemUiOverlayStyle>(
         key: const Key('recall_system_bars'),
-        value: SystemUiOverlayStyle.light.copyWith(
-          statusBarColor: Colors.transparent,
-          systemNavigationBarColor: Colors.transparent,
-          systemNavigationBarContrastEnforced: false,
-          systemNavigationBarIconBrightness: Brightness.light,
-        ),
-        // The shell only reflects the busy bar. Tabs listen for themselves,
-        // so ordinary controller ticks do not rebuild the scaffold.
-        child: ListenableSelector<bool>(
-          listenable: widget.controller,
-          select: () => _busy,
-          builder: (context) => HouseScaffold(
-            destinations: _destinations,
-            selectedIndex: _index,
-            onDestinationSelected: _selectIndex,
-            railLeading: const _RecallRailName(),
-            settings: const HouseDestination(
-              icon: Icons.settings_outlined,
-              selectedIcon: Icons.settings,
-              label: 'Settings',
-            ),
-            onSettings: _openSettings,
-            body: Material(
-              key: const Key('recall_flat_canvas'),
-              color: HsColors.canvas,
-              child: Column(
-                children: [
-                  SizedBox(
-                    height: HsProgress.height,
-                    child: _busy
-                        ? const LinearProgressIndicator(
-                            key: ValueKey('recall_shell_busy'),
-                            minHeight: HsProgress.height,
-                          )
-                        : null,
-                  ),
-                  Expanded(
-                    child: Align(
-                      alignment: Alignment.topCenter,
-                      child: ConstrainedBox(
-                        constraints: BoxConstraints(
-                          maxWidth: (_isWeb || _nativeAndroid) && _index == 0
-                              ? recallStudyWorkspaceWidth
-                              : recallPageWidth,
-                        ),
-                        child: SmoothIndexedStack(
-                          index: _index,
-                          children: _pages,
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
+        value: houseSystemBars,
+        child: Scaffold(
+          resizeToAvoidBottomInset: false,
+          body: KeyboardFocusOutline(
+            child: RecallName(
+              controller: widget.controller,
+              builder: (_, name) => AppFrame(
+                name: name,
+                labels: const ['Study', 'Read', 'Stats'],
+                index: _index,
+                onSelect: _selectIndex,
+                child: places,
               ),
             ),
           ),
@@ -326,52 +284,4 @@ Future<void> runRecallForegroundSync({
       retryable: true,
     );
   }
-}
-
-const _destinations = [
-  HouseDestination(
-    icon: Icons.style_outlined,
-    selectedIcon: Icons.style,
-    label: 'Study',
-  ),
-  HouseDestination(
-    icon: Icons.folder_outlined,
-    selectedIcon: Icons.folder,
-    label: 'Decks',
-  ),
-  HouseDestination(
-    icon: Icons.bar_chart_outlined,
-    selectedIcon: Icons.bar_chart,
-    label: 'Stats',
-  ),
-  HouseDestination(
-    icon: Icons.menu_book_outlined,
-    selectedIcon: Icons.menu_book,
-    label: 'Read',
-  ),
-];
-
-class _RecallRailName extends StatelessWidget {
-  const _RecallRailName();
-
-  @override
-  Widget build(BuildContext context) => LayoutBuilder(
-    builder: (context, constraints) {
-      final painter = TextPainter(
-        text: const TextSpan(text: recallAppName, style: HsType.section),
-        textDirection: Directionality.of(context),
-        textScaler: MediaQuery.textScalerOf(context),
-      )..layout();
-      final fits = painter.width <= constraints.maxWidth;
-      painter.dispose();
-      return Text(
-        fits ? recallAppName : 'R.',
-        key: const Key('recall_rail_name'),
-        semanticsLabel: recallAppName,
-        textAlign: TextAlign.center,
-        maxLines: 1,
-        style: HsType.section,
-      );
-    },
-  );
 }

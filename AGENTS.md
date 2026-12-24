@@ -69,12 +69,11 @@ Testing follows the shared `tests-work` block ("How we work with tests") in
   identifiers, paths, endpoints or credentials, and no network telemetry.
 - **Look and feel** (checked by looking, not by tests):
   - Layout: screens fit a 320–360 dp phone at 2x text scale without overflow or
-    clipped titles. Wide web and unfolded Android show Study beside Reading.
-    Native Android switches to the navigation rail at 600 dp. Settings and
-    navigation stay reachable in short windows.
-  - Theme: colours, type sizes and motion come from the `house_style` kit.
-    Resting surfaces are flat. Headings and body use the kit’s bundled DM Sans.
-    The quiet palette stays readable on its background.
+    clipped titles. Unfolded phones and laptops show two pages side by side.
+    Settings and the places stay reachable in short windows.
+  - Theme: dark only. Colours, type sizes and motion come from the
+    `house_style` kit. Cards and explainers are set in STIX Two Text, the rest
+    in DM Sans. Quiet text stays readable on its background.
   - Accessibility: buttons expose a semantic label and tap action with touch
     targets of at least 48 dp. Rating and undo announce live feedback. Sliders
     announce their real value. Charts give a short screen-reader summary.
@@ -114,6 +113,6 @@ number must exceed the installed build. Web review ships from Recall Hub.
 
 ## Calm screens
 
-Show only what German can act on right now. Hide counters, sync states,
-forecasts, metadata labels and captions by default. Numbers belong on Stats.
+Show only what German can act on right now. Study never shows counters, sync
+states, forecasts, intervals or captions. Numbers belong on Stats.
 Show a problem in one short line only when German needs to act.

@@ -8,6 +8,7 @@ import 'package:supabase_flutter/supabase_flutter.dart'
         AuthApiException,
         AuthChangeEvent,
         AuthException,
+        AuthRetryableFetchException,
         AuthState,
         PostgrestException,
         User;
@@ -109,9 +110,9 @@ class ReviewController extends ChangeNotifier {
   static const interactiveReviewUndoLimit = 3;
 
   static const _accountSetupError =
-      'Recall could not prepare this account. Try again.';
+      'Couldn’t open your account just now. Try again.';
   static const _offlineLoadError =
-      'Recall is offline and no saved study queue is available.';
+      'Recall can’t be reached, and no cards are saved here yet.';
   static const _serverLoadError =
       "Recall's server returned an error. Try again later.";
 
@@ -729,6 +730,7 @@ class ReviewController extends ChangeNotifier {
     _undoHistory.clear();
     _hideUndo = null;
     _ratedCatchUpCardIds.clear();
+    _ratedCards.clear();
     _hiddenFlags = const {};
     _likedFlags = [];
     _unconfirmedLikeEntry = null;
@@ -746,7 +748,11 @@ class ReviewController extends ChangeNotifier {
     if (e is AuthException && e.code == 'invalid_credentials') {
       return 'Wrong email or password.';
     }
-    return 'Could not sign in. Try again.';
+    // Without a status nothing answered: no internet, or Recall out of reach.
+    if (e is AuthRetryableFetchException && e.statusCode == null) {
+      return 'No connection. Check your internet and try again.';
+    }
+    return 'Couldn’t sign in. Try again.';
   }
 
   // --- Study ---
@@ -783,8 +789,8 @@ class ReviewController extends ChangeNotifier {
         _state.copyWith(
           loading: false,
           error:
-              'Recall could not read the pending study actions. Reinstall '
-              'only after exporting or recovering them.',
+              'Recall couldn’t read the ratings saved on this phone, so it '
+              'stopped to keep them safe. Don’t uninstall it.',
         ),
       );
     }
@@ -812,6 +818,11 @@ class ReviewController extends ChangeNotifier {
   /// Local catch-up choices must not present those pre-rating objects again
   /// after their delivered reviews have left the outbox.
   final Set<int> _ratedCatchUpCardIds = {};
+
+  /// Rated since this account opened the app. They have left the saved queue,
+  /// but search still finds them.
+  Iterable<ReviewCard> get ratedCards => _ratedCards.values;
+  final Map<int, ReviewCard> _ratedCards = {};
 
   /// Invalidates catch-up reads that started before a local rating finished
   /// saving progress. A refresh must rebuild from that saved progress rather
@@ -1043,7 +1054,9 @@ class ReviewController extends ChangeNotifier {
       _set(
         _state.copyWith(
           loading: false,
-          error: 'Recall could not sync the pending study actions. Try again.',
+          error:
+              'Your last ratings couldn’t be sent yet. They’re safe on this '
+              'phone. Try again.',
         ),
       );
       return;
@@ -2640,6 +2653,7 @@ class ReviewController extends ChangeNotifier {
     // Bonus cards themselves stay out of the daily snapshot. Their
     // scheduling results use exactly the same storage as every other step.
     _ratedCatchUpCardIds.add(card.id);
+    _ratedCards[card.id] = card;
     _catchUpSourceQueue = [
       for (final sourceCard in _catchUpSourceQueue)
         if (sourceCard.id != card.id) sourceCard,
@@ -3816,13 +3830,20 @@ class ReviewController extends ChangeNotifier {
       _interactionGeneration++;
       // The user's local removal remains valid in its original namespace even
       // if a load or account change supersedes its presentation while waiting.
-      final result = await store.removeEntry(
-        u.clientId,
-        ownerScope: ownerScope,
-      );
+      final ({bool removed, int remaining}) result;
+      try {
+        result = await store.removeEntry(u.clientId, ownerScope: ownerScope);
+      } on LocalOutboxWriteException {
+        // The rating is still saved, so it can still be taken back.
+        if (undoCurrent()) {
+          _undoHistory.add(u);
+          _showFlagNotice('Couldn’t undo. Try again.');
+        }
+        return;
+      }
       if (!undoCurrent()) return;
       if (!result.removed) {
-        _showFlagNotice('Synced reviews cannot be undone');
+        _showFlagNotice('That rating is already sent, so it can’t be undone.');
         return;
       }
       for (final id in u.addedSuggestions) {
@@ -4184,11 +4205,9 @@ class PendingSyncException implements Exception {
     required this.pendingFlags,
   });
 
-  int get total => pendingReviews + pendingFlags;
-
   String get userMessage =>
-      'Recall is keeping $total pending study ${total == 1 ? 'action' : 'actions'} '
-      'on this device. Connect to the internet and try signing out again.';
+      'Your last ${pendingReviews > 0 ? 'ratings aren’t' : 'changes aren’t'} '
+      'sent yet. Connect to the internet, then sign out.';
 
   @override
   String toString() => userMessage;

@@ -8,7 +8,6 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:health_anki_flutter/features/review/application/fsrs_engine.dart';
-import 'package:health_anki_flutter/features/review/application/stats_service.dart';
 import 'package:health_anki_flutter/features/review/application/review_controller.dart';
 import 'package:health_anki_flutter/features/review/data/local_review_store.dart';
 import 'package:health_anki_flutter/features/review/domain/stats_models.dart';
@@ -178,24 +177,6 @@ void main() {
           expect(result.difficulty, expected.difficulty);
         }
       }
-    });
-
-    test('forecast follows calendar dates at $label', () {
-      final forecast = StatsService.buildForecast(
-        [
-          DateTime(year, month, day - 1, 23, 59),
-          now,
-          DateTime(year, month, day + 1, 0, 1),
-          DateTime(year, month, day + 2),
-        ],
-        today: now,
-        days: 3,
-      );
-      expect(forecast.map((bucket) => bucket.count), [2, 1, 1]);
-      expect(forecast.map((bucket) => bucket.date), [
-        for (var offset = 0; offset < 3; offset++)
-          DateTime(year, month, day + offset),
-      ]);
     });
 
     test('23:59 review is due at 00:01 across $year-$month-$day', () async {

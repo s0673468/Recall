@@ -7,11 +7,11 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:health_anki_flutter/features/review/application/fsrs_engine.dart';
 import 'package:health_anki_flutter/features/review/application/review_controller.dart';
-import 'package:health_anki_flutter/features/review/application/stats_service.dart';
 import 'package:health_anki_flutter/features/review/data/local_review_store.dart';
 import 'package:health_anki_flutter/features/review/presentation/screens/study_screen.dart';
 
 import 'support/recall_test_harness.dart';
+import 'support/study_page.dart';
 
 void main() {
   // The former single recall_test.dart initialized the test binding for every
@@ -408,16 +408,6 @@ void main() {
       expect(controller.state.current?.id, isNot(1));
     });
 
-    test('the forecast leaves out hidden cards', () async {
-      final api = FakeRecallApi([testCard(id: 1)])
-        ..flagged.add({'card_id': 7, 'reason': 'delete', 'client_id': 'x'});
-      final service = StatsService(api);
-
-      await service.loadAutomaticDueDates(refresh: true);
-
-      expect(api.lastDueDateExcludedIds, {7});
-    });
-
     test(
       'a rating after a hide makes the rating the undoable action',
       () async {
@@ -565,31 +555,38 @@ void main() {
         ),
       );
 
-      // Open the overflow menu and check its flag action and reason sheet.
-      await tester.tap(find.byTooltip('More options'));
-      await tester.pumpAndSettle();
-      final flag = find.widgetWithText(ListTile, 'Flag card');
+      // Open the "…" sheet and check its flag line and the reasons behind it.
+      const wrong = 'Something’s wrong with it';
+      final flag = await findInStudyMenu(tester, wrong);
       expect(tester.getSize(flag).height, greaterThanOrEqualTo(48));
       final semantics = tester.ensureSemantics();
       try {
         await tester.pump();
-        expect(find.bySemanticsLabel('Flag card'), findsOneWidget);
+        expect(find.bySemanticsLabel(wrong), findsOneWidget);
       } finally {
         semantics.dispose();
       }
       await tester.tap(flag);
       await tester.pumpAndSettle();
-      expect(find.text('Wrong'), findsOneWidget);
-      expect(find.text('Confusing'), findsOneWidget);
-      expect(find.text('Too long'), findsOneWidget);
-      expect(find.text('Duplicate'), findsOneWidget);
-      expect(find.text('Flag for deletion'), findsOneWidget);
+      for (final reason in [
+        'The answer is wrong',
+        'It’s confusing',
+        'It’s too long',
+        'It’s a duplicate',
+        'Delete it',
+      ]) {
+        expect(find.text(reason), findsOneWidget);
+        expect(
+          tester.getSize(sheetLine(reason)).height,
+          greaterThanOrEqualTo(48),
+        );
+      }
 
-      await tester.tap(find.text('Confusing'));
+      await tester.tap(find.text('It’s confusing'));
       await tester.pumpAndSettle();
 
       // Sheet dismissed, confirmation shown, flag queued, review untouched.
-      expect(find.text('Confusing'), findsNothing);
+      expect(find.text('It’s confusing'), findsNothing);
       expect(find.text('Flagged for the weekly review'), findsOneWidget);
       expect(find.byType(SnackBar), findsNothing);
       final flags = await store.flagOutbox();
@@ -624,33 +621,29 @@ void main() {
           home: Scaffold(body: StudyScreen(controller: controller)),
         ),
       );
-      final dislike = find.byKey(const Key('recall_flag_dislike'));
-      expect(dislike, findsNothing);
-      expect(find.byIcon(Icons.delete_outline), findsNothing);
-      final undo = find.byTooltip('Undo');
-      final undoCenter = tester.getCenter(undo);
+      final undo = find.text('Undo');
+      final menu = tester.getRect(find.byTooltip('More options'));
+      expect(undo, findsNothing);
       await tester.tap(find.text('Show answer'));
       await tester.pumpAndSettle();
-      await tester.tap(dislike);
+      await tester.tap(await findInStudyMenu(tester, 'Hide it until Sunday'));
       await tester.pumpAndSettle();
 
-      expect(dislike, findsNothing);
-      expect(tester.getCenter(undo), undoCenter);
+      // Undo arrives beside "…" without moving it.
+      expect(undo, findsOneWidget);
+      expect(tester.getRect(find.byTooltip('More options')), menu);
       expect(controller.state.current?.id, 712);
       expect(find.text('Hidden until Sunday review'), findsOneWidget);
-      expect(find.byType(BottomSheet), findsNothing);
+      expect(find.text('Hide it until Sunday'), findsNothing);
       expect((await store.flagOutbox()).single['reason'], 'dislike');
 
-      await tester.tap(find.byTooltip('Undo'));
+      await tester.tap(undo);
       await tester.pumpAndSettle();
       expect(controller.state.current?.id, 711);
       expect(await store.flagOutbox(), isEmpty);
 
-      await tester.tap(find.byTooltip('More options'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Flag card'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Flag for deletion'));
+      await openFlagSheet(tester);
+      await tester.tap(find.text('Delete it'));
       await tester.pumpAndSettle();
       expect(find.text('Marked for deletion'), findsOneWidget);
       expect((await store.flagOutbox()).single['reason'], 'delete');
@@ -681,18 +674,21 @@ void main() {
           home: Scaffold(body: StudyScreen(controller: controller)),
         ),
       );
-      await tester.tap(find.byTooltip('More options'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Flag card'));
-      await tester.pumpAndSettle();
-      await tester.pumpAndSettle();
-      expect(find.text('Wrong'), findsOneWidget);
-
-      await tester.tap(find.text('Cancel'));
-      await tester.pumpAndSettle();
-
-      expect(find.text('Wrong'), findsNothing); // sheet closed
-      expect(await store.flagOutbox(), isEmpty);
+      final reason = find.text('The answer is wrong');
+      // Back, and a tap outside, both put the sheet away.
+      for (final putAway in [
+        tester.binding.handlePopRoute,
+        () => tester.tapAt(const Offset(200, 40)),
+      ]) {
+        await openFlagSheet(tester);
+        expect(reason, findsOneWidget);
+        await putAway();
+        await tester.pumpAndSettle();
+        expect(reason, findsNothing);
+        expect(find.byType(StudyScreen), findsOneWidget);
+        expect(await store.flagOutbox(), isEmpty);
+      }
+      expect(controller.flagNotice, isNull);
     });
 
     testWidgets('the confirmation waits for the flag to be durably queued', (
@@ -701,7 +697,7 @@ void main() {
       // A PWA can be backgrounded/killed the instant the user sees the
       // confirmation — so the flag notice must never appear before the
       // SharedPreferences write has completed. Gate the store's enqueue and
-      // assert the sheet stays up (no confirmation) until it lands.
+      // assert there is no confirmation until it lands.
       SharedPreferences.setMockInitialValues({});
       final store = _GatedFlagStore();
       final api = FakeRecallApi([testCard(id: 703)]);
@@ -720,24 +716,19 @@ void main() {
           home: Scaffold(body: StudyScreen(controller: controller)),
         ),
       );
-      await tester.tap(find.byTooltip('More options'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Flag card'));
-      await tester.pumpAndSettle();
-      await tester.pumpAndSettle();
+      await openFlagSheet(tester);
 
-      await tester.tap(find.text('Wrong'));
-      await tester.pump();
-      await tester.pump();
-      // Enqueue still in flight: no confirmation, sheet still open.
+      await tester.tap(find.text('The answer is wrong'));
+      await tester.pumpAndSettle();
+      // Enqueue still in flight: the page says nothing yet.
       expect(find.text('Flagged for the weekly review'), findsNothing);
-      expect(find.text('Wrong'), findsOneWidget);
+      expect(controller.flagNotice, isNull);
+      expect(await store.flagOutbox(), isEmpty);
 
       store.enqueueGate.complete();
       await tester.pumpAndSettle();
 
-      // Now — and only now — dismissed and confirmed, with the flag queued.
-      expect(find.text('Wrong'), findsNothing);
+      // Now — and only now — confirmed, with the flag queued.
       expect(find.text('Flagged for the weekly review'), findsOneWidget);
       expect((await store.flagOutbox()).single['card_id'], 703);
       await tester.pump(const Duration(seconds: 4));

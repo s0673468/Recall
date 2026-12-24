@@ -149,7 +149,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byType(AppShell), findsOneWidget);
-    expect(find.text('No cards yet'), findsOneWidget);
+    expect(find.text('No cards yet.'), findsOneWidget);
     expect(find.text('Recall is locked'), findsNothing);
     expect(find.text('Unlock Recall'), findsNothing);
     expect(tester.takeException(), isNull);

@@ -1,23 +1,18 @@
 import 'package:flutter/material.dart';
-import 'package:house_style/house_style.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fsrs/fsrs.dart' show Rating;
 
 import 'package:health_anki_flutter/app/recall_app.dart';
 import 'package:health_anki_flutter/features/review/data/models.dart';
-import 'package:health_anki_flutter/features/review/presentation/screens/stats_screen.dart';
+import 'package:health_anki_flutter/features/review/presentation/widgets/card_text.dart';
 
 import 'support/recall_acceptance_fixture.dart';
 import 'support/recall_main_paths.dart';
+import 'support/study_page.dart';
 
 void main() {
   const phoneSize = Size(411, 914);
   final fixedNow = DateTime.utc(2026, 8, 23, 12);
-
-  Finder navigationLabel(String label) => find.descendant(
-    of: find.byType(HouseBottomBar),
-    matching: find.text(label),
-  );
 
   test('sanitized corpus has production-scale, non-sensitive coverage', () {
     final data = SanitizedRecallDataset.productionScale(now: fixedNow);
@@ -219,7 +214,7 @@ void main() {
         find.byKey(const Key('recall_sign_in_password')),
         'local-only-password',
       );
-      await tester.tap(find.widgetWithText(FilledButton, 'Sign in'));
+      await tester.tap(studyKey('Sign in'));
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('recall_shell')), findsOneWidget);
 
@@ -233,7 +228,7 @@ void main() {
       await tester.pumpWidget(RecallApp(dependencies: empty));
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('study_done')), findsOneWidget);
-      expect(find.text('No cards yet'), findsOneWidget);
+      expect(find.text('No cards yet.'), findsOneWidget);
 
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pumpAndSettle();
@@ -245,7 +240,7 @@ void main() {
       await tester.pumpWidget(RecallApp(dependencies: offline));
       await tester.pumpAndSettle();
       expect(find.text('Offline'), findsNothing);
-      expect(find.byKey(const Key('recall_study_card')), findsOneWidget);
+      expect(find.byType(CardQuestion), findsOneWidget);
 
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pumpAndSettle();
@@ -256,30 +251,11 @@ void main() {
       );
       await tester.pumpWidget(RecallApp(dependencies: partial));
       await tester.pumpAndSettle();
-      await tester.tap(navigationLabel('Stats'));
+      await tester.tap(placeWord('Stats'));
       await tester.pumpAndSettle();
-      expect(find.byKey(const Key('recall_retention_hero')), findsOneWidget);
-      final partialStatsScroll = find
-          .descendant(
-            of: find.byType(StatsScreen),
-            matching: find.byType(Scrollable),
-          )
-          .first;
-      await tester.scrollUntilVisible(
-        find.byKey(const ValueKey('stats_section_error_forecast')),
-        500,
-        scrollable: partialStatsScroll,
-      );
-      expect(
-        find.byKey(const ValueKey('stats_section_error_forecast')),
-        findsOneWidget,
-      );
-      await tester.scrollUntilVisible(
-        find.byKey(const Key('recall_concepts_panel')),
-        500,
-        scrollable: partialStatsScroll,
-      );
-      expect(find.byKey(const Key('recall_concepts_panel')), findsOneWidget);
+      // One part that fails leaves the answer standing and says nothing false.
+      expect(find.text('of 100 cards came back'), findsOneWidget);
+      expect(find.textContaining('Couldn’t'), findsNothing);
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox.shrink());
       partial.dispose();

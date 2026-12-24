@@ -31,7 +31,7 @@ not removing that data source.
 - schedules ratings with FSRS
 - stores a local snapshot and durable review outbox so offline reviews are not
   lost
-- reuses the vendored Health design system + auth shell
+- wears the family's look through the shared `house_style` kit
 - runs as the installable Android review app
 
 The supported clients are the Android app in this repository and Recall Hub for
@@ -40,9 +40,8 @@ existing browser storage and unsent reviews remain preserved. Existing iOS sourc
 and history are preserved, but iOS is not an active build, test or release target.
 Client support does not establish current device, signed-in or deployed acceptance.
 
-Recall is also the reference implementation for the shared app-family visual
-language. See [`docs/design-language.md`](docs/design-language.md) for the
-surface hierarchy, product-accent rules, and cross-platform contract.
+See [`docs/design-language.md`](docs/design-language.md) for what is Recall's own
+in the family's look.
 
 ## Data ownership
 
@@ -98,7 +97,7 @@ authoring, offline, and convergence contract.
 
 ### Daily study count
 
-The Study header's “N done” counts rated reviews, including Again, from the
+The day's count, which no screen shows, holds rated reviews, including Again, from the
 shared `review_log` plus this device's durable unsynced review outbox. Events
 are deduplicated by `client_event_id`; likes, dislikes and deletion flags do not
 count. Undo of an unsent rating removes it from the count. Accepted review

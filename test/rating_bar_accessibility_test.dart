@@ -12,13 +12,14 @@ import 'package:health_anki_flutter/features/review/application/review_state.dar
 import 'package:health_anki_flutter/features/review/data/local_review_store.dart';
 import 'package:health_anki_flutter/features/review/data/models.dart';
 import 'package:health_anki_flutter/features/review/presentation/screens/study_screen.dart';
-import 'package:health_anki_flutter/features/review/presentation/widgets/rating_bar.dart';
+import 'package:health_anki_flutter/features/review/presentation/widgets/study_pad.dart';
 import 'package:health_anki_flutter/features/settings/application/recall_prefs_controller.dart';
 import 'package:health_anki_flutter/features/settings/domain/recall_prefs.dart';
 import 'package:house_style/house_style.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'support/recall_test_harness.dart';
+import 'support/study_page.dart';
 
 const _ratings = [
   (Rating.again, 'Again'),
@@ -28,17 +29,15 @@ const _ratings = [
 ];
 
 void main() {
+  setUpAll(loadStudyFonts);
+
   testWidgets('each rating is an enabled semantic button that activates once', (
     tester,
   ) async {
     final semantics = tester.ensureSemantics();
     try {
       final events = <Rating>[];
-      await _pumpRatingBar(
-        tester,
-        events,
-        intervals: const {Rating.good: Duration(days: 3)},
-      );
+      await _pumpRatingKeys(tester, events);
 
       for (final (rating, label) in _ratings) {
         final announced = label;
@@ -53,13 +52,15 @@ void main() {
         expect(events, [rating]);
         events.clear();
 
-        await tester.tap(find.widgetWithText(FilledButton, label));
+        await tester.tap(studyKey(label));
         await tester.pumpAndSettle();
         expect(events, [rating]);
         events.clear();
       }
-      expect(find.text('3d'), findsNothing);
-      expect(find.text(HouseFormat.missing), findsNothing);
+      // Words only: no key says when the card comes back.
+      expect(tester.widgetList<Text>(find.byType(Text)).map((t) => t.data), [
+        for (final label in ['Again', 'Hard', 'Easy', 'Good']) label,
+      ]);
     } finally {
       semantics.dispose();
     }
@@ -71,12 +72,7 @@ void main() {
     final semantics = tester.ensureSemantics();
     try {
       final events = <Rating>[];
-      await _pumpRatingBar(
-        tester,
-        events,
-        enabled: false,
-        intervals: const {Rating.again: Duration(minutes: 1)},
-      );
+      await _pumpRatingKeys(tester, events, enabled: false);
 
       for (final (_, label) in _ratings) {
         final announced = label;
@@ -86,7 +82,7 @@ void main() {
         expect(data.flagsCollection.isEnabled, Tristate.isFalse);
         expect(data.hasAction(SemanticsAction.tap), isFalse);
         node.owner!.performAction(node.id, SemanticsAction.tap);
-        await tester.tap(find.widgetWithText(FilledButton, label));
+        await tester.tap(studyKey(label));
         await tester.pumpAndSettle();
         expect(events, isEmpty);
       }
@@ -95,105 +91,82 @@ void main() {
     }
   });
 
-  testWidgets(
-    'rating labels fit without intervals at 320 dp and double text size',
-    (tester) async {
-      tester.view.physicalSize = const Size(320, 740);
-      tester.view.devicePixelRatio = 1;
-      addTearDown(tester.view.resetPhysicalSize);
-      addTearDown(tester.view.resetDevicePixelRatio);
-      await _pumpRatingBar(
-        tester,
-        [],
-        textScale: 2,
-        intervals: const {
-          Rating.again: Duration(minutes: 10),
-          Rating.hard: Duration(days: 3),
-          Rating.good: Duration(days: 8),
-          Rating.easy: Duration(days: 60),
-        },
-      );
-      for (final (label, interval) in [
-        ('Again', '10m'),
-        ('Hard', '3d'),
-        ('Good', '8d'),
-        ('Easy', '2mo'),
-      ]) {
-        final button = tester.getRect(find.widgetWithText(FilledButton, label));
-        expect(button.width, greaterThanOrEqualTo(48));
-        expect(button.height, greaterThanOrEqualTo(48));
-        final text = tester.getRect(find.text(label));
-        expect(button.contains(text.topLeft), isTrue);
-        expect(button.contains(text.bottomRight), isTrue);
-        expect(find.text(interval), findsNothing);
-      }
-      expect(tester.takeException(), isNull);
-    },
-  );
+  testWidgets('rating words fit their keys at 320 dp and double text size', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(320, 740);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await _pumpRatingKeys(tester, [], textScale: 2);
+    for (final (_, label) in _ratings) {
+      final button = tester.getRect(studyKey(label));
+      expect(button.width, greaterThanOrEqualTo(48));
+      expect(button.height, greaterThanOrEqualTo(48));
+      final text = tester.getRect(find.text(label));
+      expect(button.contains(text.topLeft), isTrue);
+      expect(button.contains(text.bottomRight), isTrue);
+    }
+    expect(tester.takeException(), isNull);
+  });
 
-  testWidgets(
-    'an unavailable scheduler preview leaves the interval lines empty',
-    (tester) async {
-      SharedPreferences.setMockInitialValues({});
-      final now = DateTime.utc(2026, 10, 24, 12);
-      final store = LocalReviewStore();
-      final api = FakeRecallApi([
-        testCard(
-          state: 2,
-          stability: 5,
-          due: now,
-          lastReview: now.subtract(const Duration(days: 5)),
+  testWidgets('a card that cannot be scheduled says so and saves nothing', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    final now = DateTime.utc(2026, 10, 24, 12);
+    final store = LocalReviewStore();
+    final api = FakeRecallApi([
+      testCard(
+        state: 2,
+        stability: 5,
+        due: now,
+        lastReview: now.subtract(const Duration(days: 5)),
+      ),
+    ])..failApplyReview = true;
+    final controller = _WatchedController(
+      api: api,
+      engine: FsrsEngine(),
+      store: store,
+      clock: () => now,
+    );
+    addTearDown(controller.dispose);
+    await controller.load();
+    controller.flip();
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildHouseTheme(),
+        home: Scaffold(
+          body: StudyScreen(controller: controller, nativeIos: false),
         ),
-      ])..failApplyReview = true;
-      final controller = ReviewController(
-        api: api,
-        engine: FsrsEngine(),
-        store: store,
-        clock: () => now,
-      );
-      addTearDown(controller.dispose);
-      await controller.load();
-      controller.flip();
-      await tester.pumpWidget(
-        MaterialApp(
-          theme: buildHouseTheme(),
-          home: Scaffold(
-            body: StudyScreen(controller: controller, nativeIos: false),
-          ),
-        ),
-      );
-      expect(
-        tester.widget<RatingBar>(find.byType(RatingBar)).intervals,
-        isEmpty,
-      );
-      expect(find.text('Good'), findsOneWidget);
-      final card = controller.state.current;
-      await tester.tap(find.widgetWithText(FilledButton, 'Good'));
-      await tester.pumpAndSettle();
-      expect(tester.takeException(), isNull);
-      expect(
-        find.text(
-          'Cannot rate this card. Its scheduling difficulty is missing.',
-        ),
-        findsOneWidget,
-      );
-      expect(controller.state.current, same(card));
-      expect(controller.state.reviewedToday, 0);
-      expect(await store.outbox(), isEmpty);
+      ),
+    );
+    expect(controller.bound, isEmpty);
+    expect(find.text('Good'), findsOneWidget);
+    final card = controller.state.current;
+    await tester.tap(studyKey('Good'));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(
+      find.text('Cannot rate this card. Its scheduling difficulty is missing.'),
+      findsOneWidget,
+    );
+    expect(controller.state.current, same(card));
+    expect(controller.state.reviewedToday, 0);
+    expect(await store.outbox(), isEmpty);
 
-      // A corrected cloud row can be rated normally after a reload.
-      api.server.cards[card!.id]!.difficulty = 5;
-      await controller.refresh();
-      controller.flip();
-      await tester.pumpAndSettle();
-      await tester.tap(find.widgetWithText(FilledButton, 'Good'));
-      await tester.pumpAndSettle();
-      expect((await store.outbox()).single['card_id'], card.id);
-      expect(controller.state.reviewedToday, 1);
-      expect(tester.takeException(), isNull);
-      await tester.pumpWidget(const SizedBox.shrink());
-    },
-  );
+    // A corrected cloud row can be rated normally after a reload.
+    api.server.cards[card!.id]!.difficulty = 5;
+    await controller.refresh();
+    controller.flip();
+    await tester.pumpAndSettle();
+    await tester.tap(studyKey('Good'));
+    await tester.pumpAndSettle();
+    expect((await store.outbox()).single['card_id'], card.id);
+    expect(controller.state.reviewedToday, 1);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
 
   testWidgets('fetched FSRS settings refresh a revealed cached card', (
     tester,
@@ -212,7 +185,7 @@ void main() {
     api.beforeQueue = () => queue.future;
     final store = LocalReviewStore();
     await store.saveSnapshot(decks: api.decks, queue: [card]);
-    final controller = ReviewController(
+    final controller = _WatchedController(
       api: api,
       store: store,
       engine: FsrsEngine(),
@@ -225,14 +198,13 @@ void main() {
       controller.flip();
       await tester.pumpWidget(_studySurface(controller));
       final current = controller.state.current;
-      final bar = find.byType(RatingBar);
-      final before = tester.widget<RatingBar>(bar).intervals[Rating.good];
+      final before = controller.bound[Rating.good];
       expect(before, isNotNull);
       final weights = [...defaultParameters];
       weights[8] = weights[8] / 2;
       api.settings.complete(FsrsSettings(parameters: weights));
       await tester.pump();
-      final after = tester.widget<RatingBar>(bar).intervals[Rating.good];
+      final after = controller.bound[Rating.good];
       expect(after, isNot(before));
       expect(
         after,
@@ -253,7 +225,8 @@ void main() {
 
   for (final (rating, label) in _ratings) {
     testWidgets(
-      'generated $label taps save the shown interval and tap time or refresh',
+      'generated $label taps save the interval worked out for that card and '
+      'the tap time, or refresh',
       (tester) async {
         SharedPreferences.setMockInitialValues({});
         final now = DateTime.utc(2026, 10, 24, 12);
@@ -288,7 +261,7 @@ void main() {
         await prefs.update(const RecallPrefs());
         Completer<void>? producerGate;
         var producerCalls = 0;
-        final controller = ReviewController(
+        final controller = _WatchedController(
           api: api,
           engine: FsrsEngine(),
           store: store,
@@ -307,7 +280,6 @@ void main() {
         await controller.refresh();
 
         final surface = _studySurface(controller);
-        final ratingBar = find.byType(RatingBar);
         final ratedCards = <int>{};
         var clockChangedAnInterval = false;
         var configChangedAnInterval = false;
@@ -340,13 +312,13 @@ void main() {
           }
           controller.flip();
           await tester.pumpWidget(surface);
-          final beforeAdvance = tester.widget<RatingBar>(ratingBar).intervals;
+          final beforeAdvance = controller.bound;
           expect(beforeAdvance.keys, unorderedEquals(Rating.values));
           final advance = lead + Duration(seconds: 1 + random.nextInt(4));
           wallClock = wallClock.add(advance);
           final counts = _counts(controller.state);
           await tester.pump(advance);
-          final afterAdvance = tester.widget<RatingBar>(ratingBar).intervals;
+          final afterAdvance = controller.bound;
           clockChangedAnInterval |= _intervalsChanged(
             beforeAdvance,
             afterAdvance,
@@ -369,17 +341,11 @@ void main() {
             await prefs.update(RecallPrefs(desiredRetention: retention));
             await tester.pump();
           }
-          final painted = tester.widget<RatingBar>(ratingBar).intervals;
+          final painted = controller.bound;
           configChangedAnInterval |= _intervalsChanged(afterAdvance, painted);
           var shown = painted[rating]!;
-          final button = find.widgetWithText(FilledButton, label);
-          expect(
-            find.descendant(
-              of: button,
-              matching: find.text(HouseFormat.duration(shown)),
-            ),
-            findsNothing,
-          );
+          final button = studyKey(label);
+          expect(find.text(HouseFormat.duration(shown)), findsNothing);
           expect(controller.state.current, same(card));
           expect(controller.state.current!.toJson(), cardData);
           expect(_counts(controller.state), counts);
@@ -453,7 +419,7 @@ void main() {
               isTrue,
             );
             semantics.dispose();
-            final refreshed = tester.widget<RatingBar>(ratingBar).intervals;
+            final refreshed = controller.bound;
             expect(refreshed, {
               for (final choice in Rating.values)
                 choice: controller.engine
@@ -469,6 +435,8 @@ void main() {
           }
 
           expect(producerCalls, previousProducerCalls + 1);
+          expect(controller.handedOver?.card, same(card));
+          expect(controller.handedOver?.interval, shown);
           expect(await store.outbox(), reviews);
           expect(await store.flagOutbox(), flags);
           // Model the Android producer call returning after a day boundary.
@@ -541,6 +509,36 @@ void main() {
   }
 }
 
+/// Sees what the page works with: the intervals it took when it last drew this
+/// answer, and the card and interval it hands over with a rating. None of it is
+/// on screen, and it decides what is saved.
+class _WatchedController extends ReviewController {
+  _WatchedController({
+    required super.api,
+    required super.engine,
+    required super.store,
+    super.prefs,
+    super.clock,
+    super.reviewProducer,
+  });
+
+  Map<Rating, Duration> bound = const {};
+  ({ReviewCard card, Duration? interval})? handedOver;
+
+  @override
+  Map<Rating, Duration> previewCurrentIntervals() =>
+      bound = super.previewCurrentIntervals();
+
+  @override
+  Future<void> rate(
+    Rating rating, {
+    ({ReviewCard card, Duration? interval})? presentation,
+  }) {
+    handedOver = presentation;
+    return super.rate(rating, presentation: presentation);
+  }
+}
+
 class _GatedFsrsApi extends FakeRecallApi {
   _GatedFsrsApi(super.queue);
 
@@ -573,22 +571,28 @@ Object _counts(ReviewState state) => (
   state.pendingSync,
 );
 
-Future<void> _pumpRatingBar(
+Future<void> _pumpRatingKeys(
   WidgetTester tester,
   List<Rating> events, {
   bool enabled = true,
   double textScale = 1,
-  Map<Rating, Duration> intervals = const {},
 }) => tester.pumpWidget(
   MaterialApp(
     theme: buildHouseTheme(),
     home: MediaQuery(
-      data: MediaQueryData(textScaler: TextScaler.linear(textScale)),
+      data: MediaQueryData(
+        size: tester.view.physicalSize / tester.view.devicePixelRatio,
+        textScaler: TextScaler.linear(textScale),
+      ),
       child: Scaffold(
-        body: RatingBar(
-          onRate: events.add,
-          enabled: enabled,
-          intervals: intervals,
+        body: Align(
+          alignment: Alignment.bottomCenter,
+          child: StudyPad(
+            revealed: true,
+            enabled: enabled,
+            onReveal: () => fail('The answer is already shown'),
+            onRate: events.add,
+          ),
         ),
       ),
     ),

@@ -76,6 +76,35 @@ void main() {
       expect(_plain(parseInlineHtml('<p>a</p><p>b</p>')), 'a\nb');
     });
 
+    test('a table reads row by row, its cells told apart', () {
+      const table =
+          '<p>Scales</p><table>\n <tbody>\n  <tr>\n   <th>Water</th>\n'
+          '   <th>Celsius</th>\n  </tr>\n  <tr>\n   <td><p>Freezes</p></td>\n'
+          '   <td>\n<p>0</p></td>\n  </tr>\n </tbody>\n</table>And so on';
+      final nodes = parseInlineHtml(table);
+      expect(_plain(nodes), 'Scales\nWater · Celsius\nFreezes · 0\nAnd so on');
+      expect(_styleOf(nodes, 'Water').bold, isTrue);
+      expect(_styleOf(nodes, 'Freezes').bold, isFalse);
+    });
+
+    test('an empty first cell leaves its row on its own line', () {
+      final nodes = parseInlineHtml(
+        '<p>Compare</p><table><tr><th></th><th>L1</th><th>L2</th></tr>'
+        '<tr><td>Sparse</td><td>yes</td><td></td></tr>'
+        '<tr><td> </td><td>often</td><td>never</td></tr></table>',
+      );
+      expect(_plain(nodes), 'Compare\nL1 · L2\nSparse · yes · \noften · never');
+    });
+
+    test('a cloze that splits a table keeps its cells apart', () {
+      // The renderer parses what stands before and after a cloze on its own.
+      final after = parseInlineHtml(
+        '</td><td>0</td></tr><tr><td>Boils</td><td>',
+        trimEdges: false,
+      );
+      expect(_plain(after), ' · 0\nBoils · ');
+    });
+
     test('nested <b><i> compose both styles', () {
       final nodes = parseInlineHtml('<b>bold <i>and italic</i></b>');
       final inner = _styleOf(nodes, 'and italic');

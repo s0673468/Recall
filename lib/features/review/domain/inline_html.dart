@@ -121,7 +121,7 @@ class HtmlBreak extends InlineHtmlNode {
 
 /// An image. [url] is a renderable absolute `https` URL; when null the source
 /// is a relative / `collection.media` reference that was never uploaded, and
-/// [CardFace] shows a small "media not synced" chip instead.
+/// [CardFace] shows a small "picture isn’t here" chip instead.
 class HtmlImage extends InlineHtmlNode {
   final String? url;
   final String rawSrc;
@@ -374,7 +374,16 @@ List<InlineHtmlNode> parseInlineHtml(String html, {bool trimEdges = true}) {
   final stack = <_Frame>[_Frame('', const InlineStyle())];
   InlineStyle style() => stack.last.style;
 
+  // Table rows become lines and cells are told apart by a dot. A cloze splits
+  // the markup anywhere, so one closed cell is enough to know a row has begun.
+  var cells = false;
+  // Where the row being read starts. Before any row tag it started earlier.
+  var row = -1;
+  // Nothing of the next cell or row yet, only the markup's own spaces.
+  var between = false;
+
   void addBreak() {
+    if (between) return;
     if (out.isEmpty) {
       if (trimEdges) return; // trimmed mode: no leading break
       out.add(const HtmlBreak()); // preserve a boundary break for cloze
@@ -385,7 +394,8 @@ List<InlineHtmlNode> parseInlineHtml(String html, {bool trimEdges = true}) {
   }
 
   void addText(String raw) {
-    if (raw.isEmpty) return;
+    if (raw.isEmpty || (between && raw.trim().isEmpty)) return;
+    between = false;
     out.add(HtmlText(decodeEntities(raw), style()));
   }
 
@@ -445,6 +455,27 @@ List<InlineHtmlNode> parseInlineHtml(String html, {bool trimEdges = true}) {
           addBreak();
           stack.add(_Frame(tag, style(), ordered: tag == 'ol', listCounter: 0));
         }
+      case 'table' || 'thead' || 'tbody' || 'tfoot' || 'tr' || 'caption':
+        between = false;
+        addBreak();
+        between = true;
+        cells = false;
+        row = out.length;
+      case 'td' || 'th':
+        if (closing) {
+          if (tag == 'th') _pop(stack, tag);
+        } else {
+          // An empty first cell leaves nothing to tell the next one apart from.
+          if (cells && out.length > row) {
+            if (out.lastOrNull is HtmlBreak) out.removeLast();
+            out.add(HtmlText(' · ', style()));
+          }
+          if (tag == 'th') {
+            stack.add(_Frame(tag, style().copyWith(bold: true)));
+          }
+        }
+        between = true;
+        cells = true;
       case 'li':
         if (!closing) {
           addBreak();
@@ -458,6 +489,7 @@ List<InlineHtmlNode> parseInlineHtml(String html, {bool trimEdges = true}) {
         }
       case 'img':
         if (!closing) {
+          between = false;
           final rawSrc = _extractSrc(attrs);
           out.add(
             HtmlImage(

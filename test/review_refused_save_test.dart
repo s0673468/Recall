@@ -18,6 +18,7 @@ import 'package:health_anki_flutter/features/review/data/local_review_store.dart
 import 'package:health_anki_flutter/features/review/presentation/screens/study_screen.dart';
 
 import 'support/recall_test_harness.dart';
+import 'support/study_page.dart';
 
 final _day = DateTime.utc(2031, 1, 2, 12);
 
@@ -116,12 +117,18 @@ Future<_Fixture> _fixture() async {
   final native = _Native();
   SharedPreferencesStorePlatform.instance = native;
   // Deliveries stay queued, so the outboxes are the only place a save can show.
-  final api = FakeRecallApi([
-    for (var id = 1; id <= 3; id++)
-      testCard(id: id, front: 'Invented front $id', back: 'Invented back $id'),
-  ])..user = _user()
-    ..failApplyReview = true
-    ..failApplyFlag = true;
+  final api =
+      FakeRecallApi([
+          for (var id = 1; id <= 3; id++)
+            testCard(
+              id: id,
+              front: 'Invented front $id',
+              back: 'Invented back $id',
+            ),
+        ])
+        ..user = _user()
+        ..failApplyReview = true
+        ..failApplyFlag = true;
   final store = LocalReviewStore();
   final controller = ReviewController(
     api: api,
@@ -181,29 +188,32 @@ void main() {
       },
     );
 
-    test('a refused flag ($refusal) shows the notice and a redo is queued once', () async {
-      final f = await _fixture();
-      final c = f.controller;
-      final cardId = c.state.current!.id;
-      f.native
-        ..refusedKey = 'flag_outbox_v1'
-        ..refusal = refusal;
+    test(
+      'a refused flag ($refusal) shows the notice and a redo is queued once',
+      () async {
+        final f = await _fixture();
+        final c = f.controller;
+        final cardId = c.state.current!.id;
+        f.native
+          ..refusedKey = 'flag_outbox_v1'
+          ..refusal = refusal;
 
-      await expectLater(c.flag('wrong'), throwsA(_refused));
+        await expectLater(c.flag('wrong'), throwsA(_refused));
 
-      expect(c.flagNotice, ReviewController.saveRefusedNotice);
-      expect(c.state.current?.id, cardId, reason: 'a flag never advances');
-      expect(await f.store.flagOutbox(), isEmpty);
-      expect(await f.native.rows('flag_outbox_v1'), isEmpty);
+        expect(c.flagNotice, ReviewController.saveRefusedNotice);
+        expect(c.state.current?.id, cardId, reason: 'a flag never advances');
+        expect(await f.store.flagOutbox(), isEmpty);
+        expect(await f.native.rows('flag_outbox_v1'), isEmpty);
 
-      f.native.refusedKey = null;
-      await c.flag('wrong');
+        f.native.refusedKey = null;
+        await c.flag('wrong');
 
-      expect(c.flagNotice, 'Flagged for the weekly review');
-      final rows = await f.native.rows('flag_outbox_v1');
-      expect(rows.map((row) => row['card_id']), [cardId]);
-      await _settle(f.store);
-    });
+        expect(c.flagNotice, 'Flagged for the weekly review');
+        final rows = await f.native.rows('flag_outbox_v1');
+        expect(rows.map((row) => row['card_id']), [cardId]);
+        await _settle(f.store);
+      },
+    );
   }
 
   test('a refused one-tap hide leaves the card visible and says so', () async {
@@ -426,10 +436,7 @@ void main() {
         ..refusedKey = 'flag_outbox_v1'
         ..thrown = _Thrown.beforeCommit;
 
-      await expectLater(
-        act(c),
-        throwsA(isA<StudyActionNotSavedException>()),
-      );
+      await expectLater(act(c), throwsA(isA<StudyActionNotSavedException>()));
 
       expect(c.flagNotice, ReviewController.saveRefusedNotice);
       expect(c.state.current?.id, cardId);
@@ -509,33 +516,34 @@ void main() {
     });
   }
 
-  testWidgets('a thrown rating absent from native truth is absorbed by the tap', (
-    tester,
-  ) async {
-    final f = await _fixture();
-    final c = f.controller;
-    f.native
-      ..refusedKey = 'recall_outbox_v1'
-      ..thrown = _Thrown.beforeCommit;
+  testWidgets(
+    'a thrown rating absent from native truth is absorbed by the tap',
+    (tester) async {
+      final f = await _fixture();
+      final c = f.controller;
+      f.native
+        ..refusedKey = 'recall_outbox_v1'
+        ..thrown = _Thrown.beforeCommit;
 
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: ThemeData(splashFactory: InkRipple.splashFactory),
-        home: Scaffold(body: StudyScreen(controller: c)),
-      ),
-    );
-    await tester.tap(find.text('Show answer'));
-    await tester.pump();
-    await tester.tap(find.text('Good'));
-    await tester.pump();
-    await tester.pump();
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: ThemeData(splashFactory: InkRipple.splashFactory),
+          home: Scaffold(body: StudyScreen(controller: c)),
+        ),
+      );
+      await tester.tap(find.text('Show answer'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Good'));
+      await tester.pump();
+      await tester.pump();
 
-    expect(tester.takeException(), isNull);
-    expect(find.text(ReviewController.saveRefusedNotice), findsOneWidget);
-    expect(find.byKey(const ValueKey('study_rating_bar')), findsOneWidget);
-    await tester.pump(const Duration(seconds: 4));
-    await tester.pumpAndSettle();
-  });
+      expect(tester.takeException(), isNull);
+      expect(find.text(ReviewController.saveRefusedNotice), findsOneWidget);
+      _expectAnswerable();
+      await tester.pump(const Duration(seconds: 4));
+      await tester.pumpAndSettle();
+    },
+  );
 
   testWidgets('an unconfirmed thrown rating is absorbed by the tap', (
     tester,
@@ -554,14 +562,14 @@ void main() {
       ),
     );
     await tester.tap(find.text('Show answer'));
-    await tester.pump();
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Good'));
     await tester.pump();
     await tester.pump();
 
     expect(tester.takeException(), isNull);
     expect(find.text(ReviewController.saveUnconfirmedNotice), findsOneWidget);
-    expect(find.byKey(const ValueKey('study_rating_bar')), findsOneWidget);
+    _expectAnswerable();
     f.native
       ..failReads = false
       ..failReadsAfterThrow = false
@@ -571,7 +579,7 @@ void main() {
     await tester.pumpAndSettle();
   });
 
-  testWidgets('the study header shows the refused-save notice on the answer', (
+  testWidgets('the page says a rating was refused and lets him give it again', (
     tester,
   ) async {
     final f = await _fixture();
@@ -585,19 +593,38 @@ void main() {
       ),
     );
     await tester.tap(find.text('Show answer'));
-    await tester.pump();
+    await tester.pumpAndSettle();
 
     // The real Good button: the refusal is absorbed by the gesture, not thrown.
     await tester.tap(find.text('Good'));
     await tester.pumpAndSettle();
 
     expect(find.text(ReviewController.saveRefusedNotice), findsOneWidget);
-    // The answer and its rating bar stay on screen for the redo.
-    expect(find.byKey(const ValueKey('study_rating_bar')), findsOneWidget);
+    // The answer and all four keys stay on the page for the redo.
+    _expectAnswerable();
     // The inline notice fades on its own.
     await tester.pump(const Duration(seconds: 4));
     expect(c.flagNotice, isNull);
     await tester.pumpAndSettle();
     expect(find.text(ReviewController.saveRefusedNotice), findsNothing);
+    expect(await f.native.rows('recall_outbox_v1'), isEmpty);
+
+    // Given again, the same card is saved exactly once.
+    final cardId = c.state.current!.id;
+    f.native.refusedKey = null;
+    await tester.tap(find.text('Good'));
+    await tester.pumpAndSettle();
+    final rows = await f.native.rows('recall_outbox_v1');
+    expect(rows.map((row) => row['card_id']), [cardId]);
+    expect(c.state.current?.id, isNot(cardId));
+    await _settle(f.store);
   });
+}
+
+/// The answer is showing and each of the four ratings can be tapped.
+void _expectAnswerable() {
+  for (final word in ['Again', 'Hard', 'Good', 'Easy']) {
+    expect(studyKey(word).hitTestable(), findsOneWidget, reason: word);
+  }
+  expect(find.text('Show answer').hitTestable(), findsNothing);
 }

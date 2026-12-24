@@ -346,9 +346,9 @@ void main() {
         );
         semantics.dispose();
 
+        final zoom = find.byKey(const Key('recall_figure_zoom'));
         await tester.tap(figure);
         await tester.pumpAndSettle();
-        final zoom = find.byKey(const Key('recall_figure_zoom'));
         expect(zoom, findsOneWidget);
         expect(tester.widget<InteractiveViewer>(zoom).maxScale, greaterThan(1));
         expect(
@@ -356,10 +356,19 @@ void main() {
           findsOneWidget,
         );
 
-        await tester.pageBack();
+        await tester.tap(find.byKey(const Key('recall_page_back')));
         await tester.pumpAndSettle();
         expect(zoom, findsNothing);
-        expect(find.text('Vector geometry primer'), findsOneWidget);
+        expect(find.byType(PrimerScreen), findsOneWidget);
+
+        // The phone's own Back closes it too, and only it.
+        await tester.tap(figure);
+        await tester.pumpAndSettle();
+        expect(zoom, findsOneWidget);
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+        expect(zoom, findsNothing);
+        expect(find.byType(PrimerScreen), findsOneWidget);
         expect(tester.takeException(), isNull);
       },
     );

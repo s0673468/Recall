@@ -250,12 +250,14 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('All caught up'), findsOneWidget);
+      expect(find.text('Done for today.'), findsOneWidget);
       expect(find.text('Vector geometry primer'), findsOneWidget);
       await tester.tap(find.text('Vector geometry primer'));
       await tester.pumpAndSettle();
-      expect(find.text('Vector geometry primer'), findsOneWidget);
-      expect(find.byType(PrimerScreen), findsOneWidget);
+      expect(
+        tester.widget<PrimerScreen>(find.byType(PrimerScreen)).page.nodeId,
+        page.nodeId,
+      );
 
       Navigator.of(tester.element(find.byType(PrimerScreen))).pop();
       await tester.pumpAndSettle();

@@ -12,6 +12,7 @@ import 'package:health_anki_flutter/features/review/data/local_review_store.dart
 import 'package:health_anki_flutter/features/review/presentation/screens/study_screen.dart';
 
 import 'support/recall_test_harness.dart';
+import 'support/study_page.dart';
 
 void main() {
   // The former single recall_test.dart initialized the test binding for every
@@ -320,7 +321,7 @@ void main() {
     });
   });
 
-  testWidgets('sync keeps the daily count and disables visible Undo quietly', (
+  testWidgets('sync keeps the daily count and takes Undo away quietly', (
     tester,
   ) async {
     SharedPreferences.setMockInitialValues({});
@@ -350,18 +351,15 @@ void main() {
     await controller.rate(Rating.good);
     await controller.syncPending();
     await tester.pumpAndSettle();
-    expect(find.text('Synced reviews cannot be undone'), findsNothing);
-    expect(find.text('1 done'), findsNothing);
-    expect(
-      tester
-          .widget<IconButton>(find.byKey(const Key('recall_study_undo')))
-          .onPressed,
-      isNull,
-    );
+    expect(find.textContaining('can’t be undone'), findsNothing);
+    expect(studyCount, findsNothing);
+    // Undo is only on the page while it works.
+    expect(controller.canUndo, isFalse);
+    expect(find.text('Undo'), findsNothing);
     expect(tester.takeException(), isNull);
     await tester.pump(const Duration(seconds: 3));
     await tester.pumpAndSettle();
-    expect(find.text('Synced reviews cannot be undone'), findsNothing);
+    expect(find.textContaining('can’t be undone'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 
@@ -391,35 +389,25 @@ void main() {
           home: Scaffold(body: StudyScreen(controller: controller)),
         ),
       );
-      expect(
-        tester
-            .widget<IconButton>(find.byKey(const Key('recall_study_undo')))
-            .onPressed,
-        isNull,
-      );
+      expect(find.text('Undo'), findsNothing);
 
       await tester.tap(find.text('Show answer'));
-      await tester.pump();
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Good'));
       await tester.pumpAndSettle();
 
       expect(find.textContaining('second question'), findsOneWidget);
-      expect(find.byTooltip('Undo'), findsOneWidget);
+      expect(find.text('Undo'), findsOneWidget);
 
-      await tester.tap(find.byTooltip('Undo'));
+      await tester.tap(find.text('Undo'));
       await tester.pumpAndSettle();
 
       expect(find.textContaining('first question'), findsOneWidget);
       expect(find.text('Show answer'), findsOneWidget);
-      expect(
-        tester
-            .widget<IconButton>(find.byKey(const Key('recall_study_undo')))
-            .onPressed,
-        isNull,
-      );
+      expect(find.text('Undo'), findsNothing);
     });
 
-    testWidgets('the all-caught-up screen still offers undo', (tester) async {
+    testWidgets('the last page of a session still offers undo', (tester) async {
       SharedPreferences.setMockInitialValues({});
       final api = FakeRecallApi([
         testCard(id: 603, front: 'only question', back: 'only answer'),
@@ -443,13 +431,13 @@ void main() {
       );
 
       await tester.tap(find.text('Show answer'));
-      await tester.pump();
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Good'));
       await tester.pumpAndSettle();
 
-      // A never-attempted last rating remains recoverable on the done screen.
-      expect(find.text('All caught up'), findsOneWidget);
-      await tester.tap(find.text('Undo last rating'));
+      // A never-attempted last rating remains recoverable on the last page.
+      expect(find.text('Done for today.'), findsOneWidget);
+      await tester.tap(find.text('Undo'));
       await tester.pumpAndSettle();
 
       expect(find.textContaining('only question'), findsOneWidget);
