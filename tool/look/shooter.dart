@@ -114,6 +114,7 @@ class Look {
     AcceptanceScenario scenario = AcceptanceScenario.rich,
     DateTime? now,
     bool opening = false,
+    SanitizedRecallDataset? library,
   }) async {
     // These pictures are made by the test tool.
     // ignore: invalid_use_of_visible_for_testing_member
@@ -151,9 +152,11 @@ class Look {
       now: at,
       // Undo waits as long as it does on the phone.
       reviewSyncDelay: ReviewController.interactiveReviewSyncDelay,
-      library: scenario == AcceptanceScenario.rich
-          ? demoLibrary(now: at, due: due)
-          : null,
+      library:
+          library ??
+          (scenario == AcceptanceScenario.rich
+              ? demoLibrary(now: at, due: due)
+              : null),
     );
     await tester.pumpWidget(
       RepaintBoundary(
