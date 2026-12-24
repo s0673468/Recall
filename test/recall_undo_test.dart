@@ -14,6 +14,27 @@ import 'package:health_anki_flutter/features/review/presentation/screens/study_s
 import 'support/recall_test_harness.dart';
 import 'support/study_page.dart';
 
+/// Stops a send right after its attempt is on record.
+class _MarkingStore extends LocalReviewStore {
+  void Function()? marking;
+  Future<void>? marked;
+
+  @override
+  Future<bool> markReviewAttempted(
+    Object clientId, {
+    String? ownerScope,
+  }) async {
+    final found = await super.markReviewAttempted(
+      clientId,
+      ownerScope: ownerScope,
+    );
+    marking?.call();
+    marking = null;
+    await marked;
+    return found;
+  }
+}
+
 void main() {
   // The former single recall_test.dart initialized the test binding for every
   // test, because it also declared testWidgets. Keep that environment.
@@ -140,18 +161,32 @@ void main() {
       'Undo waits for an in-flight send and refuses after its acknowledgement',
       () async {
         final api = FakeRecallApi([testCard(id: 1), testCard(id: 2)]);
-        final store = LocalReviewStore();
+        final store = _MarkingStore();
         final controller = build(api, store: store);
         final gate = Completer<void>();
+        final marking = Completer<void>();
+        final marked = Completer<void>();
         api.beforeApplyReview = () => gate.future;
+        store
+          ..marking = marking.complete
+          ..marked = marked.future;
         await controller.load();
         controller.flip();
         await controller.rate(Rating.good);
+        await marking.future;
+        // Its sending is on record, but the button is still there.
+        expect(controller.canUndo, isTrue);
         final undoing = controller.undo();
-        await Future<void>.delayed(Duration.zero);
+        while (controller.undoInFlight) {
+          await Future<void>.delayed(Duration.zero);
+        }
+        // The rating stands, so study goes on; only the wording waits.
         expect((await store.outbox()).single['delivery_attempted'], isTrue);
+        expect(controller.flagNotice, isNull);
+        marked.complete();
         gate.complete();
         await undoing;
+        expect(controller.flagNotice, ReviewController.undoSentNotice);
         await controller.syncPending();
         expect(controller.state.index, 1);
         expect(controller.canUndo, isFalse);
@@ -170,7 +205,9 @@ void main() {
         await controller.load();
         controller.flip();
         await controller.rate(Rating.good);
-        await controller.undo(); // wait for the first, ambiguous attempt
+        while (!controller.state.offline) {
+          await Future<void>.delayed(Duration.zero); // the ambiguous attempt
+        }
         final pending = (await store.outbox()).single;
         final eventId = pending['client_id'];
         final reps = api.server.cards[1]!.reps;

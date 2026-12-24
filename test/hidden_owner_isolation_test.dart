@@ -331,6 +331,8 @@ void main() {
       beforeRead.open();
       await afterRead.entered.future;
       await controller.undo();
+      expect(controller.state.current?.id, 101);
+      await _until(() => !api.hidden.contains(101));
       expect(api.hidden, {202});
       afterRead.open();
       await refresh;

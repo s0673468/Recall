@@ -540,8 +540,11 @@ void main() {
     await gate.entered.future;
     final signingOut = _outcome(controller.signOut());
     gate.open();
-    expect(await rating, isA<StateError>());
-    expect(await signingOut, isA<StateError>());
+    final failure = await rating;
+    expect(failure, isA<StudyActionNotSavedException>());
+    expect((failure as StudyActionNotSavedException).cause, isA<StateError>());
+    expect(await signingOut, same(failure));
+    expect(controller.flagNotice, ReviewController.saveRefusedNotice);
     expect(api.signOutCalls, 0);
     expect(await store.loadSnapshot(), isNotNull);
     expect(controller.state.current?.id, 101);
