@@ -1,25 +1,60 @@
+import 'dart:math' as math;
+import 'dart:ui' as ui;
+
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:house_style/house_style.dart';
 
 import '../../../theme/recall_palette.dart';
+import 'leaf.dart';
 
-/// Turns from one page to the next. The new page is complete underneath from
-/// the first frame, so nothing flickers or fades; the old one lifts away over
-/// it. A page that will come back later slides back to the right instead.
+/// How a page gives way to the next one.
+enum Turning {
+  /// Read, and turned over to the left.
+  on,
+
+  /// Turned over to the right, among the pages still to come.
+  again,
+
+  /// The page turned last comes back from the left.
+  undo,
+
+  /// A loose sheet is laid over the page from the right.
+  lay,
+
+  /// That sheet is taken away again.
+  lift,
+
+  /// Nothing moves.
+  still,
+}
+
+/// Turns from one page to the next. The new page is whole and live from the
+/// first frame, so he can read and tap at once; what moves over it is only a
+/// picture of paper.
 class PageTurn extends StatefulWidget {
   const PageTurn({
     super.key,
     required this.pageKey,
     required this.child,
-    this.putBack = false,
+    this.turning = Turning.on,
+    this.facing = false,
   });
 
   /// A new key turns the page. The same key only updates it.
   final Object pageKey;
   final Widget child;
+  final Turning turning;
 
-  /// Whether the page being left goes back into the pages still to come.
-  final bool putBack;
+  /// Whether [child] is two pages side by side. The sheet then turns over the
+  /// fold between them, with the next page on its back.
+  final bool facing;
+
+  static const duration = Duration(milliseconds: 440);
+
+  /// The thumb gets it moving, its own weight carries it, the air under it
+  /// slows it down.
+  static const curve = Cubic(.3, .16, .16, 1);
 
   @override
   State<PageTurn> createState() => _PageTurnState();
@@ -28,139 +63,198 @@ class PageTurn extends StatefulWidget {
 class _PageTurnState extends State<PageTurn>
     with SingleTickerProviderStateMixin {
   late final _motion =
-      AnimationController(vsync: this, duration: HouseMotion.slow, value: 1)
+      AnimationController(vsync: this, duration: PageTurn.duration)
         ..addStatusListener((status) {
-          if (status == AnimationStatus.completed && _leaving != null) {
-            setState(() => _leaving = null);
-          }
+          if (status == AnimationStatus.completed) setState(_clear);
         });
-  // Each page keeps its own state, scroll position included, as it leaves.
-  GlobalKey _page = GlobalKey();
-  ({GlobalKey key, Widget child})? _leaving;
-  bool _putBack = false;
+  final _paper = GlobalKey();
+  int _page = 0;
+  _Pictures? _pictures;
 
   @override
   void didUpdateWidget(PageTurn old) {
     super.didUpdateWidget(old);
     if (old.pageKey == widget.pageKey) return;
-    final before = _page;
-    _page = GlobalKey();
-    if (HouseMotion.isDisabled(context)) {
-      _leaving = null;
-      _motion.value = 1;
+    _clear();
+    _page++;
+    if (widget.turning == Turning.still || HouseMotion.isDisabled(context)) {
       return;
     }
-    _leaving = (key: before, child: old.child);
-    _putBack = widget.putBack;
+    final before = _photograph();
+    if (before == null) return;
+    final pictures = _pictures = _Pictures(
+      before: before,
+      scale: _scale,
+      turning: widget.turning,
+      facing: widget.facing && old.facing,
+    );
     _motion.forward(from: 0);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && pictures == _pictures) pictures.after = _photograph();
+    });
+  }
+
+  double get _scale => math.min(MediaQuery.devicePixelRatioOf(context), 3);
+
+  /// The page as it was last drawn, or null when it isn't on screen.
+  ui.Image? _photograph() {
+    final paper = _paper.currentContext?.findRenderObject();
+    if (paper is! RenderRepaintBoundary ||
+        !paper.hasSize ||
+        paper.size.isEmpty) {
+      return null;
+    }
+    try {
+      return paper.toImageSync(pixelRatio: _scale);
+    } catch (_) {
+      // Never drawn, or about to be drawn again. The page changes without it.
+      return null;
+    }
+  }
+
+  void _clear() {
+    _motion.stop();
+    _pictures?.dispose();
+    _pictures = null;
   }
 
   @override
   void dispose() {
+    _clear();
     _motion.dispose();
     super.dispose();
   }
 
-  Widget _sheet(GlobalKey key, Widget child, bool live) => IgnorePointer(
-    key: key,
-    ignoring: !live,
-    child: ExcludeFocus(
-      excluding: !live,
-      child: ExcludeSemantics(
-        excluding: !live,
-        child: ColoredBox(color: context.palette.page, child: child),
-      ),
+  @override
+  Widget build(BuildContext context) => ClipRect(
+    child: Stack(
+      fit: StackFit.expand,
+      children: [
+        RepaintBoundary(
+          key: _paper,
+          child: ColoredBox(
+            color: context.palette.page,
+            child: KeyedSubtree(key: ValueKey(_page), child: widget.child),
+          ),
+        ),
+        if (_pictures case final pictures?)
+          Positioned.fill(
+            child: IgnorePointer(
+              child: CustomPaint(painter: _TurnPainter(pictures, _motion)),
+            ),
+          ),
+      ],
     ),
   );
+}
 
-  @override
-  Widget build(BuildContext context) {
-    final leaving = _leaving;
-    return AnimatedBuilder(
-      animation: _motion,
-      builder: (context, _) {
-        final t = HouseMotion.standard.transform(_motion.value);
-        return ClipRect(
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              _sheet(_page, widget.child, true),
-              if (leaving != null)
-                _LiftedPage(
-                  progress: t,
-                  putBack: _putBack,
-                  child: _sheet(leaving.key, leaving.child, false),
-                ),
-            ],
-          ),
-        );
-      },
-    );
+class _Pictures {
+  _Pictures({
+    required this.before,
+    required this.scale,
+    required this.turning,
+    required this.facing,
+  });
+
+  final ui.Image before;
+  final double scale;
+  final Turning turning;
+  final bool facing;
+
+  /// There from the second frame on; until then nothing of it is in sight.
+  ui.Image? after;
+
+  void dispose() {
+    before.dispose();
+    after?.dispose();
+    after = null;
   }
 }
 
-class _LiftedPage extends StatelessWidget {
-  const _LiftedPage({
-    required this.progress,
-    required this.putBack,
-    required this.child,
-  });
+class _TurnPainter extends CustomPainter {
+  _TurnPainter(this.pictures, this.motion) : super(repaint: motion);
 
-  final double progress;
-  final bool putBack;
-  final Widget child;
+  final _Pictures pictures;
+  final Animation<double> motion;
 
   @override
-  Widget build(BuildContext context) => LayoutBuilder(
-    builder: (context, constraints) {
-      final width = constraints.maxWidth;
-      final edge = width * (putBack ? progress : 1 - progress);
-      const cast = 28.0;
-      return Stack(
-        fit: StackFit.expand,
-        children: [
-          // The edge of the lifted page throws a short shadow on the next one.
-          Positioned(
-            top: 0,
-            bottom: 0,
-            left: putBack ? edge - cast : edge,
-            width: cast,
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: putBack ? Alignment.centerRight : Alignment.centerLeft,
-                  end: putBack ? Alignment.centerLeft : Alignment.centerRight,
-                  colors: [
-                    Colors.black.withValues(alpha: .45 * (1 - progress)),
-                    Colors.transparent,
-                  ],
-                ),
-              ),
-            ),
-          ),
-          if (putBack)
-            Transform.translate(offset: Offset(edge, 0), child: child)
-          else
-            ClipRect(
-              clipper: _Before(edge),
-              child: Transform.translate(
-                offset: Offset(-width * .12 * progress, 0),
-                child: child,
-              ),
-            ),
-        ],
-      );
-    },
-  );
-}
+  void paint(Canvas canvas, Size size) {
+    final _Pictures(:before, :after, :scale, :turning, :facing) = pictures;
+    final t = PageTurn.curve.transform(motion.value);
+    final all = Offset.zero & size;
+    void still(Rect part) => drawPart(canvas, before, part, part, scale);
 
-class _Before extends CustomClipper<Rect> {
-  const _Before(this.x);
-  final double x;
+    if (turning == Turning.lay || turning == Turning.lift) {
+      final sheet = turning == Turning.lay ? after : before;
+      if (turning == Turning.lay) still(all);
+      if (sheet == null) return;
+      _slide(canvas, all, sheet, turning == Turning.lay ? 1 - t : t);
+      return;
+    }
+
+    final half = size.width / 2;
+    final left = Rect.fromLTWH(0, 0, half, size.height);
+    final right = left.shift(Offset(half, 0));
+    final undo = turning == Turning.undo;
+    final toRight = turning == Turning.again;
+
+    // What the sheet hasn't reached yet.
+    if (facing) {
+      still(toRight || undo ? right : left);
+    } else if (undo) {
+      still(all);
+    }
+    final front = undo ? after : before;
+    final back = !facing
+        ? null
+        : undo
+        ? before
+        : after;
+    if (front == null || (facing && back == null)) {
+      // The first frame, before the new page has been drawn.
+      if (facing) still(all);
+      if (!facing && !undo) still(all);
+      return;
+    }
+    Leaf(
+      page: size,
+      hinge: facing
+          ? half
+          : toRight
+          ? size.width
+          : 0,
+      width: facing ? half : size.width,
+      front: front,
+      back: back,
+      scale: scale,
+      toRight: toRight,
+    ).paint(canvas, undo ? 1 - t : t);
+  }
+
+  /// A loose sheet, [out] of place by a part of its width.
+  void _slide(Canvas canvas, Rect all, ui.Image sheet, double out) {
+    final x = all.width * out;
+    const cast = 36.0;
+    final shade = Rect.fromLTWH(x - cast, 0, cast, all.height);
+    canvas.drawRect(
+      shade,
+      Paint()
+        ..shader = ui.Gradient.linear(shade.centerRight, shade.centerLeft, [
+          Color.fromRGBO(0, 0, 0, .5 * math.min(1, out * 6)),
+          const Color(0x00000000),
+        ]),
+    );
+    final to = all.translate(x, 0);
+    drawPart(canvas, sheet, all, to, pictures.scale);
+    // Off the page it catches a little light.
+    canvas.drawRect(
+      to,
+      Paint()
+        ..blendMode = BlendMode.plus
+        ..color = Color.fromRGBO(255, 255, 255, .045 * math.min(1, out * 3)),
+    );
+  }
 
   @override
-  Rect getClip(Size size) => Rect.fromLTWH(0, 0, x, size.height);
-
-  @override
-  bool shouldReclip(_Before old) => old.x != x;
+  bool shouldRepaint(_TurnPainter old) => old.pictures != pictures;
 }

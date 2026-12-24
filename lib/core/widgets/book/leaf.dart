@@ -1,0 +1,270 @@
+import 'dart:math' as math;
+import 'dart:typed_data';
+import 'dart:ui' as ui;
+
+import 'package:flutter/rendering.dart';
+
+/// One sheet of paper on its way over, bent the way paper bends: the edge under
+/// the thumb goes first and the rest follows it round. It is worked out in
+/// space, column by column, then lit from the upper left and seen from above.
+///
+/// [turned] is 0 while the sheet lies where it was read and 1 once it lies on
+/// the other side of the [hinge].
+class Leaf {
+  const Leaf({
+    required this.page,
+    required this.hinge,
+    required this.width,
+    required this.front,
+    required this.scale,
+    this.back,
+    this.toRight = false,
+  });
+
+  /// The whole area the sheet moves in.
+  final Size page;
+
+  /// Where it is held, and how far it reaches from there.
+  final double hinge;
+  final double width;
+
+  /// Pictures of whole pages; the sheet shows its own part of them.
+  final ui.Image front;
+  final ui.Image? back;
+
+  /// Pixels in the pictures for each point on the page.
+  final double scale;
+
+  /// Turns over to the right, back among the pages still to come.
+  final bool toRight;
+
+  static const _columns = 44;
+  static const _rows = 9;
+
+  /// The empty side of the sheet, lying flat and standing up in the light.
+  static const _paper = Color(0xFF1B1D1F);
+  static const _lit = Color(0xFF34383A);
+
+  void paint(Canvas canvas, double turned) {
+    if (turned <= 0 && back == null) {
+      _flat(canvas);
+      return;
+    }
+    final facing = back != null;
+    // A page with another one behind the fold is stiffer than a loose one.
+    final bend = facing ? .95 : .6;
+    final eye = 2.3 * math.max(page.width, page.height);
+    final sway = .32 * turned * (1 - turned);
+
+    const across = _columns + 1;
+    const count = across * (_rows + 1);
+    final at = Float32List(count * 2);
+    final frontTexture = Float32List(count * 2);
+    final backTexture = Float32List(count * 2);
+    final frontShade = Int32List(count);
+    final backShade = Int32List(count);
+    final frontLight = Int32List(count);
+    final paper = Int32List(count);
+    final lean = Float32List(count);
+
+    // Along every row: the farthest the sheet reaches, and its free edge.
+    final reach = Float32List(_rows + 1), reachUp = Float32List(_rows + 1);
+    final free = Float32List(_rows + 1), freeUp = Float32List(_rows + 1);
+
+    for (var row = 0; row <= _rows; row++) {
+      final v = row / _rows;
+      final y = v * page.height;
+      // The thumb is at the foot, so the foot leads a little.
+      final p = (turned + sway * (v - .5)).clamp(0.0, 1.0);
+      double angle(double u) {
+        final t = ((u - 1 + p * (1 + bend)) / bend).clamp(0.0, 1.0);
+        return math.pi * t * t * (3 - 2 * t);
+      }
+
+      const step = 1 / _columns;
+      var x = 0.0, z = 0.0, far = double.negativeInfinity;
+      for (var column = 0; column <= _columns; column++) {
+        final u = column * step;
+        if (column > 0) {
+          final a = angle(u - step / 2);
+          x += math.cos(a) * width * step;
+          z += math.sin(a) * width * step;
+        }
+        final a = angle(u);
+        final i = row * across + column;
+        final near = eye / (eye - z);
+        final onPage = hinge + (toRight ? -x : x);
+        final px = page.width / 2 + (onPage - page.width / 2) * near;
+        final py = page.height * .45 + (y - page.height * .45) * near;
+        at[i * 2] = px;
+        at[i * 2 + 1] = py;
+        lean[i] = a;
+
+        final from = u * width;
+        frontTexture[i * 2] = (hinge + (toRight ? -from : from)) * scale;
+        backTexture[i * 2] = (hinge + (toRight ? from : -from)) * scale;
+        frontTexture[i * 2 + 1] = backTexture[i * 2 + 1] = y * scale;
+
+        final up = math.sin(a).clamp(0.0, 1.0);
+        frontShade[i] = _grey(1 - .3 * up * up * up);
+        backShade[i] = _grey(1 - .22 * up);
+        frontLight[i] = _grey(.105 * math.pow(up, 1.4).toDouble());
+        paper[i] = Color.lerp(_paper, _lit, up)!.toARGB32();
+
+        final outward = toRight ? -px : px;
+        if (outward > far) {
+          far = outward;
+          reach[row] = px;
+          reachUp[row] = z;
+        }
+        if (column == _columns) {
+          free[row] = px;
+          freeUp[row] = z;
+        }
+      }
+    }
+
+    final fronts = <int>[], backs = <int>[];
+    for (var column = 0; column < _columns; column++) {
+      for (var row = 0; row < _rows; row++) {
+        final a = row * across + column;
+        final b = a + 1, c = a + across, d = c + 1;
+        final over = (lean[a] + lean[b] + lean[c] + lean[d]) / 4 > math.pi / 2;
+        (over ? backs : fronts).addAll([a, b, c, b, d, c]);
+      }
+    }
+
+    void sheet(
+      List<int> which,
+      Int32List colors,
+      Paint paint, [
+      Float32List? of,
+    ]) {
+      if (which.isEmpty) return;
+      final vertices = ui.Vertices.raw(
+        VertexMode.triangles,
+        at,
+        textureCoordinates: of,
+        colors: colors,
+        indices: Uint16List.fromList(which),
+      );
+      canvas.drawVertices(vertices, BlendMode.modulate, paint);
+      vertices.dispose();
+      // Or the pictures stay in memory long after the page has turned.
+      (paint.shader as ui.ImageShader?)?.dispose();
+    }
+
+    Paint picture(ui.Image image) => Paint()
+      ..shader = ui.ImageShader(
+        image,
+        TileMode.clamp,
+        TileMode.clamp,
+        Matrix4.identity().storage,
+        filterQuality: FilterQuality.medium,
+      );
+    final plain = Paint()..color = const Color(0xFFFFFFFF);
+
+    // On the page it uncovers.
+    _shadow(canvas, reach, reachUp, away: !toRight, strength: .62, spread: .55);
+    sheet(fronts, frontShade, picture(front), frontTexture);
+    sheet(
+      fronts,
+      frontLight,
+      Paint()
+        ..color = const Color(0xFFFFFFFF)
+        ..blendMode = BlendMode.plus,
+    );
+    // On the part of itself, or the page, that it is about to cover.
+    _shadow(canvas, free, freeUp, away: toRight, strength: .5, spread: .45);
+    if (back case final back?) {
+      sheet(backs, backShade, picture(back), backTexture);
+      sheet(
+        backs,
+        frontLight,
+        Paint()
+          ..color = const Color(0xFFFFFFFF)
+          ..blendMode = BlendMode.plus,
+      );
+    } else {
+      sheet(backs, paper, plain);
+      // Print shows through thin paper, the wrong way round.
+      final faint = Int32List(count)
+        ..fillRange(0, count, const Color(0x0DFFFFFF).toARGB32());
+      sheet(backs, faint, picture(front), frontTexture);
+    }
+  }
+
+  static int _grey(double value) {
+    final v = (value * 255).round().clamp(0, 255);
+    return 0xFF000000 | v << 16 | v << 8 | v;
+  }
+
+  void _flat(Canvas canvas) {
+    final area = Rect.fromLTWH(
+      toRight ? hinge - width : hinge,
+      0,
+      width,
+      page.height,
+    );
+    drawPart(canvas, front, area, area, scale);
+  }
+
+  /// Shade that falls from a raised edge, softer and wider the higher it is.
+  void _shadow(
+    Canvas canvas,
+    Float32List x,
+    Float32List up, {
+    required bool away,
+    required double strength,
+    required double spread,
+  }) {
+    final at = Float32List((_rows + 1) * 4);
+    final colors = Int32List((_rows + 1) * 2);
+    final indices = <int>[];
+    for (var row = 0; row <= _rows; row++) {
+      final y = page.height * row / _rows;
+      final wide = (10 + up[row] * spread) * (away ? 1 : -1);
+      final deep = strength * (up[row] / 36).clamp(0.0, 1.0);
+      at
+        ..[row * 4] = x[row]
+        ..[row * 4 + 1] = y
+        ..[row * 4 + 2] = x[row] + wide
+        ..[row * 4 + 3] = y;
+      colors[row * 2] = (deep * 255).round() << 24;
+      if (row == _rows) break;
+      final a = row * 2;
+      indices.addAll([a, a + 1, a + 2, a + 1, a + 3, a + 2]);
+    }
+    final vertices = ui.Vertices.raw(
+      VertexMode.triangles,
+      at,
+      colors: colors,
+      indices: Uint16List.fromList(indices),
+    );
+    canvas.drawVertices(
+      vertices,
+      BlendMode.modulate,
+      Paint()..color = const Color(0xFFFFFFFF),
+    );
+    vertices.dispose();
+  }
+}
+
+/// Draws [from] a picture of a page [to] a place on it.
+void drawPart(
+  Canvas canvas,
+  ui.Image image,
+  Rect from,
+  Rect to,
+  double scale,
+) => canvas.drawImageRect(
+  image,
+  Rect.fromLTRB(
+    from.left * scale,
+    from.top * scale,
+    from.right * scale,
+    from.bottom * scale,
+  ),
+  to,
+  Paint()..filterQuality = FilterQuality.medium,
+);

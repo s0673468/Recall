@@ -45,8 +45,10 @@ abstract final class RecallType {
       : letters > 100
       ? (wide ? _book(28, 39, p.ink) : _book(25, 35, p.ink))
       : wide
-      ? _book(34, 45, p.ink)
-      : _book(28, 38, p.ink);
+      ? (letters > 48 ? _book(34, 45, p.ink) : _book(42, 52, p.ink))
+      : letters > 48
+      ? _book(28, 38, p.ink)
+      : _book(34, 43, p.ink);
 
   static TextStyle answer(
     RecallPalette p,
@@ -60,7 +62,7 @@ abstract final class RecallType {
       : _book(24, 33, p.ink, FontWeight.w600);
 
   /// An answer that is only a formula, in the formula's own weight.
-  static TextStyle formula(RecallPalette p) => _book(26, 38, p.ink);
+  static TextStyle formula(RecallPalette p) => _book(31, 44, p.ink);
 
   /// The line that makes the answer click.
   static TextStyle note(RecallPalette p, {bool wide = false}) =>
@@ -72,6 +74,9 @@ abstract final class RecallType {
   static TextStyle body(RecallPalette p) => _book(20, 31, p.ink);
   static TextStyle lede(RecallPalette p) => _book(24, 34, p.ink);
   static TextStyle title(RecallPalette p) => _book(34, 40, p.ink);
+
+  /// The title of an explainer in a list of them.
+  static TextStyle entry(Color color) => _book(20, 28, color);
   static TextStyle heading(RecallPalette p) =>
       _book(24, 31, p.ink, FontWeight.w600);
 

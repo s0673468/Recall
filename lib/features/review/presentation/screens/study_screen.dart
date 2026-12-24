@@ -11,6 +11,8 @@ import '../../../../core/widgets/book/book_layout.dart';
 import '../../../../core/widgets/book/book_page.dart';
 import '../../../../core/widgets/book/book_sheet.dart';
 import '../../../../core/widgets/book/page_turn.dart';
+import '../../../../core/widgets/book/tailpiece.dart';
+import '../../../../core/widgets/book/unfold.dart';
 import '../../../../core/widgets/frame/app_frame.dart';
 import '../../../../theme/recall_palette.dart';
 import '../../../../theme/recall_type.dart';
@@ -22,6 +24,7 @@ import '../../data/models.dart';
 import '../../data/recall_api.dart';
 import '../../domain/concept_attribution.dart';
 import '../../domain/stats_models.dart';
+import '../../domain/study_day.dart';
 import '../widgets/card_text.dart';
 import '../widgets/recall_head.dart';
 import '../widgets/remediation_rows.dart';
@@ -65,8 +68,12 @@ class _StudyScreenState extends State<StudyScreen> {
   /// The page beside the card on a spread, and the card it was opened from.
   ({int cardId, ConceptPage page, List<ConceptNodeInfo> nodes})? _beside;
 
-  /// Whether the page now leaving goes back into the pages still to come.
-  bool _putBack = false;
+  /// How the page now leaving goes, and what is on screen.
+  Turning _turning = Turning.on;
+  Object? _shown;
+
+  /// The key he pressed last. The next one grows out of it.
+  Rating _rated = Rating.good;
 
   ReviewController get controller => widget.controller;
   bool get _nativeIos => widget.nativeIos ?? recallRunsAsNativeIos();
@@ -94,13 +101,14 @@ class _StudyScreenState extends State<StudyScreen> {
 
   void _undo() {
     if (!_undoable) return;
-    _putBack = true;
+    _turning = Turning.undo;
     unawaited(controller.undo());
   }
 
   void _rate(ReviewCard card, Map<Rating, Duration> intervals, Rating rating) {
     if (!controller.state.showBack) return;
-    _putBack = rating == Rating.again;
+    _turning = rating == Rating.again ? Turning.again : Turning.on;
+    _rated = rating;
     unawaited(
       _absorbRefusedSave(
         controller.rate(
@@ -258,7 +266,7 @@ class _StudyScreenState extends State<StudyScreen> {
       case 'like' when sameCard:
         await _absorbRefusedSave(controller.toggleLike());
       case 'dislike' when sameCard:
-        _putBack = false;
+        _turning = Turning.on;
         await _absorbRefusedSave(controller.hideCurrent('dislike'));
       case 'flag' when sameCard:
         if (button.mounted) await _showFlagSheet(cardId, button);
@@ -286,7 +294,7 @@ class _StudyScreenState extends State<StudyScreen> {
     );
     if (!mounted || reason == null) return;
     if (controller.state.current?.id != cardId) return;
-    _putBack = false;
+    _turning = Turning.on;
     await _absorbRefusedSave(
       reason == 'delete'
           ? controller.hideCurrent(reason)
@@ -324,6 +332,13 @@ class _StudyScreenState extends State<StudyScreen> {
           ? _end(s)
           : _session(s, card, spread: spread, onRate: rate);
       final notice = controller.flagNotice;
+      // Cards that arrive are simply there. Only a page he had can turn.
+      final turning = turn == 'loading' || _shown == 'loading'
+          ? Turning.still
+          : card == null
+          ? Turning.on
+          : _turning;
+      _shown = turn;
 
       // On a spread Back closes the explainer first, as it does on one page.
       final here = (AppPlace.maybeOf(context) ?? 0) == 0;
@@ -364,7 +379,8 @@ class _StudyScreenState extends State<StudyScreen> {
                       spread: spread,
                       page: PageTurn(
                         pageKey: turn,
-                        putBack: _putBack && card != null,
+                        turning: turning,
+                        facing: spread,
                         child: page,
                       ),
                       foot: [if (notice != null) _Notice(notice), ?pad],
@@ -429,6 +445,7 @@ class _StudyScreenState extends State<StudyScreen> {
       pad: StudyPad(
         key: _pad,
         revealed: s.showBack,
+        rated: _rated,
         enabled: !controller.rateInFlight,
         onReveal: controller.flip,
         onRate: onRate,
@@ -478,6 +495,7 @@ class _StudyScreenState extends State<StudyScreen> {
             : paused
             ? 'Enough for today.'
             : 'Done for today.',
+        day: noCards ? null : StudyDay.start(controller.clock()),
         children: [
           if (widget.api != null && widget.store != null)
             RemediationSection(
@@ -584,7 +602,8 @@ class _CardPage extends StatelessWidget {
               CardQuestion(card: card, revealed: showBack),
               _Reveal(
                 shown: showBack,
-                rule: true,
+                before: margin,
+                after: margin,
                 builder: (context) =>
                     CardAnswer(card: card, readingAction: readingAction),
               ),
@@ -613,14 +632,16 @@ class _CardPage extends StatelessWidget {
             foot: true,
             child: PageTurn(
               pageKey: beside == null ? 'answer' : 'explainer',
-              putBack: beside == null,
+              turning: beside == null ? Turning.lift : Turning.lay,
               child:
                   beside ??
                   SingleChildScrollView(
                     padding: EdgeInsets.fromLTRB(gutter, sink, margin, 40),
                     child: _Reveal(
                       shown: showBack,
-                      rule: false,
+                      sideways: true,
+                      before: gutter,
+                      after: margin,
                       builder: (context) =>
                           CardAnswer(card: card, readingAction: readingAction),
                     ),
@@ -633,17 +654,24 @@ class _CardPage extends StatelessWidget {
   }
 }
 
-/// The answer arrives under a rule that draws across the page. The question
-/// above it never moves, unless the answer would land out of sight.
+/// The answer was folded away behind the page. On one page it swings down from
+/// a crease under the question, on two it opens out from the fold. The question
+/// never moves, unless the answer would land out of sight.
 class _Reveal extends StatefulWidget {
   const _Reveal({
     required this.shown,
-    required this.rule,
     required this.builder,
+    required this.before,
+    required this.after,
+    this.sideways = false,
   });
 
   final bool shown;
-  final bool rule;
+  final bool sideways;
+
+  /// The page's margins on either side of the answer.
+  final double before;
+  final double after;
   final WidgetBuilder builder;
 
   @override
@@ -653,7 +681,7 @@ class _Reveal extends StatefulWidget {
 class _RevealState extends State<_Reveal> with SingleTickerProviderStateMixin {
   late final _motion = AnimationController(
     vsync: this,
-    duration: HouseMotion.base,
+    duration: const Duration(milliseconds: 380),
     value: widget.shown ? 1 : 0,
   );
 
@@ -701,6 +729,9 @@ class _RevealState extends State<_Reveal> with SingleTickerProviderStateMixin {
     super.dispose();
   }
 
+  /// Lets go at once and lands softly.
+  static const _fall = Cubic(.2, .55, .2, 1);
+
   @override
   Widget build(BuildContext context) {
     if (!widget.shown) return const SizedBox.shrink();
@@ -709,32 +740,25 @@ class _RevealState extends State<_Reveal> with SingleTickerProviderStateMixin {
       animation: _motion,
       child: widget.builder(context),
       builder: (context, child) {
-        final t = HouseMotion.standard.transform(_motion.value);
+        final t = _fall.transform(_motion.value);
+        final answer = Unfold(
+          open: t,
+          sideways: widget.sideways,
+          before: widget.before,
+          after: widget.after,
+          child: Padding(
+            padding: EdgeInsets.only(top: widget.sideways ? 0 : 27),
+            child: child,
+          ),
+        );
+        if (widget.sideways) return answer;
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            if (widget.rule)
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 27),
-                child: Align(
-                  alignment: AlignmentDirectional.centerStart,
-                  heightFactor: 1,
-                  child: FractionallySizedBox(
-                    widthFactor: t,
-                    child: ColoredBox(
-                      color: palette.rule,
-                      child: const SizedBox(height: 1),
-                    ),
-                  ),
-                ),
-              ),
-            Opacity(
-              opacity: t,
-              child: Transform.translate(
-                offset: Offset(0, 10 * (1 - t)),
-                child: child,
-              ),
-            ),
+            const SizedBox(height: 27),
+            // The crease, which stays as the rule between the two.
+            ColoredBox(color: palette.rule, child: const SizedBox(height: 1)),
+            answer,
           ],
         );
       },
@@ -766,42 +790,85 @@ class _Notice extends StatelessWidget {
 
 /// A page that says one thing: the end of a session, or a problem.
 class _Statement extends StatelessWidget {
-  const _Statement({super.key, required this.title, this.children = const []});
+  const _Statement({
+    super.key,
+    required this.title,
+    this.children = const [],
+    this.day,
+  });
 
   final String title;
   final List<Widget> children;
+
+  /// The day whose drawing closes the page.
+  final DateTime? day;
 
   @override
   Widget build(BuildContext context) {
     final margin = BookLayout.margin(context);
     final sink = BookLayout.sink(context);
     final statement = BookStatement(title);
-    if (!BookLayout.isSpread(context)) {
-      return ListView(
-        padding: EdgeInsets.fromLTRB(margin, sink, margin, 40),
-        children: [statement, const SizedBox(height: 32), ...children],
-      );
-    }
-    final gutter = BookLayout.gutter(context);
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Expanded(
-          child: SingleChildScrollView(
-            padding: EdgeInsets.fromLTRB(margin, sink, gutter, 40),
-            child: Align(
-              alignment: AlignmentDirectional.topStart,
-              child: statement,
+    // It takes the room that is left and goes when there is none.
+    Widget? drawing(double width) => day == null || BookLayout.isLow(context)
+        ? null
+        : SliverFillRemaining(
+            hasScrollBody: false,
+            child: Center(
+              child: Tailpiece(
+                day: day!,
+                size: (width * .86).clamp(
+                  120.0,
+                  MediaQuery.sizeOf(context).height * .4,
+                ),
+              ),
             ),
-          ),
-        ),
-        Expanded(
-          child: ListView(
-            padding: EdgeInsets.fromLTRB(gutter, sink + 8, margin, 40),
-            children: children,
-          ),
-        ),
-      ],
+          );
+    return LayoutBuilder(
+      builder: (context, room) {
+        if (!BookLayout.isSpread(context)) {
+          return CustomScrollView(
+            slivers: [
+              SliverPadding(
+                padding: EdgeInsets.fromLTRB(margin, sink, margin, 0),
+                sliver: SliverList.list(
+                  children: [
+                    statement,
+                    const SizedBox(height: 32),
+                    ...children,
+                  ],
+                ),
+              ),
+              ?drawing(room.maxWidth - 2 * margin),
+            ],
+          );
+        }
+        final gutter = BookLayout.gutter(context);
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Expanded(
+              child: SingleChildScrollView(
+                padding: EdgeInsets.fromLTRB(margin, sink, gutter, 40),
+                child: Align(
+                  alignment: AlignmentDirectional.topStart,
+                  child: statement,
+                ),
+              ),
+            ),
+            Expanded(
+              child: CustomScrollView(
+                slivers: [
+                  SliverPadding(
+                    padding: EdgeInsets.fromLTRB(gutter, sink + 8, margin, 0),
+                    sliver: SliverList.list(children: children),
+                  ),
+                  ?drawing(room.maxWidth / 2 - gutter - margin),
+                ],
+              ),
+            ),
+          ],
+        );
+      },
     );
   }
 }

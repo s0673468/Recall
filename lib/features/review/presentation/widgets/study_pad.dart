@@ -10,12 +10,14 @@ import '../../../../theme/recall_type.dart';
 /// The main button of the study page, from the first card to the last page. One
 /// sand key shows the answer; it then draws in to become Good on a strip with
 /// the other three. The thumb that opened the answer is already resting on the
-/// most common one.
+/// most common one. Whichever he presses grows into the next key, so it is
+/// under his thumb again.
 class StudyPad extends StatefulWidget {
   const StudyPad({
     super.key,
     this.label = 'Show answer',
     required this.revealed,
+    this.rated = Rating.good,
     required this.enabled,
     required this.onReveal,
     required this.onRate,
@@ -24,6 +26,9 @@ class StudyPad extends StatefulWidget {
   /// What the whole key does while there is nothing to rate.
   final String label;
   final bool revealed;
+
+  /// The key the next one grows out of.
+  final Rating rated;
   final bool enabled;
   final VoidCallback onReveal;
   final ValueChanged<Rating> onRate;
@@ -164,8 +169,16 @@ class StudyPadState extends State<StudyPad> with TickerProviderStateMixin {
               builder: (context, _) {
                 final t = still
                     ? (widget.revealed ? 1.0 : 0.0)
-                    : Curves.easeOutCubic.transform(_motion.value);
-                final good = Rect.lerp(Offset.zero & size, cells[2], t)!;
+                    : widget.revealed
+                    ? Curves.easeOutCubic.transform(_motion.value)
+                    // As quick off the mark on the way back.
+                    : 1 - Curves.easeOutCubic.transform(1 - _motion.value);
+                final from = widget.revealed ? Rating.good : widget.rated;
+                final good = Rect.lerp(
+                  Offset.zero & size,
+                  cells[from.index],
+                  t,
+                )!;
                 return Stack(
                   children: [
                     Positioned.fill(
@@ -190,6 +203,16 @@ class StudyPadState extends State<StudyPad> with TickerProviderStateMixin {
                                   children: [
                                     key(0, Rating.again),
                                     key(1, Rating.hard),
+                                    if (from != Rating.good)
+                                      Positioned.fromRect(
+                                        rect: cells[2],
+                                        child: Center(
+                                          child: Text(
+                                            'Good',
+                                            style: RecallType.key(palette.soft),
+                                          ),
+                                        ),
+                                      ),
                                     key(3, Rating.easy),
                                   ],
                                 ),
@@ -228,7 +251,7 @@ class StudyPadState extends State<StudyPad> with TickerProviderStateMixin {
                             if (t > 0)
                               Opacity(
                                 opacity: (2 * t - 1).clamp(0, 1),
-                                child: word('Good'),
+                                child: word(StudyPad.labels[from]!),
                               ),
                           ],
                         ),

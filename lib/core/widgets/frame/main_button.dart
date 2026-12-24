@@ -69,7 +69,7 @@ class MainButton extends StatelessWidget {
 }
 
 /// A key: one word on a rounded ground.
-class PadKey extends StatelessWidget {
+class PadKey extends StatefulWidget {
   const PadKey({
     super.key,
     required this.label,
@@ -90,34 +90,53 @@ class PadKey extends StatelessWidget {
   final Widget? child;
 
   @override
+  State<PadKey> createState() => _PadKeyState();
+}
+
+class _PadKeyState extends State<PadKey> {
+  bool _down = false;
+
+  @override
   Widget build(BuildContext context) => Semantics(
     // Its own place on the page, or a screen reader takes the page for it.
     container: true,
     button: true,
-    enabled: onPressed != null,
-    label: label,
-    onTap: onPressed,
+    enabled: widget.onPressed != null,
+    label: widget.label,
+    onTap: widget.onPressed,
     excludeSemantics: true,
-    child: Material(
-      color: color,
-      borderRadius: const BorderRadius.all(MainAction.radius),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: onPressed,
-        highlightColor: pressed,
-        child: Center(
-          heightFactor: 1,
-          child:
-              child ??
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 8),
-                child: Text(
-                  label,
-                  textAlign: TextAlign.center,
-                  style: RecallType.key(onColor, strong: strong),
-                ),
+    // It gives under the thumb and comes back slower than it went.
+    child: AnimatedScale(
+      scale: _down ? .965 : 1,
+      duration: HouseMotion.duration(
+        context,
+        _down ? const Duration(milliseconds: 70) : HouseMotion.base,
+      ),
+      curve: HouseMotion.standard,
+      child: _key(context),
+    ),
+  );
+
+  Widget _key(BuildContext context) => Material(
+    color: widget.color,
+    borderRadius: const BorderRadius.all(MainAction.radius),
+    clipBehavior: Clip.antiAlias,
+    child: InkWell(
+      onTap: widget.onPressed,
+      highlightColor: widget.pressed,
+      onHighlightChanged: (down) => setState(() => _down = down),
+      child: Center(
+        heightFactor: 1,
+        child:
+            widget.child ??
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 8),
+              child: Text(
+                widget.label,
+                textAlign: TextAlign.center,
+                style: RecallType.key(widget.onColor, strong: widget.strong),
               ),
-        ),
+            ),
       ),
     ),
   );

@@ -254,7 +254,10 @@ void main() {
         await tester.tap(find.text('Show answer'));
         await tester.pumpAndSettle();
         await tester.tap(await findInStudyMenu(tester, 'Hide it until Sunday'));
-        await tester.pumpAndSettle();
+        // Not to the end of the day's drawing, which outlasts the message.
+        for (var i = 0; i < 10; i++) {
+          await tester.pump(const Duration(milliseconds: 100));
+        }
         expect(controller.state.isDone, isTrue);
         expect(controller.state.reviewedToday, 1);
         expect(studyCount, findsNothing);
