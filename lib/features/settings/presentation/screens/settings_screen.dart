@@ -509,6 +509,7 @@ class _StepperState extends State<_Stepper> {
       _up = by > 0;
       _held = next;
     });
+    if (next == 0 || next == RecallPrefs.maxNewLimit) return;
     _again = Timer(
       Duration(milliseconds: steps < 8 ? 110 : 220),
       () => _hold(by, steps + 1),
@@ -537,7 +538,8 @@ class _StepperState extends State<_Stepper> {
     Widget key(IconData icon, String label, int by, {required bool works}) =>
         GestureDetector(
           onLongPressStart: works ? (_) => _hold(by) : null,
-          onLongPressEnd: works ? (_) => _letGo() : null,
+          // Stays on at the limit, or the number he let go of is never saved.
+          onLongPressEnd: (_) => _letGo(),
           onLongPressCancel: _letGo,
           child: Tooltip(
             message: '$label: $name',

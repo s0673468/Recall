@@ -96,6 +96,23 @@ void main() {
       prefs.value.newLimitDefault,
     );
 
+    // Held all the way down it stops at nought, and nought is saved too.
+    api.savedRecallPrefs.clear();
+    final down = await tester.startGesture(
+      tester.getCenter(find.byTooltip('Fewer: New cards a day')),
+    );
+    for (var i = 0; i < 40; i++) {
+      await tester.pump(const Duration(milliseconds: 220));
+    }
+    expect(api.savedRecallPrefs, isEmpty);
+    await down.up();
+    await tester.pumpAndSettle();
+    expect(prefs.value.newLimitDefault, 0);
+    expect(api.savedRecallPrefs.single['new_limit_default'], 0);
+    await tester.tap(increase);
+    await tester.pumpAndSettle();
+    expect(prefs.value.newLimitDefault, 1);
+
     api.user = testUser('other-owner');
     await prefs.activateOwner('other-owner');
     await tester.pumpAndSettle();

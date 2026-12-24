@@ -125,13 +125,19 @@ class _WheelState extends State<_Wheel> {
     widget.onChanged(at);
   }
 
-  void _step(int by) => unawaited(
-    _roll.animateToItem(
-      _roll.selectedItem + by,
-      duration: HouseMotion.duration(context, HouseMotion.base),
-      curve: HouseMotion.standard,
-    ),
-  );
+  void _step(int by) {
+    final item = _roll.selectedItem + by;
+    final duration = HouseMotion.duration(context, HouseMotion.base);
+    // With motion turned off it goes there at once.
+    if (duration == Duration.zero) return _roll.jumpToItem(item);
+    unawaited(
+      _roll.animateToItem(
+        item,
+        duration: duration,
+        curve: HouseMotion.standard,
+      ),
+    );
+  }
 
   @override
   void dispose() {

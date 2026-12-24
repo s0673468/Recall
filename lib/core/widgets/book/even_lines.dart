@@ -1,9 +1,12 @@
+import 'dart:math' as math;
+
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 
 /// Sets a short passage in lines of about the same length, so it never ends on
 /// one lonely word. It takes the narrowest measure that needs no more height,
-/// whatever stands in the lines: words, formulas or both.
+/// whatever stands in the lines: words, formulas or both. A formula keeps its
+/// size: the passage never gets narrower than the widest one.
 class EvenLines extends SingleChildRenderObjectWidget {
   const EvenLines({
     super.key,
@@ -52,6 +55,39 @@ class _RenderEvenLines extends RenderProxyBox {
   /// More than this is running text, which reads best at full measure.
   static const _most = 6.5;
 
+  /// The widest formula in the passage as it was just laid out. In less room
+  /// it would be drawn smaller, which looks like a passage that still fits.
+  static double _widestPart(RenderObject passage) {
+    var widest = 0.0;
+    void measure(
+      InlineSpan? text,
+      List<TextBox> Function(TextSelection) boxesFor,
+    ) {
+      final plain = text?.toPlainText(includeSemanticsLabels: false) ?? '';
+      for (final part in '\uFFFC'.allMatches(plain)) {
+        final boxes = boxesFor(
+          TextSelection(baseOffset: part.start, extentOffset: part.end),
+        );
+        for (final box in boxes) {
+          widest = math.max(widest, box.right - box.left);
+        }
+      }
+    }
+
+    void visit(RenderObject object) {
+      if (object is RenderParagraph) {
+        measure(object.text, object.getBoxesForSelection);
+      } else if (object is RenderEditable) {
+        measure(object.text, object.getBoxesForSelection);
+      } else {
+        object.visitChildren(visit);
+      }
+    }
+
+    visit(passage);
+    return widest;
+  }
+
   @override
   void performLayout() {
     final child = this.child!;
@@ -63,7 +99,7 @@ class _RenderEvenLines extends RenderProxyBox {
 
     final full = height(width);
     if (width.isFinite && full > _line * 1.5 && full < _line * _most) {
-      var low = width * _narrowest, high = width;
+      var low = math.max(width * _narrowest, _widestPart(child)), high = width;
       while (high - low > 4) {
         final middle = (low + high) / 2;
         height(middle) > full + .5 ? low = middle : high = middle;
