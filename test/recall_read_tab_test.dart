@@ -567,6 +567,19 @@ void main() {
       );
     }
 
+    testWidgets('unfolding keeps what he typed in the search', (tester) async {
+      await open(tester, library(), size: const Size(411, 960));
+      await tester.enterText(search, 'att');
+      await tester.pumpAndSettle();
+      for (final size in const [Size(790, 884), Size(884, 790)]) {
+        tester.view.physicalSize = size * tester.view.devicePixelRatio;
+        await tester.pumpAndSettle();
+        expect(tester.widget<TextField>(search).controller!.text, 'att');
+        expect(find.text('Topics'), findsOneWidget);
+      }
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets('typing in the search never reaches the card', (tester) async {
       final api = library();
       SharedPreferences.setMockInitialValues({});
