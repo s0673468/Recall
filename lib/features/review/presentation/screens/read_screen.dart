@@ -6,7 +6,7 @@ import 'package:flutter/material.dart';
 import '../../../../core/platform/recall_platform.dart';
 import '../../../../core/widgets/book/book_layout.dart';
 import '../../../../core/widgets/book/book_page.dart';
-import '../../../../core/widgets/book/book_link.dart';
+import '../../../../core/widgets/book/book_problem.dart';
 import '../../../../navigation/recall_page_route.dart';
 import '../../../../theme/recall_palette.dart';
 import '../../../../theme/recall_type.dart';
@@ -20,6 +20,7 @@ import '../../domain/concept_attribution.dart';
 import '../../data/models.dart' show ReviewCard;
 import '../../domain/stats_models.dart';
 import '../../domain/study_day.dart';
+import '../widgets/card_hit.dart';
 import 'card_page_screen.dart';
 import 'primer_screen.dart';
 
@@ -264,7 +265,12 @@ class ReadScreenState extends State<ReadScreen> {
     Navigator.of(context).push(
       buildRecallPageRoute<void>(
         nativeIos: recallRunsAsNativeIos(),
-        builder: (_) => CardPageScreen(card: hit.card),
+        builder: (_) => CardPageScreen(
+          card: hit.card,
+          deck: hit.deck.split(' › ').last,
+          api: widget.api,
+          store: widget.store,
+        ),
       ),
     );
   }
@@ -299,7 +305,21 @@ class ReadScreenState extends State<ReadScreen> {
           ],
         ),
         right: failed
-            ? [SliverToBoxAdapter(child: _Problem(onRetry: _retry))]
+            ? [
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding: EdgeInsets.only(
+                      top: BookLayout.isSpread(context) ? 0 : 28,
+                    ),
+                    child: BookProblem(
+                      text: 'Couldn’t load the explainers.',
+                      offline: widget.controller?.state.offline ?? false,
+                      retryKey: const Key('recall_read_retry'),
+                      onRetry: _retry,
+                    ),
+                  ),
+                ),
+              ]
             : data == null
             ? [
                 SliverToBoxAdapter(
@@ -571,13 +591,10 @@ class ReadScreenState extends State<ReadScreen> {
                 itemCount: hits.length,
                 itemBuilder: (context, index) {
                   final hit = hits[index];
-                  return BookEntry(
+                  return CardHit(
                     key: ValueKey('recall_card_hit_${hit.card.id}'),
-                    title: hit.front.isEmpty ? 'Card' : hit.front,
-                    note: hit.match == hit.front ? null : hit.match,
-                    maxLines: 2,
-                    book: true,
-                    line: false,
+                    hit: hit,
+                    query: _query.text,
                     onTap: () => _openCard(hit),
                   );
                 },
@@ -611,35 +628,6 @@ class _OpenPage extends StatelessWidget {
         padding: const EdgeInsets.only(top: 16, bottom: 8),
         child: PrimerOpening(page: page),
       ),
-    ),
-  );
-}
-
-class _Problem extends StatelessWidget {
-  const _Problem({required this.onRetry});
-
-  final VoidCallback onRetry;
-
-  @override
-  Widget build(BuildContext context) => Padding(
-    padding: EdgeInsets.only(top: BookLayout.isSpread(context) ? 0 : 28),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Semantics(
-          liveRegion: true,
-          child: Text(
-            'Couldn’t load the explainers.',
-            style: RecallType.say(context.palette.soft),
-          ),
-        ),
-        const SizedBox(height: 4),
-        BookLink(
-          key: const Key('recall_read_retry'),
-          label: 'Try again',
-          onTap: onRetry,
-        ),
-      ],
     ),
   );
 }

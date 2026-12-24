@@ -66,7 +66,10 @@ class CardAnswer extends StatelessWidget {
       TextStyle style, {
       bool svg = false,
       String? priorAnswer,
+      bool answer = false,
     }) => CardFace(
+      balanced: answer,
+      tidy: !answer,
       previousCardFields: [card.front, ?priorAnswer],
       html: html,
       hasLatex: card.hasLatex,
@@ -95,6 +98,7 @@ class CardAnswer extends StatelessWidget {
                     large: _large(context),
                     wide: _wide(context),
                   ),
+            answer: true,
           ),
           const SizedBox(height: 16),
           face(

@@ -7,6 +7,7 @@ import 'package:flutter_math_fork/flutter_math.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:house_style/house_style.dart';
 
+import '../../../../core/widgets/book/even_lines.dart';
 import '../../../../theme/recall_palette.dart';
 import '../../../../theme/recall_type.dart';
 import '../../data/card_image_cache.dart';
@@ -73,6 +74,10 @@ class CardFace extends StatefulWidget {
   /// on one lonely word.
   final bool balanced;
 
+  /// The same for a line or two of running text, which keeps its measure and
+  /// only gives way a little.
+  final bool tidy;
+
   const CardFace({
     super.key,
     required this.html,
@@ -85,6 +90,7 @@ class CardFace extends StatefulWidget {
     this.selectable = true,
     this.textAlign = TextAlign.center,
     this.balanced = false,
+    this.tidy = false,
   });
 
   /// Math delimiters, as a single alternation with one capture group each:
@@ -116,6 +122,7 @@ class CardFace extends StatefulWidget {
         selectable != other.selectable ||
         textAlign != other.textAlign ||
         balanced != other.balanced ||
+        tidy != other.tidy ||
         style != other.style) {
       return false;
     }
@@ -159,53 +166,19 @@ class CardFace extends StatefulWidget {
     final text = selectable
         ? SelectableText.rich(textSpan, textAlign: textAlign)
         : Text.rich(textSpan, textAlign: textAlign);
-    if (!balanced || !maxWidth.isFinite) return text;
-    final width = _balancedWidth(textSpan, maxWidth, textScaler);
-    return width == null
-        ? text
-        : Align(
-            alignment: AlignmentDirectional.centerStart,
-            heightFactor: 1,
-            child: SizedBox(width: width, child: text),
-          );
-  }
-
-  /// The narrowest measure that keeps the same number of lines, or null when
-  /// the passage holds formulas or pictures or is too long to be a heading.
-  static double? _balancedWidth(
-    TextSpan span,
-    double maxWidth,
-    TextScaler textScaler,
-  ) {
-    var plain = true;
-    span.visitChildren((child) => plain = child is TextSpan);
-    if (!plain) return null;
-    final painter = TextPainter(
-      text: span,
-      textDirection: TextDirection.ltr,
-      textScaler: textScaler,
+    // A picture arrives later, and a filled blank takes more room than an empty
+    // one; neither may move the words he is reading.
+    if (!(balanced || tidy) ||
+        !maxWidth.isFinite ||
+        html.contains('<img') ||
+        isCloze(html)) {
+      return text;
+    }
+    return EvenLines(
+      line: textScaler.scale(style.fontSize ?? 20) * (style.height ?? 1.4),
+      narrowest: balanced ? .6 : .8,
+      child: text,
     );
-    int lines(double width) {
-      painter.layout(maxWidth: width);
-      return painter.computeLineMetrics().length;
-    }
-
-    try {
-      final count = lines(maxWidth);
-      if (count < 2 || count > 6) return null;
-      var low = maxWidth * .6, high = maxWidth;
-      while (high - low > 2) {
-        final middle = (low + high) / 2;
-        if (lines(middle) > count) {
-          low = middle;
-        } else {
-          high = middle;
-        }
-      }
-      return high.ceilToDouble() + 1;
-    } finally {
-      painter.dispose();
-    }
   }
 }
 

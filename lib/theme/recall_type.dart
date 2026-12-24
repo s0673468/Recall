@@ -77,6 +77,9 @@ abstract final class RecallType {
 
   /// The title of an explainer in a list of them.
   static TextStyle entry(Color color) => _book(20, 28, color);
+
+  /// A line of an answer under the question it belongs to.
+  static TextStyle excerpt(Color color) => _book(17, 25, color);
   static TextStyle heading(RecallPalette p) =>
       _book(24, 31, p.ink, FontWeight.w600);
 
