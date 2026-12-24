@@ -60,18 +60,13 @@ TESTS = {
 REGRESSIONS = 'test/mutation_sweep_regressions_test.dart'
 SCHEDULING_REGRESSIONS = 'test/review_scheduling_mutation_test.dart'
 
-# Main (78657e17) uses the never-attempted rule twice: once to reject an
-# uncertain copy of the identity, then to select the rows for removal.
-# Relax both checks so O02 still probes whether Undo admits unknown markers.
+# Undo refuses an identity unless every copy is marked never attempted. Relax
+# the check so O02 still probes whether Undo admits unknown markers.
 UNDO_MARKER_GUARDS = """      if (list.any(
         (e) => e['client_id'] == clientId && e['delivery_attempted'] != false,
       )) {
         return (removed: false, remaining: list.length);
-      }
-      final before = list.length;
-      list.removeWhere(
-        (e) => e['client_id'] == clientId && e['delivery_attempted'] == false,
-      );"""
+      }"""
 
 
 @dataclass(frozen=True)
@@ -132,7 +127,7 @@ MUTATIONS = [
     Mutation('O01', 'outbox', STORE, "'delivery_attempted': entry['delivery_attempted'] ?? false,", "'delivery_attempted': entry['delivery_attempted'] ?? true,"),
     Mutation(
         'O02', 'outbox', STORE, UNDO_MARKER_GUARDS,
-        UNDO_MARKER_GUARDS.replace(' != false,', ' == true,').replace(' == false,', ' != true,'),
+        UNDO_MARKER_GUARDS.replace(' != false,', ' == true,'),
     ),
     Mutation('O03', 'outbox', STORE, 'Object key(Object id) => id is int ? id.toString() : id;', 'Object key(Object id) => id;'),
     Mutation('O04', 'outbox', STORE, 'if (!ambiguous.contains(entry.key)) entry.value,', 'if (true) entry.value,'),
