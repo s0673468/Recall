@@ -12,13 +12,17 @@ abstract final class MainAction {
   static const height = HsMainButton.height;
   static const radius = Radius.circular(HsMainButton.radius);
 
-  /// Its edges are the edges of the text above it.
+  /// Its edges are the edges of the text above it, and on a wide page those of
+  /// the words below it, so it stays near the hand.
   static EdgeInsets around(
     BuildContext context, {
     required bool bar,
     required bool facing,
   }) {
-    final margin = BookLayout.margin(context);
+    final text = BookLayout.margin(context);
+    final narrow = (MediaQuery.sizeOf(context).width - HsBar.maxWidth) / 2;
+    // A few points short of the text's edge would only look like a mistake.
+    final margin = facing || narrow < text + 16 ? text : narrow;
     return EdgeInsets.fromLTRB(
       facing ? BookLayout.gutter(context) : margin,
       HsMainButton.gap,

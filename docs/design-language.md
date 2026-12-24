@@ -13,9 +13,13 @@ Recall's own:
 - **One key, one place.** Show answer becomes the four ratings where it stands,
   with Good under the thumb that opened the answer. Nothing else on the page
   moves. Only that key and the keyboard reveal the answer.
-- **Two pages when there is room.** On the unfolded phone and a laptop the
-  question lies left and its answer or explainer right. Folding or resizing
-  keeps the card, the search and the scroll.
+- **Unfolded is folded with more room.** One page, the words along the bottom,
+  the answer under its question, the key where it was. Reading type is 1.2 times
+  as large in one 640 measure; pictures and the line on Stats run wider than the
+  words. Unfolding or turning keeps the card, its answer, the search and the
+  paragraph at the top of the screen (`keeps_place.dart`). Never two halves here.
+- **Two pages only on a laptop,** from 1000 wide: the question left, its answer
+  or explainer right, the words at the side.
 - **Pages are paper.** A rated card turns over to the left; one he missed turns
   over to the right, among the pages to come; Undo brings the last one back.
   With two pages the sheet turns over the fold with the next question on its

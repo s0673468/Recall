@@ -5,6 +5,7 @@ import 'package:house_style/house_style.dart';
 import '../../../../core/widgets/book/book_edges.dart';
 import '../../../../core/widgets/book/book_layout.dart';
 import '../../../../core/widgets/book/book_page.dart';
+import '../../../../core/widgets/book/keeps_place.dart';
 import '../../../../core/widgets/frame/app_head.dart';
 import '../../../../core/widgets/frame/main_button.dart';
 import '../../../../theme/recall_palette.dart';
@@ -108,13 +109,10 @@ class _PrimerScreenState extends State<PrimerScreen> {
                     opacity: _ended ? 1 : 0,
                     duration: HouseMotion.duration(context, HouseMotion.base),
                     curve: HouseMotion.standard,
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 480),
-                      child: MainButton(
-                        buttonKey: const Key('recall_primer_back'),
-                        label: 'Back to the card',
-                        onPressed: () => Navigator.maybePop(context),
-                      ),
+                    child: MainButton(
+                      buttonKey: const Key('recall_primer_back'),
+                      label: 'Back to the card',
+                      onPressed: () => Navigator.maybePop(context),
                     ),
                   ),
                 ),
@@ -203,6 +201,7 @@ class PrimerContent extends StatelessWidget {
     final feedback = context
         .dependOnInheritedWidgetOfExactType<PrimerFeedbackScope>();
     var text = 0;
+    TextStyle read(TextStyle style) => BookLayout.reading(context, style);
     final children = <Widget>[
       Row(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -223,8 +222,8 @@ class PrimerContent extends StatelessWidget {
       ),
       const SizedBox(height: 20),
       if (page.figureSvg case final svg?)
-        Padding(
-          padding: const EdgeInsets.only(bottom: 24),
+        _Picture(
+          space: const EdgeInsets.only(bottom: 24),
           child: _PrimerFigure(
             svg: svg,
             title: page.title,
@@ -233,8 +232,8 @@ class PrimerContent extends StatelessWidget {
         ),
       for (final block in blocks)
         if (block is PrimerFigureBlock)
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 28),
+          _Picture(
+            space: const EdgeInsets.symmetric(vertical: 28),
             child: _PrimerFigure(
               svg: block.figure.svg,
               title: page.title,
@@ -251,7 +250,7 @@ class PrimerContent extends StatelessWidget {
               padding: EdgeInsets.only(top: text == 0 ? 0 : 36, bottom: 10),
               child: Semantics(
                 header: true,
-                child: Text(heading, style: RecallType.heading(palette)),
+                child: Text(heading, style: read(RecallType.heading(palette))),
               ),
             ),
           _body(
@@ -260,8 +259,8 @@ class PrimerContent extends StatelessWidget {
                 ? 'primer:${page.nodeId}'
                 : 'primer:${page.nodeId}:$text',
             text++ == 0 && block.heading == 'In short'
-                ? RecallType.lede(palette)
-                : RecallType.body(palette),
+                ? read(RecallType.lede(palette))
+                : read(RecallType.body(palette)),
           ),
         ],
       if (tryIt)
@@ -306,9 +305,12 @@ class PrimerContent extends StatelessWidget {
       color: palette.page,
       child: LayoutBuilder(
         builder: (context, constraints) {
-          // The text keeps a book's measure; the whole width still scrolls.
+          // The text keeps a book's measure and pictures may be wider; the
+          // whole width still scrolls.
           final side = facing
               ? 0.0
+              : !BookLayout.isSpread(context)
+              ? BookLayout.edge(context)
               : ((constraints.maxWidth - 620) / 2).clamp(
                   margin < 48 ? margin : 48.0,
                   double.infinity,
@@ -319,9 +321,11 @@ class PrimerContent extends StatelessWidget {
             padding: pad + EdgeInsets.symmetric(horizontal: side),
             child: KeyedSubtree(
               key: const Key('recall_primer_hero'),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: children,
+              child: KeepsPlace(
+                children: [
+                  for (final child in children)
+                    child is _Picture ? child : BookMeasure(child: child),
+                ],
               ),
             ),
           );
@@ -359,8 +363,8 @@ class PrimerOpening extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (figure != null) ...[
-          AspectRatio(
-            aspectRatio: _figureRatio(tightFigure(figure)),
+          _Fitted(
+            drawing: tightFigure(figure),
             child: SvgPicture.string(
               tightFigure(figure),
               errorBuilder: (_, _, _) => const SizedBox.shrink(),
@@ -368,16 +372,18 @@ class PrimerOpening extends StatelessWidget {
           ),
           const SizedBox(height: 24),
         ],
-        PrimerTitle(page.title),
+        BookMeasure(child: PrimerTitle(page.title)),
         if (line.isNotEmpty && line.length <= _short) ...[
           const SizedBox(height: 12),
-          CardFace(
-            html: line,
-            hasLatex: true,
-            revealCloze: true,
-            selectable: false,
-            textAlign: TextAlign.start,
-            style: RecallType.note(palette),
+          BookMeasure(
+            child: CardFace(
+              html: line,
+              hasLatex: true,
+              revealCloze: true,
+              selectable: false,
+              textAlign: TextAlign.start,
+              style: BookLayout.reading(context, RecallType.note(palette)),
+            ),
           ),
         ],
       ],
@@ -395,7 +401,10 @@ class PrimerTitle extends StatelessWidget {
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, room) {
-      final style = RecallType.title(context.palette);
+      final style = BookLayout.reading(
+        context,
+        RecallType.title(context.palette),
+      );
       final painter = TextPainter(
         text: TextSpan(text: text, style: style),
         textDirection: Directionality.of(context),
@@ -421,6 +430,35 @@ double _figureRatio(String svg) {
   final height = double.tryParse(box?.group(2) ?? '') ?? 0;
   if (width <= 0 || height <= 0) return 600 / 360;
   return (width / height).clamp(.6, 4.0);
+}
+
+/// A picture on its own line, as wide as the page allows.
+class _Picture extends StatelessWidget {
+  const _Picture({required this.space, required this.child});
+
+  final EdgeInsets space;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Padding(padding: space, child: child);
+}
+
+/// A drawing in its own shape. On a wide page it stops growing before it
+/// pushes the words off the screen.
+class _Fitted extends StatelessWidget {
+  const _Fitted({required this.drawing, required this.child});
+
+  final String drawing;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Center(
+    heightFactor: 1,
+    child: ConstrainedBox(
+      constraints: BoxConstraints(maxHeight: BookLayout.pictureHeight(context)),
+      child: AspectRatio(aspectRatio: _figureRatio(drawing), child: child),
+    ),
+  );
 }
 
 /// A figure drawn straight on the page. Tapping it opens it large with
@@ -462,8 +500,8 @@ class _PrimerFigureState extends State<_PrimerFigure> {
               FigureZoomScreen(svg: widget.svg, title: widget.title),
         ),
       ),
-      child: AspectRatio(
-        aspectRatio: _figureRatio(_drawing),
+      child: _Fitted(
+        drawing: _drawing,
         child: SvgPicture.string(
           _drawing,
           key: widget.figureKey,

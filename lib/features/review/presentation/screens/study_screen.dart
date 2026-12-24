@@ -11,6 +11,7 @@ import '../../../../core/widgets/book/book_layout.dart';
 import '../../../../core/widgets/book/book_page.dart';
 import '../../../../core/widgets/book/book_sheet.dart';
 import '../../../../core/widgets/book/dog_ear.dart';
+import '../../../../core/widgets/book/keeps_place.dart';
 import '../../../../core/widgets/book/page_turn.dart';
 import '../../../../core/widgets/book/tailpiece.dart';
 import '../../../../core/widgets/book/unfold.dart';
@@ -632,8 +633,7 @@ class _CardPage extends StatelessWidget {
         child: SingleChildScrollView(
           key: ValueKey('study_content_${card.id}'),
           padding: EdgeInsets.fromLTRB(margin, sink, margin, 40),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
+          child: KeepsPlace(
             children: [
               CardQuestion(card: card, revealed: showBack),
               _Reveal(
@@ -844,6 +844,7 @@ class _Statement extends StatelessWidget {
     final margin = BookLayout.margin(context);
     final sink = BookLayout.sink(context);
     final statement = BookStatement(title);
+    final height = MediaQuery.sizeOf(context).height;
     // It takes the room that is left and goes when there is none.
     Widget? drawing(double width) => day == null || BookLayout.isLow(context)
         ? null
@@ -854,7 +855,8 @@ class _Statement extends StatelessWidget {
                 day: day!,
                 size: (width * .86).clamp(
                   120.0,
-                  MediaQuery.sizeOf(context).height * .4,
+                  // Turned on its side an unfolded phone has less height.
+                  height * (BookLayout.isRoomy(context) ? .35 : .4),
                 ),
               ),
             ),
@@ -874,7 +876,7 @@ class _Statement extends StatelessWidget {
                   ],
                 ),
               ),
-              ?drawing(room.maxWidth - 2 * margin),
+              ?drawing(room.maxWidth - 2 * BookLayout.edge(context)),
             ],
           );
         }

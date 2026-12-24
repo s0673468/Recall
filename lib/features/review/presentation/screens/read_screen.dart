@@ -286,23 +286,27 @@ class ReadScreenState extends State<ReadScreen> {
         storageKey: 'recall_read',
         onRefresh: () => reload(refresh: true),
         top: 8,
-        left: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            BookField(
-              fieldKey: const Key('recall_primer_search'),
-              controller: _query,
-              focusNode: _queryFocus,
-              // One line, also with large text.
-              hint: MediaQuery.textScalerOf(context).scale(1) > 1.3
-                  ? 'Find'
-                  : 'Find a topic or a card',
-              semanticsLabel: 'Find a topic or a card',
-              clearable: true,
-              action: TextInputAction.search,
-            ),
-            if (data != null && !_searching) ..._now(data),
-          ],
+        left: BookWide(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              BookMeasure(
+                child: BookField(
+                  fieldKey: const Key('recall_primer_search'),
+                  controller: _query,
+                  focusNode: _queryFocus,
+                  // One line, also with large text.
+                  hint: MediaQuery.textScalerOf(context).scale(1) > 1.3
+                      ? 'Find'
+                      : 'Find a topic or a card',
+                  semanticsLabel: 'Find a topic or a card',
+                  clearable: true,
+                  action: TextInputAction.search,
+                ),
+              ),
+              if (data != null && !_searching) ..._now(data),
+            ],
+          ),
         ),
         right: failed
             ? [
@@ -378,17 +382,19 @@ class ReadScreenState extends State<ReadScreen> {
     return [
       if (groups.isEmpty && open != null) opening(open),
       for (final (label, pages) in groups) ...[
-        BookLabel(label, top: 36),
+        BookMeasure(child: BookLabel(label, top: 36)),
         for (final page in pages)
           if (page == open)
             opening(page)
           else
-            BookEntry(
-              key: ValueKey('recall_primer_row_${page.nodeId}'),
-              title: page.title,
-              book: true,
-              line: false,
-              onTap: () => unawaited(_openPage(page, data)),
+            BookMeasure(
+              child: BookEntry(
+                key: ValueKey('recall_primer_row_${page.nodeId}'),
+                title: page.title,
+                book: true,
+                line: false,
+                onTap: () => unawaited(_openPage(page, data)),
+              ),
             ),
       ],
     ];

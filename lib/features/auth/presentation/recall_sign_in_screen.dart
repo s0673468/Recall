@@ -159,15 +159,42 @@ class _RecallSignInScreenState extends State<RecallSignInScreen> {
           action: TextInputAction.done,
           onSubmitted: (_) => _submit(),
         ),
-        if (error != null)
-          Padding(
-            padding: const EdgeInsets.only(top: 16),
-            child: Semantics(
-              liveRegion: true,
-              child: Text(error, style: RecallType.say(context.palette.care)),
-            ),
-          ),
+        if (error != null) _Problem(error),
       ],
+    ),
+  );
+}
+
+/// What went wrong, under the fields. On a phone lying down that is behind the
+/// button, so it comes into sight by itself.
+class _Problem extends StatefulWidget {
+  const _Problem(this.text);
+
+  final String text;
+
+  @override
+  State<_Problem> createState() => _ProblemState();
+}
+
+class _ProblemState extends State<_Problem> {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      Scrollable.ensureVisible(
+        context,
+        alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
+      );
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 16),
+    child: Semantics(
+      liveRegion: true,
+      child: Text(widget.text, style: RecallType.say(context.palette.care)),
     ),
   );
 }

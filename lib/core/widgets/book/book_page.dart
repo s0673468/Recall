@@ -36,6 +36,8 @@ class BookSpread extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final margin = BookLayout.margin(context);
+    final edge = BookLayout.edge(context);
+    double side(Widget part) => part is BookWide ? edge : margin;
     final sink = top ?? BookLayout.sink(context);
     final end = MediaQuery.viewPaddingOf(context).bottom + 48;
     final physics = onRefresh == null
@@ -60,12 +62,12 @@ class BookSpread extends StatelessWidget {
             keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
             slivers: [
               SliverPadding(
-                padding: EdgeInsets.fromLTRB(margin, sink, margin, 0),
+                padding: EdgeInsets.fromLTRB(side(left), sink, side(left), 0),
                 sliver: SliverToBoxAdapter(child: left),
               ),
               for (final sliver in right)
                 SliverPadding(
-                  padding: EdgeInsets.symmetric(horizontal: margin),
+                  padding: EdgeInsets.symmetric(horizontal: side(sliver)),
                   sliver: sliver,
                 ),
               SliverToBoxAdapter(child: SizedBox(height: end)),
@@ -188,7 +190,10 @@ class BookStatement extends StatelessWidget {
     header: true,
     child: MediaQuery.withClampedTextScaling(
       maxScaleFactor: MediaQuery.sizeOf(context).width < 370 ? 1 : 1.2,
-      child: Text(text, style: RecallType.statement),
+      child: Text(
+        text,
+        style: BookLayout.reading(context, RecallType.statement),
+      ),
     ),
   );
 }
@@ -254,7 +259,9 @@ class BookEntry extends StatelessWidget {
   Widget build(BuildContext context) {
     final palette = context.palette;
     final color = quiet ? palette.soft : palette.ink;
-    final style = book ? RecallType.entry(color) : RecallType.say(color);
+    final style = book
+        ? BookLayout.reading(context, RecallType.entry(color))
+        : RecallType.say(color);
     return Semantics(
       button: true,
       selected: selected,

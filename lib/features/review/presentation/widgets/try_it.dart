@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../../../core/widgets/book/book_layout.dart';
 import '../../../../core/widgets/book/book_link.dart';
 import '../../../../theme/recall_palette.dart';
 import '../../../../theme/recall_type.dart';
@@ -84,7 +85,10 @@ class _TryItState extends State<TryIt> {
         children: [
           Semantics(
             header: true,
-            child: Text('Try it', style: RecallType.heading(palette)),
+            child: Text(
+              'Try it',
+              style: BookLayout.reading(context, RecallType.heading(palette)),
+            ),
           ),
           const SizedBox(height: 10),
           Semantics(
@@ -97,7 +101,7 @@ class _TryItState extends State<TryIt> {
                   previousCardFields: const [],
                   hasLatex: card.hasLatex,
                   latexSvg: card.latexSvg,
-                  style: RecallType.lede(palette),
+                  style: BookLayout.reading(context, RecallType.lede(palette)),
                   textAlign: TextAlign.start,
                   revealCloze: _revealed,
                   selectable: false,

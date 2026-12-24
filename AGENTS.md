@@ -69,7 +69,9 @@ Testing follows the shared `tests-work` block ("How we work with tests") in
   identifiers, paths, endpoints or credentials, and no network telemetry.
 - **Look and feel** (checked by looking, not by tests):
   - Layout: screens fit a 320–360 dp phone at 2x text scale without overflow or
-    clipped titles. Unfolded phones and laptops show two pages side by side.
+    clipped titles. An unfolded phone shows one page, like the folded one, with
+    larger reading type and the words along the bottom; only a laptop window
+    (from 1000 dp) shows two pages side by side.
     Settings and the places stay reachable in short windows.
   - Theme: dark only. Colours, type sizes and motion come from the
     `house_style` kit. Cards and explainers are set in STIX Two Text, the rest

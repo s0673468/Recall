@@ -61,10 +61,12 @@ are places; everything else is a page opened over them.
 | Explainer | A row in Read or Stats, or "Read: …" under an answer | Opens one explainer; back returns to its source without changing review state. Opened from an answer, its end offers "Back to the card". Opened from Read, its end names the next one in the contents, which takes its place, so back still leads to Read. Figures fit the width; tapping one opens it large with pinch-zoom. | Missing SVG; long title or body; unsupported markup. |
 | System back | Android back gesture, Escape on a laptop | From Read or Stats, first back selects Study. From a page, back closes that page. On two pages, back first puts the facing explainer away. | Back during a page turn; repeated back. |
 
-The words Study, Read and Stats run along the bottom of one page and down the
-left side of two. Two pages show from 680 logical pixels, on every platform,
-unless large text leaves too little room for both. Resizing or folding keeps the
-card, whether its answer shows, the place, the search and the scroll.
+The words Study, Read and Stats run along the bottom of a phone, folded and
+unfolded, both ways up. They stand at the left in a window 1000 logical pixels
+wide or more, and on a phone lying down (under 500 high). Two pages show only
+from 1000, unless large text leaves too little room for both. Resizing or
+folding keeps the card, whether its answer shows, the place, the search and the
+line he was reading.
 
 On two pages the question lies left and its answer, or the explainer about it,
 right. Keyboard input in a search field never triggers the Study keys.

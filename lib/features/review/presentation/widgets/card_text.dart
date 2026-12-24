@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../../../core/widgets/book/book_layout.dart';
 import '../../../../theme/recall_palette.dart';
 import '../../../../theme/recall_type.dart';
 import '../../data/models.dart';
@@ -33,11 +34,14 @@ class CardQuestion extends StatelessWidget {
     hasLatex: card.hasLatex,
     latexSvg: card.latexSvg,
     cacheKey: '${card.id}:front',
-    style: RecallType.question(
-      context.palette,
-      _letters(card.front),
-      large: _large(context),
-      wide: _wide(context),
+    style: BookLayout.reading(
+      context,
+      RecallType.question(
+        context.palette,
+        _letters(card.front),
+        large: _large(context),
+        wide: _wide(context),
+      ),
     ),
     selectable: false,
     balanced: true,
@@ -77,7 +81,7 @@ class CardAnswer extends StatelessWidget {
       cacheKey: '${card.id}:back$suffix',
       selectable: false,
       textAlign: TextAlign.start,
-      style: style,
+      style: BookLayout.reading(context, style),
       revealCloze: true,
     );
     return Column(

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../../../core/widgets/book/book_layout.dart';
 import '../../../../theme/recall_palette.dart';
 import '../../../../theme/recall_type.dart';
 import '../../data/card_search_index.dart';
@@ -53,13 +54,28 @@ class CardHit extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               if (hit.front.isEmpty)
-                Text('Card', style: RecallType.entry(palette.ink))
+                Text(
+                  'Card',
+                  style: BookLayout.reading(
+                    context,
+                    RecallType.entry(palette.ink),
+                  ),
+                )
               else
-                face(hit.card.front, RecallType.entry(palette.ink)),
+                face(
+                  hit.card.front,
+                  BookLayout.reading(context, RecallType.entry(palette.ink)),
+                ),
               if (back != null)
                 Padding(
                   padding: const EdgeInsets.only(top: 6),
-                  child: face(back, RecallType.excerpt(palette.soft)),
+                  child: face(
+                    back,
+                    BookLayout.reading(
+                      context,
+                      RecallType.excerpt(palette.soft),
+                    ),
+                  ),
                 ),
             ],
           ),

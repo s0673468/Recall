@@ -213,6 +213,10 @@ void main() {
       (cover, 1.0),
       (cover, 2.0),
       (inner, 1.0),
+      (inner, 2.0),
+      (innerTall, 1.0),
+      (innerTall, 2.0),
+      (lying, 1.0),
       (laptop, 1.0),
     ]) {
       final size = scale == 1 ? '' : ' big';

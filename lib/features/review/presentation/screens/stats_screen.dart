@@ -208,12 +208,15 @@ class StatsScreenState extends State<StatsScreen> {
                 ),
           right: [
             if (trend != null && trend.now.rate != null)
-              SliverToBoxAdapter(
-                child: Padding(
-                  padding: EdgeInsets.only(top: spread ? 0 : 32),
-                  child: MemoryChart(
-                    trend: trend,
-                    onLook: (week) => _looked.value = week,
+              BookWide(
+                child: SliverToBoxAdapter(
+                  child: Padding(
+                    padding: EdgeInsets.only(top: spread ? 0 : 32),
+                    child: MemoryChart(
+                      trend: trend,
+                      height: BookLayout.isRoomy(context) ? 280 : 220,
+                      onLook: (week) => _looked.value = week,
+                    ),
                   ),
                 ),
               ),
