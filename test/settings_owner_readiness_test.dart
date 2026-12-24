@@ -71,7 +71,10 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('95'), findsOneWidget);
     expect(find.text('About 10 cards a day'), findsNothing);
-    expect(find.textContaining(' cards a day'), findsWidgets);
+    expect(
+      find.textContaining(RegExp(r'^About \d+ cards a day$')),
+      findsOneWidget,
+    );
     expect(api.savedRecallPrefs, isEmpty);
     final increase = find.byTooltip('More: New cards a day');
     await tester.ensureVisible(increase);

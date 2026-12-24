@@ -92,6 +92,41 @@ void main() {
     }
   }
 
+  testWidgets('closing the sheet without Set chooses nothing', (tester) async {
+    var closed = false;
+    TimeOfDay? chosen;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildRecallTheme(RecallPalette.night),
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context).copyWith(alwaysUse24HourFormat: true),
+          child: child!,
+        ),
+        home: Builder(
+          builder: (context) => TextButton(
+            onPressed: () async {
+              chosen = await showTimeSheet(
+                context,
+                title: 'Remind me every day at',
+                initial: const TimeOfDay(hour: 20, minute: 48),
+              );
+              closed = true;
+            },
+            child: const Text('Open'),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Open'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('21'));
+    await tester.pumpAndSettle();
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(closed, isTrue);
+    expect(chosen, isNull);
+  });
+
   testWidgets('a tap turns the wheel with motion turned off', (tester) async {
     TimeOfDay? chosen;
     await tester.pumpWidget(
