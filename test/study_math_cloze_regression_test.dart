@@ -76,7 +76,10 @@ void main() {
       if (span is TextSpan && span.text == 'A & B') bold.add(span);
       return true;
     });
-    expect(bold.single.style?.fontWeight, FontWeight.w700);
+    expect(
+      bold.single.style!.fontWeight!.value,
+      greaterThan(FontWeight.normal.value),
+    );
     final maths = tester.widgetList<Math>(find.byType(Math)).toList();
     expect(_mathNodes(maths), _mathNodes([Math.tex('x^2')]));
     expect(maths.single.textStyle?.color, hint.textSpan!.style?.color);

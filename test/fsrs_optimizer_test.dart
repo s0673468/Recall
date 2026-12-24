@@ -1,4 +1,3 @@
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fsrs/fsrs.dart' show defaultParameters;
 
@@ -42,16 +41,9 @@ void main() {
     });
   });
 
-  testWidgets('Settings line shows defaults, suggested, and applied states', (
-    tester,
-  ) async {
+  test('Settings says which schedule is really in use', () {
     final engine = FsrsEngine();
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(body: FsrsOptimizerStatusLine(engine: engine)),
-      ),
-    );
-    expect(find.text('Using the standard review schedule.'), findsOneWidget);
+    expect(describeSchedule(engine), 'You’re on the standard schedule.');
 
     engine.configure(
       FsrsSettings(
@@ -60,16 +52,9 @@ void main() {
         fittedAt: DateTime.utc(2026, 8, 1),
       ),
     );
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(body: FsrsOptimizerStatusLine(engine: engine)),
-      ),
-    );
     expect(
-      find.text(
-        'A personalized schedule has been calculated. Recall is still using the standard schedule.',
-      ),
-      findsOneWidget,
+      describeSchedule(engine),
+      'A schedule fitted to you is ready, but you’re still on the standard one.',
     );
     expect(engine.parameters, defaultParameters);
 
@@ -80,16 +65,9 @@ void main() {
         fittedAt: DateTime.utc(2026, 8, 1),
       ),
     );
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(body: FsrsOptimizerStatusLine(engine: engine)),
-      ),
-    );
     expect(
-      find.text(
-        'Using a schedule based on your reviews. Last updated 2026-08-01.',
-      ),
-      findsOneWidget,
+      describeSchedule(engine),
+      'Your schedule is fitted to how you remember.',
     );
     expect(engine.parameters, _parameters);
   });

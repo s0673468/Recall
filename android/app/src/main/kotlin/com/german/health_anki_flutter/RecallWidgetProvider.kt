@@ -8,6 +8,8 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.util.TypedValue
+import android.view.View
 import android.widget.RemoteViews
 
 internal object RecallWidgetFreshness {
@@ -103,27 +105,37 @@ class RecallWidgetProvider : AppWidgetProvider() {
                 updatedAtEpochMs = updatedAt,
                 nowEpochMs = System.currentTimeMillis(),
             )
+            // An old count is an unknown count, so it is not shown at all.
+            val known = hasSnapshot && !stale
             val views = RemoteViews(context.packageName, R.layout.recall_widget).apply {
                 setTextViewText(
                     R.id.recall_widget_count,
-                    if (hasSnapshot) dueCount.toString() else context.getString(R.string.widget_open),
+                    when {
+                        !known -> context.getString(R.string.app_name)
+                        dueCount == 0 -> context.getString(R.string.widget_nothing_due)
+                        else -> dueCount.toString()
+                    },
+                )
+                setTextViewTextSize(
+                    R.id.recall_widget_count,
+                    TypedValue.COMPLEX_UNIT_SP,
+                    if (known && dueCount > 0) 56f else 30f,
                 )
                 setTextViewText(
                     R.id.recall_widget_label,
-                    if (!hasSnapshot) {
-                        context.getString(R.string.widget_load_count)
-                    } else if (dueCount == 1) {
-                        context.getString(R.string.widget_card_due)
-                    } else {
-                        context.getString(R.string.widget_cards_due)
-                    },
+                    context.getString(
+                        when {
+                            !known -> R.string.widget_open
+                            dueCount == 1 -> R.string.widget_card_due
+                            else -> R.string.widget_cards_due
+                        },
+                    ),
                 )
-                setTextViewText(
-                    R.id.recall_widget_freshness,
-                    if (stale) context.getString(R.string.widget_stale) else context.getString(R.string.widget_updated),
+                setViewVisibility(
+                    R.id.recall_widget_label,
+                    if (known && dueCount == 0) View.GONE else View.VISIBLE,
                 )
                 setOnClickPendingIntent(R.id.recall_widget_root, openStudyIntent(context))
-                setOnClickPendingIntent(R.id.recall_widget_action, openStudyIntent(context))
             }
             manager.updateAppWidget(id, views)
         }

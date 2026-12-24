@@ -26,7 +26,7 @@ MANIFEST = Path('android/app/src/main/AndroidManifest.xml')
 BASE_GRADLE_SHA = 'af73b717602c1baa9a2655293dcd00a0ed0e0fb670cb3dd4e18ea80dbe3ebff4'
 # The manifest pins house_style and Unicode normalization.
 # Continue pinning every non-version byte, including dependencies and assets.
-BASE_PUBSPEC_SHA = '15674fe41de9fa28a3baecfc45af6f3f1b39ceb0db36d9716f75725d976377d5'
+BASE_PUBSPEC_SHA = 'a874e4b132df7029accc70cc1ff3343118fe2806cc705c12990ffddb2b1ec0cc'
 SENTINEL = 'RECALL_ANDROID_BENCH_JSON '
 SCHEMA = 'recall-synthetic-android/v1'
 FIXTURE_FAILURE_CODES = {'fixture_build_required', 'synthetic_phase_failed'}
@@ -105,8 +105,8 @@ def pubspec_pin_sha(data: bytes) -> str:
     return sha(normalized)
 
 
-def technical_assets_only(data: bytes) -> bytes:
-    require(pubspec_pin_sha(data) == BASE_PUBSPEC_SHA, 'pubspec_source_pin_changed')
+def technical_assets_only(data: bytes, pin: str | None = None) -> bytes:
+    require(pubspec_pin_sha(data) == (pin or BASE_PUBSPEC_SHA), 'pubspec_source_pin_changed')
     # The exact approved base has one assets stanza, containing technical font
     # assets only. The fixture drops every asset stanza and re-adds this closed
     # font directory; no corpus/article/media path can enter its build manifest.
@@ -155,7 +155,9 @@ def permitted_source(relative: Path) -> bool:
     return False
 
 
-def prepare(args: argparse.Namespace) -> dict:
+def prepare(args: argparse.Namespace, pubspec_pin: str | None = None) -> dict:
+    # The live manifest is pinned above. An experiment on a frozen commit names
+    # that commit's own manifest pin instead.
     require_ci()
     source = args.source.resolve(strict=True)
     destination = args.destination.absolute()
@@ -168,7 +170,7 @@ def prepare(args: argparse.Namespace) -> dict:
     original_pubspec = regular_bytes(source / 'pubspec.yaml')
     original_manifest = regular_bytes(source / MANIFEST)
     patched_gradle = isolated_gradle(original_gradle)
-    patched_pubspec = technical_assets_only(original_pubspec)
+    patched_pubspec = technical_assets_only(original_pubspec, pubspec_pin)
     patched_manifest = isolated_manifest(original_manifest)
     destination.mkdir(mode=0o700, parents=True, exist_ok=False)
     copied = 0
@@ -421,7 +423,7 @@ def self_test() -> dict:
     assert not permitted_source(Path('assets/cards/private.json'))
     assert not permitted_source(Path('android/key.properties'))
     assert not permitted_source(Path('android/local.properties'))
-    assert permitted_source(Path('assets/fonts/Outfit-Regular.ttf'))
+    assert permitted_source(Path('assets/fonts/IBMPlexMono-Regular.ttf'))
     assert permitted_source(Path('android/app/src/main/AndroidManifest.xml'))
     assert permitted_source(Path('android/app/src/main/res/drawable-hdpi/ic_launcher_foreground_bitmap.png'))
     assert not permitted_source(Path('android/app/src/main/res/drawable-hdpi/private_article.png'))

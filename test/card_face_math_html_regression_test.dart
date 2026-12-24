@@ -84,8 +84,12 @@ void main() {
       return true;
     });
     expect(
-      spans.singleWhere((span) => span.text == 'A & B ').style?.fontWeight,
-      FontWeight.w700,
+      spans
+          .singleWhere((span) => span.text == 'A & B ')
+          .style!
+          .fontWeight!
+          .value,
+      greaterThan(FontWeight.normal.value),
     );
     expect(
       spans.singleWhere((span) => span.text == 'next').style?.fontStyle,

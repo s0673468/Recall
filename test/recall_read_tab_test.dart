@@ -1,12 +1,13 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
-import 'package:house_style/house_style.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fsrs/fsrs.dart' show Rating;
 import 'package:supabase_flutter/supabase_flutter.dart'
     show AuthChangeEvent, AuthState;
 import 'package:shared_preferences/shared_preferences.dart';
 
-import 'package:health_anki_flutter/core/widgets/recall_surfaces.dart';
 import 'package:health_anki_flutter/features/review/application/fsrs_engine.dart';
 import 'package:health_anki_flutter/features/review/application/review_controller.dart';
 import 'package:health_anki_flutter/features/review/application/stats_service.dart';
@@ -14,26 +15,485 @@ import 'package:health_anki_flutter/features/review/data/local_review_store.dart
 import 'package:health_anki_flutter/features/review/data/recall_read_cache.dart';
 import 'package:health_anki_flutter/features/review/domain/stats_models.dart';
 import 'package:health_anki_flutter/features/settings/application/recall_prefs_controller.dart';
+import 'package:health_anki_flutter/features/review/presentation/screens/card_page_screen.dart';
 import 'package:health_anki_flutter/features/review/presentation/screens/primer_screen.dart';
-import 'package:health_anki_flutter/features/review/presentation/screens/primer_library_screen.dart';
 import 'package:health_anki_flutter/features/review/presentation/screens/read_screen.dart';
 import 'package:health_anki_flutter/navigation/app_shell.dart';
+import 'package:health_anki_flutter/theme/recall_palette.dart';
+import 'package:health_anki_flutter/theme/recall_theme.dart';
 
 import 'support/recall_test_harness.dart';
+import 'support/study_page.dart';
+
+class _UnreadableCards extends LocalReviewStore {
+  bool readable = false;
+
+  @override
+  Future<List<String>> searchSnapshots(String ownerId) => readable
+      ? super.searchSnapshots(ownerId)
+      : throw StateError('unreadable');
+}
 
 void main() {
   // The former single recall_test.dart initialized the test binding for every
   // test, because it also declared testWidgets. Keep that environment.
   TestWidgetsFlutterBinding.ensureInitialized();
+  setUpAll(loadStudyFonts);
 
-  group('Read tab', () {
-    const node = ConceptNodeInfo(
-      nodeId: 'm00-vector-geometry',
+  group('Read', () {
+    const vectors = ConceptNodeInfo(
+      nodeId: 'm00-vectors',
       title: 'Vector geometry',
-      module: 'M00',
+      module: 'Linear algebra',
     );
+    const attention = ConceptNodeInfo(
+      nodeId: 'm01-attention',
+      title: 'Attention',
+      module: 'Language models',
+    );
+    const chat = ConceptNodeInfo(
+      nodeId: 'chat-2026-w40-entropy',
+      title: 'Entropy, from your chats',
+      module: 'From your chats',
+    );
+    final now = DateTime.now();
+    ConceptPage page(ConceptNodeInfo node, {String? body, DateTime? at}) =>
+        ConceptPage(
+          nodeId: node.nodeId,
+          title: node.title,
+          bodyHtml: body ?? '<p>About ${node.title}.</p>',
+          updatedAt: at ?? DateTime.utc(2026, 7, 29),
+        );
+    FakeRecallApi library({List<ConceptPage> extra = const []}) =>
+        FakeRecallApi([testCard()])
+          ..conceptNodes = const [vectors, attention, chat]
+          ..conceptPages = [page(vectors), page(attention), ...extra];
 
-    Future<void> pumpShell(WidgetTester tester, FakeRecallApi api) async {
+    final search = find.byKey(const Key('recall_primer_search'));
+    Finder row(ConceptNodeInfo node) =>
+        find.byKey(ValueKey('recall_primer_row_${node.nodeId}'));
+    Finder inContents(ConceptNodeInfo node) =>
+        find.byKey(ValueKey('recall_contents_${node.nodeId}'));
+    Finder chapter(String name) => find.byKey(ValueKey('recall_chapter_$name'));
+
+    Future<LocalReviewStore> open(
+      WidgetTester tester,
+      FakeRecallApi api, {
+      Size size = const Size(390, 844),
+      double scale = 1,
+      List<String> reread = const [],
+      GlobalKey<ReadScreenState>? key,
+    }) async {
+      SharedPreferences.setMockInitialValues({});
+      tester.view.physicalSize = size;
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final store = LocalReviewStore();
+      if (reread.isNotEmpty) await store.enqueueRemediation(reread);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildRecallTheme(RecallPalette.night),
+          builder: (context, child) => MediaQuery.withClampedTextScaling(
+            minScaleFactor: scale,
+            maxScaleFactor: scale,
+            child: child!,
+          ),
+          home: Scaffold(
+            body: ReadScreen(key: key, api: api, store: store),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      return store;
+    }
+
+    /// Cards are read on another thread, so real time has to pass.
+    Future<void> type(WidgetTester tester, String words) async {
+      await tester.enterText(search, words);
+      for (var i = 0; i < 10; i++) {
+        await tester.pump();
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 10)),
+        );
+      }
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('a chapter opens in place and shows its explainers', (
+      tester,
+    ) async {
+      await open(tester, library(extra: [page(chat)]));
+      expect(inContents(attention), findsNothing);
+
+      await tester.tap(chapter('Language models'));
+      await tester.pumpAndSettle();
+      expect(inContents(attention), findsOneWidget);
+      expect(inContents(vectors), findsNothing);
+
+      await tester.tap(inContents(attention));
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<PrimerScreen>(find.byType(PrimerScreen)).page.nodeId,
+        attention.nodeId,
+      );
+      await tester.tap(find.byKey(const Key('recall_page_back')));
+      await tester.pumpAndSettle();
+      // Still open where he left it.
+      expect(inContents(attention), findsOneWidget);
+      await tester.tap(chapter('Language models'));
+      await tester.pumpAndSettle();
+      expect(inContents(attention), findsNothing);
+    });
+
+    testWidgets('chapters are in order, chats after the course', (
+      tester,
+    ) async {
+      const loose = ConceptNodeInfo(nodeId: 'x', title: 'Loose', module: '');
+      await open(tester, library(extra: [page(chat), page(loose)]));
+      final tops = [
+        for (final name in [
+          'Language models',
+          'Linear algebra',
+          'From your chats',
+          'Everything else',
+        ])
+          tester.getTopLeft(chapter(name)).dy,
+      ];
+      expect(tops, [...tops]..sort());
+      expect(tops.toSet(), hasLength(4));
+    });
+
+    testWidgets('a topic opened from search leaves no keyboard behind', (
+      tester,
+    ) async {
+      await open(tester, library());
+      await tester.tap(search);
+      await type(tester, 'atten');
+      expect(tester.testTextInput.isVisible, isTrue);
+
+      await tester.tap(row(attention));
+      await tester.pumpAndSettle();
+      expect(find.byType(PrimerScreen), findsOneWidget);
+      await tester.tap(find.byKey(const Key('recall_page_back')));
+      await tester.pumpAndSettle();
+      expect(find.byType(PrimerScreen), findsNothing);
+      expect(tester.testTextInput.isVisible, isFalse);
+      expect(tester.widget<TextField>(search).controller!.text, 'atten');
+    });
+
+    testWidgets('search finds titles first, then whole chapters', (
+      tester,
+    ) async {
+      const linear = ConceptNodeInfo(
+        nodeId: 'm03-linear',
+        title: 'Linear layers',
+        module: 'Networks',
+      );
+      final api = library(extra: [page(linear)])
+        ..conceptNodes = const [vectors, attention, chat, linear];
+      await open(tester, api);
+      await type(tester, 'LINEAR');
+      // "Linear layers" by its title, "Vector geometry" by its chapter.
+      expect(row(linear), findsOneWidget);
+      expect(row(vectors), findsOneWidget);
+      expect(row(attention), findsNothing);
+      expect(
+        tester.getTopLeft(row(linear)).dy,
+        lessThan(tester.getTopLeft(row(vectors)).dy),
+      );
+      expect(chapter('Linear algebra'), findsNothing);
+
+      await tester.tap(find.byTooltip('Clear'));
+      await tester.pumpAndSettle();
+      expect(row(linear), findsNothing);
+      expect(chapter('Linear algebra'), findsOneWidget);
+      expect(tester.widget<TextField>(search).focusNode!.hasFocus, isTrue);
+    });
+
+    testWidgets('spaces alone are not a search, and nothing found says so', (
+      tester,
+    ) async {
+      await open(tester, library());
+      await type(tester, '   ');
+      expect(chapter('Linear algebra'), findsOneWidget);
+      await tester.tap(find.byTooltip('Clear'));
+      await tester.pumpAndSettle();
+      expect(tester.widget<TextField>(search).controller!.text, isEmpty);
+      await type(tester, 'no such thing');
+      expect(find.text('Nothing with those words.'), findsOneWidget);
+    });
+
+    testWidgets('today’s topics come first, once each', (tester) async {
+      final api = library()
+        ..reviewLog = [
+          ReviewLogEntry(guid: 'g1', at: now, rating: 3),
+          ReviewLogEntry(guid: 'g2', at: now, rating: 3),
+        ]
+        ..noteTags = const {
+          'g1': 'node::m00-vectors',
+          'g2': 'node::m01-attention',
+        };
+      await open(tester, api, reread: [vectors.nodeId]);
+      // Missed today, so it asks to be read again and isn't repeated below.
+      expect(row(vectors), findsOneWidget);
+      expect(row(attention), findsOneWidget);
+      final [reread, missed, lately, seen] = [
+        for (final finder in [
+          find.text('Reread'),
+          row(vectors),
+          find.text('Lately'),
+          row(attention),
+        ])
+          tester.getTopLeft(finder).dy,
+      ];
+      expect(reread, lessThan(missed));
+      expect(missed, lessThan(lately));
+      expect(lately, lessThan(seen));
+    });
+
+    testWidgets('a topic from days ago waits in its chapter', (tester) async {
+      final api = library()
+        ..reviewLog = [
+          ReviewLogEntry(
+            guid: 'g1',
+            at: now.subtract(const Duration(days: 3)),
+            rating: 3,
+          ),
+        ]
+        ..noteTags = const {'g1': 'node::m00-vectors'};
+      await open(tester, api);
+      expect(row(vectors), findsNothing);
+      expect(find.text('Lately'), findsNothing);
+    });
+
+    testWidgets('opening a reread page takes it off the list', (tester) async {
+      final store = await open(tester, library(), reread: [vectors.nodeId]);
+      await tester.tap(row(vectors));
+      await tester.pumpAndSettle();
+      expect(find.byType(PrimerScreen), findsOneWidget);
+      expect(await store.remediationQueue(), isEmpty);
+      await tester.tap(find.byKey(const Key('recall_page_back')));
+      await tester.pumpAndSettle();
+      expect(find.text('Reread'), findsNothing);
+      expect(row(vectors), findsNothing);
+    });
+
+    testWidgets('new pages from his chats have their own place', (
+      tester,
+    ) async {
+      await open(tester, library(extra: [page(chat, at: now.toUtc())]));
+      expect(row(chat), findsOneWidget);
+      expect(find.text('From your chats'), findsNWidgets(2)); // and a chapter
+    });
+
+    testWidgets('beside the card, an explainer reopens where he stopped', (
+      tester,
+    ) async {
+      final long = [for (var i = 0; i < 60; i++) '<p>Line $i.</p>'].join('\n');
+      final shown = ValueNotifier<ConceptNodeInfo?>(null);
+      addTearDown(shown.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildRecallTheme(RecallPalette.night),
+          home: Scaffold(
+            body: ValueListenableBuilder(
+              valueListenable: shown,
+              builder: (context, node, _) => node == null
+                  ? const SizedBox.shrink()
+                  : PrimerContent(
+                      page: page(node, body: long),
+                      conceptNodes: const [vectors, attention],
+                      facing: true,
+                    ),
+            ),
+          ),
+        ),
+      );
+      ScrollPosition position() =>
+          tester.state<ScrollableState>(find.byType(Scrollable).first).position;
+      Future<void> show(ConceptNodeInfo? node) async {
+        shown.value = node;
+        await tester.pumpAndSettle();
+      }
+
+      await show(vectors);
+      position().jumpTo(420);
+      await tester.pumpAndSettle();
+      await show(null);
+      await show(attention);
+      expect(position().pixels, 0);
+      position().jumpTo(180);
+      await tester.pumpAndSettle();
+      await show(vectors);
+      expect(position().pixels, 420);
+      await show(attention);
+      expect(position().pixels, 180);
+    });
+
+    testWidgets('search also finds saved cards, for this account only', (
+      tester,
+    ) async {
+      SharedPreferences.setMockInitialValues({});
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final api = library()
+        ..user = testUser('first')
+        ..queue.add(
+          testCard(id: 9, front: 'Why divide by √d?', back: 'Steady scores'),
+        );
+      final controller = ReviewController(
+        api: api,
+        engine: FsrsEngine(),
+        store: LocalReviewStore(),
+      );
+      addTearDown(controller.dispose);
+      await controller.store.activateOwner('first');
+      await controller.load();
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildRecallTheme(RecallPalette.night),
+          home: Scaffold(
+            body: ReadScreen(
+              api: api,
+              store: controller.store,
+              controller: controller,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final hit = find.byKey(const ValueKey('recall_card_hit_9'));
+      // Found by a word on the back; the front is what he recognises.
+      await type(tester, 'steady');
+      expect(hit, findsOneWidget);
+      expect(find.text('Cards'), findsOneWidget);
+      await tester.tap(hit);
+      await tester.pumpAndSettle();
+      expect(find.byType(CardPageScreen), findsOneWidget);
+      await tester.tap(find.byKey(const Key('recall_page_back')));
+      await tester.pumpAndSettle();
+
+      // A card he has just rated leaves the queue, not the search.
+      while (controller.state.current != null) {
+        controller.flip();
+        await controller.rate(Rating.easy);
+      }
+      await tester.pumpAndSettle();
+      await type(tester, 'stead');
+      expect(hit, findsOneWidget);
+
+      // Someone else signs in: nothing of the first account is shown or opens.
+      await controller.store.activateOwner('second');
+      api.user = testUser('second');
+      await type(tester, 'steady');
+      expect(hit, findsNothing);
+      expect(find.text('Nothing with those words.'), findsOneWidget);
+    });
+
+    testWidgets('cards that can’t be read are not called missing', (
+      tester,
+    ) async {
+      SharedPreferences.setMockInitialValues({});
+      final api = library()..user = testUser('first');
+      final store = _UnreadableCards();
+      final controller = ReviewController(
+        api: api,
+        engine: FsrsEngine(),
+        store: store,
+      );
+      addTearDown(controller.dispose);
+      await store.activateOwner('first');
+      await controller.load();
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildRecallTheme(RecallPalette.night),
+          home: Scaffold(
+            body: ReadScreen(api: api, store: store, controller: controller),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await type(tester, 'zebra');
+      expect(find.text('Nothing with those words.'), findsNothing);
+      expect(find.textContaining('couldn’t be searched'), findsOneWidget);
+
+      store.readable = true;
+      await type(tester, 'zebras');
+      expect(find.text('Nothing with those words.'), findsOneWidget);
+    });
+
+    testWidgets('a failed refresh keeps the page and what he typed', (
+      tester,
+    ) async {
+      final api = library();
+      final key = GlobalKey<ReadScreenState>();
+      await open(tester, api, key: key);
+      await type(tester, 'Vector');
+      api.failPages = true;
+      unawaited(key.currentState!.reload(refresh: true));
+      await tester.pumpAndSettle();
+      expect(row(vectors), findsOneWidget);
+      expect(tester.widget<TextField>(search).controller!.text, 'Vector');
+      expect(find.byKey(const Key('recall_read_retry')), findsNothing);
+    });
+
+    testWidgets('a first load that fails says so and tries again', (
+      tester,
+    ) async {
+      final api = library()..failPages = true;
+      await open(tester, api);
+      expect(find.text('Couldn’t load the explainers.'), findsOneWidget);
+      api.failPages = false;
+      await tester.tap(find.byKey(const Key('recall_read_retry')));
+      await tester.pumpAndSettle();
+      expect(chapter('Linear algebra'), findsOneWidget);
+      expect(find.text('Couldn’t load the explainers.'), findsNothing);
+    });
+
+    testWidgets('an empty library is plain about it', (tester) async {
+      await open(tester, library()..conceptPages = const []);
+      expect(find.text('Nothing to read yet.'), findsOneWidget);
+    });
+
+    for (final (size, scale) in const [
+      (Size(390, 844), 1.0),
+      (Size(320, 780), 2.0),
+      (Size(720, 780), 1.3),
+      (Size(1280, 720), 1.0),
+    ]) {
+      testWidgets(
+        'everything fits and can be hit at ${size.width.toInt()}dp ${scale}x',
+        (tester) async {
+          const wordy = ConceptNodeInfo(
+            nodeId: 'wordy',
+            title: 'A long title about generalization across unfamiliar data',
+            module: 'Training',
+          );
+          final api = library(extra: [page(wordy)])
+            ..conceptNodes = const [vectors, attention, wordy];
+          await open(tester, api, size: size, scale: scale);
+          expect(tester.takeException(), isNull);
+          for (final name in ['Linear algebra', 'Training']) {
+            await tester.ensureVisible(chapter(name));
+            await tester.pumpAndSettle();
+            expect(
+              tester.getSize(chapter(name)).height,
+              greaterThanOrEqualTo(48),
+            );
+          }
+          await tester.tap(chapter('Training'));
+          await tester.pumpAndSettle();
+          await tester.ensureVisible(inContents(wordy));
+          await tester.pumpAndSettle();
+          expect(inContents(wordy).hitTestable(), findsOneWidget);
+          expect(tester.takeException(), isNull);
+        },
+      );
+    }
+
+    testWidgets('typing in the search never reaches the card', (tester) async {
+      final api = library();
       SharedPreferences.setMockInitialValues({});
       final controller = ReviewController(
         api: api,
@@ -46,7 +506,7 @@ void main() {
       await controller.load();
       await tester.pumpWidget(
         MaterialApp(
-          theme: ThemeData(splashFactory: InkRipple.splashFactory),
+          theme: buildRecallTheme(RecallPalette.night),
           home: AppShell(
             controller: controller,
             api: api,
@@ -56,316 +516,29 @@ void main() {
           ),
         ),
       );
-      // At the default 800x600 Android test size, unfolded Study has its own
-      // persistent companion and the rail shows icons. Select the visible tab
-      // control; a hidden rail label is not a tap target.
-      await tester.tap(
-        find.descendant(
-          of: find.byType(HouseRail),
-          matching: find.byIcon(Icons.menu_book_outlined),
-        ),
-      );
       await tester.pumpAndSettle();
-      expect(tester.widget<HouseRail>(find.byType(HouseRail)).selectedIndex, 3);
-    }
-
-    Finder inReadTab(Finder finder) =>
-        find.descendant(of: find.byType(ReadScreen), matching: finder);
-
-    testWidgets('primer library search filters titles and modules', (
-      tester,
-    ) async {
-      final pages = [
-        ConceptPage(
-          nodeId: node.nodeId,
-          title: 'Vector geometry primer',
-          bodyHtml: 'Projection',
-          updatedAt: DateTime.utc(2026, 7, 29),
-        ),
-        ConceptPage(
-          nodeId: 'm01-attention',
-          title: 'Attention primer',
-          bodyHtml: 'Queries and keys',
-          updatedAt: DateTime.utc(2026, 7, 29),
-        ),
-      ];
-
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: SingleChildScrollView(
-              child: PrimerLibraryContent(
-                pages: pages,
-                conceptNodes: const [
-                  node,
-                  ConceptNodeInfo(
-                    nodeId: 'm01-attention',
-                    title: 'Attention',
-                    module: 'M01',
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      );
-
-      expect(find.text('Vector geometry primer'), findsOneWidget);
-      expect(find.text('Attention primer'), findsOneWidget);
-      await tester.enterText(
-        find.byKey(const Key('recall_primer_search')),
-        'attention',
-      );
-      await tester.pump();
-
-      expect(find.text('Vector geometry primer'), findsNothing);
-      expect(find.text('Attention primer'), findsOneWidget);
-      await tester.enterText(
-        find.byKey(const Key('recall_primer_search')),
-        'M00',
-      );
-      await tester.pump();
-      expect(find.text('Vector geometry primer'), findsOneWidget);
-      expect(find.text('Attention primer'), findsNothing);
-    });
-
-    testWidgets('shows a primer reviewed today above the library search', (
-      tester,
-    ) async {
-      final page = ConceptPage(
-        nodeId: node.nodeId,
-        title: 'Vector geometry primer',
-        bodyHtml: 'Projection',
-        updatedAt: DateTime.utc(2026, 7, 29),
-      );
-      final api = FakeRecallApi([testCard()])
-        ..reviewLog = [
-          ReviewLogEntry(guid: 'g1', at: DateTime.now(), rating: 3),
-        ]
-        ..noteTags = const {'g1': 'node::m00-vector-geometry'}
-        ..conceptNodes = const [node]
-        ..conceptPages = [page];
-
-      await pumpShell(tester, api);
-
-      expect(find.byType(ReadScreen), findsOneWidget);
-      expect(inReadTab(find.text('Recent reading')), findsOneWidget);
-      expect(inReadTab(find.text('Library')), findsOneWidget);
-      expect(inReadTab(find.text('More from the library')), findsNothing);
-      expect(inReadTab(find.text('Vector geometry primer')), findsOneWidget);
-      expect(inReadTab(find.text('M00')), findsNothing);
-      expect(
-        inReadTab(find.text('From what you reviewed in the last 3 days.')),
-        findsNothing,
-      );
-      expect(
-        inReadTab(
-          find.text(
-            'Nothing reviewed in the last 3 days. Your full library is ready below.',
-          ),
-        ),
-        findsNothing,
-      );
-    });
-
-    testWidgets('shows recent chat syntheses in their own section', (
-      tester,
-    ) async {
-      const chatNode = ConceptNodeInfo(
-        nodeId: 'chat-2026-w40-entropy',
-        title: 'Entropy, from your chats',
-        module: 'From your chats',
-      );
-      final chatPage = ConceptPage(
-        nodeId: chatNode.nodeId,
-        title: 'Entropy, from your chats',
-        bodyHtml: '<p>Entropy</p>',
-        updatedAt: DateTime.now().toUtc(),
-      );
-      final primer = ConceptPage(
-        nodeId: node.nodeId,
-        title: 'Vector geometry primer',
-        bodyHtml: 'Projection',
-        updatedAt: DateTime.utc(2026, 7, 29),
-      );
-      final api = FakeRecallApi([testCard()])
-        ..conceptNodes = const [node, chatNode]
-        ..conceptPages = [primer, chatPage];
-
-      await pumpShell(tester, api);
-
-      expect(inReadTab(find.text('From your chats')), findsWidgets);
-      expect(
-        inReadTab(find.byKey(const Key('recall_read_chats'))),
-        findsOneWidget,
-      );
-      expect(inReadTab(find.text('Entropy, from your chats')), findsOneWidget);
-      expect(inReadTab(find.text('Vector geometry primer')), findsNothing);
-      await tester.enterText(
-        inReadTab(find.byKey(const Key('recall_primer_search'))),
-        'Vector',
-      );
+      await tester.tap(find.text('Read'));
       await tester.pumpAndSettle();
-      expect(inReadTab(find.text('Vector geometry primer')), findsOneWidget);
-      expect(inReadTab(find.text('Entropy, from your chats')), findsNothing);
-    });
-
-    testWidgets('keeps unreviewed library primers hidden until searched', (
-      tester,
-    ) async {
-      final page = ConceptPage(
-        nodeId: node.nodeId,
-        title: 'Vector geometry primer',
-        bodyHtml: 'Projection',
-        updatedAt: DateTime.utc(2026, 7, 29),
-      );
-      final api = FakeRecallApi([testCard()])
-        ..reviewLog = [
-          ReviewLogEntry(
-            guid: 'g1',
-            at: DateTime.now().subtract(const Duration(days: 3)),
-            rating: 3,
-          ),
-        ]
-        ..noteTags = const {'g1': 'node::m00-vector-geometry'}
-        ..conceptNodes = const [node]
-        ..conceptPages = [page];
-
-      await pumpShell(tester, api);
-
-      expect(inReadTab(find.text('No recent reading yet.')), findsNothing);
-      expect(inReadTab(find.text('Vector geometry primer')), findsNothing);
-      await tester.enterText(
-        inReadTab(find.byKey(const Key('recall_primer_search'))),
-        'Vector',
-      );
+      await tester.tap(search);
       await tester.pumpAndSettle();
-      expect(inReadTab(find.text('Vector geometry primer')), findsOneWidget);
-      await tester.tap(inReadTab(find.byTooltip('Clear search')));
+      for (final key in [
+        LogicalKeyboardKey.space,
+        LogicalKeyboardKey.digit1,
+        LogicalKeyboardKey.keyZ,
+      ]) {
+        await tester.sendKeyEvent(key);
+      }
       await tester.pumpAndSettle();
-      expect(inReadTab(find.text('Vector geometry primer')), findsNothing);
-      expect(inReadTab(find.text('M00')), findsNothing);
-    });
+      expect(controller.state.showBack, isFalse);
+      expect(controller.state.reviewedThisSession, 0);
+      expect(api.applied, isEmpty);
 
-    testWidgets('shows queued reread rows and clears one after reading', (
-      tester,
-    ) async {
-      final page = ConceptPage(
-        nodeId: node.nodeId,
-        title: 'Vector geometry primer',
-        bodyHtml: 'Projection',
-        updatedAt: DateTime(2026, 7, 29),
-      );
-      final api = FakeRecallApi(const [])
-        ..conceptNodes = const [node]
-        ..conceptPages = [page];
-      final store = LocalReviewStore();
-      await store.enqueueRemediation([node.nodeId]);
-
-      await tester.pumpWidget(
-        MaterialApp(
-          theme: ThemeData(splashFactory: InkRipple.splashFactory),
-          home: ReadScreen(api: api, store: store),
-        ),
-      );
+      // Back in Study the same keys work at once, without a touch first.
+      await tester.tap(find.text('Study'));
       await tester.pumpAndSettle();
-
-      expect(find.text('Vector geometry primer'), findsOneWidget);
-      await tester.tap(find.text('Vector geometry primer'));
+      await tester.sendKeyEvent(LogicalKeyboardKey.space);
       await tester.pumpAndSettle();
-      expect(find.byType(PrimerScreen), findsOneWidget);
-
-      Navigator.of(tester.element(find.byType(PrimerScreen))).pop();
-      await tester.pumpAndSettle();
-      expect(await store.remediationQueue(), isEmpty);
-    });
-
-    testWidgets('Reread takes priority over a synced recent review', (
-      tester,
-    ) async {
-      final page = ConceptPage(
-        nodeId: node.nodeId,
-        title: 'Vector geometry primer',
-        bodyHtml: 'Projection',
-        updatedAt: DateTime(2026, 7, 29),
-      );
-      final api = FakeRecallApi(const [])
-        ..reviewLog = [
-          ReviewLogEntry(guid: 'g1', at: DateTime.now(), rating: 3),
-        ]
-        ..noteTags = const {'g1': 'node::m00-vector-geometry'}
-        ..conceptNodes = const [node]
-        ..conceptPages = [page];
-      final store = LocalReviewStore();
-      await store.enqueueRemediation([node.nodeId]);
-
-      await tester.pumpWidget(
-        MaterialApp(
-          home: ReadScreen(api: api, store: store),
-        ),
-      );
-      await tester.pumpAndSettle();
-
-      expect(
-        find.byKey(const Key('recall_reread_row_m00-vector-geometry')),
-        findsOneWidget,
-      );
-      expect(find.text('Vector geometry primer'), findsOneWidget);
-    });
-
-    testWidgets('recent pages below Reread continue its list with one rule', (
-      tester,
-    ) async {
-      const other = ConceptNodeInfo(
-        nodeId: 'm00-dot-product',
-        title: 'Dot product',
-        module: 'M00',
-      );
-      final api = FakeRecallApi(const [])
-        ..reviewLog = [
-          ReviewLogEntry(guid: 'g1', at: DateTime.now(), rating: 3),
-          ReviewLogEntry(guid: 'g2', at: DateTime.now(), rating: 3),
-        ]
-        ..noteTags = const {
-          'g1': 'node::m00-vector-geometry',
-          'g2': 'node::m00-dot-product',
-        }
-        ..conceptNodes = const [node, other]
-        ..conceptPages = [
-          ConceptPage(
-            nodeId: node.nodeId,
-            title: 'Vector geometry primer',
-            bodyHtml: 'Projection',
-            updatedAt: DateTime(2026, 7, 29),
-          ),
-          ConceptPage(
-            nodeId: other.nodeId,
-            title: 'Dot product primer',
-            bodyHtml: 'Angle',
-            updatedAt: DateTime(2026, 7, 29),
-          ),
-        ];
-      final store = LocalReviewStore();
-      await store.enqueueRemediation([node.nodeId]);
-
-      await tester.pumpWidget(
-        MaterialApp(
-          home: ReadScreen(api: api, store: store),
-        ),
-      );
-      await tester.pumpAndSettle();
-
-      expect(
-        find.byKey(const Key('recall_reread_row_m00-vector-geometry')),
-        findsOneWidget,
-      );
-      final recent = tester.widget<RecallListGroup>(
-        find.ancestor(
-          of: find.text('Dot product primer'),
-          matching: find.byType(RecallListGroup),
-        ),
-      );
-      expect(recent.top, isFalse);
+      expect(controller.state.showBack, isTrue);
     });
   });
 
@@ -401,8 +574,9 @@ void main() {
   group('Shared read cache', () {
     Future<ReviewController> pumpShell(
       WidgetTester tester,
-      FakeRecallApi api,
-    ) async {
+      FakeRecallApi api, {
+      Duration sendsAfter = Duration.zero,
+    }) async {
       tester.view.physicalSize = const Size(412, 915);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.resetPhysicalSize);
@@ -412,6 +586,7 @@ void main() {
         api: api,
         engine: FsrsEngine(),
         store: LocalReviewStore(),
+        reviewSyncDelay: sendsAfter,
       );
       final prefs = RecallPrefsController(api: api);
       addTearDown(controller.dispose);
@@ -434,18 +609,122 @@ void main() {
     }
 
     Future<void> openTab(WidgetTester tester, String label) async {
-      await tester.tap(
-        find.descendant(
-          of: find.byType(HouseBottomBar),
-          matching: find.text(label),
-        ),
-      );
+      await tester.tap(find.text(label).hitTestable());
       await tester.pumpAndSettle();
     }
 
     int longLogReads(FakeRecallApi api) => api.reviewLogReads
         .where((days) => days == StatsService.reviewLogDays)
         .length;
+
+    testWidgets(
+      'what he just missed is there at once, and nothing moves after',
+      (tester) async {
+        ConceptPage page(String id) => ConceptPage(
+          nodeId: id,
+          title: 'About $id',
+          bodyHtml: '<p>$id</p>',
+          updatedAt: DateTime.utc(2026, 7, 29),
+        );
+        final api =
+            FakeRecallApi([
+                testCard(
+                  tags: 'node::missed',
+                  state: 2,
+                  reps: 3,
+                  stability: 10,
+                  difficulty: 5,
+                  due: DateTime.now().subtract(const Duration(days: 1)),
+                  lastReview: DateTime.now().subtract(const Duration(days: 9)),
+                ),
+                testCard(id: 2, tags: 'node::known'),
+                testCard(id: 3),
+              ])
+              ..conceptNodes = const [
+                ConceptNodeInfo(nodeId: 'missed', title: 'M', module: 'A'),
+                ConceptNodeInfo(nodeId: 'known', title: 'K', module: 'A'),
+                ConceptNodeInfo(nodeId: 'other', title: 'O', module: 'A'),
+              ]
+              ..conceptPages = [page('known'), page('missed'), page('other')]
+              ..noteTags = const {'g9': 'node::other'}
+              ..reviewLog = [
+                ReviewLogEntry(
+                  at: DateTime.now().subtract(const Duration(hours: 1)),
+                  rating: 3,
+                  guid: 'g9',
+                ),
+              ];
+        await pumpShell(tester, api);
+        for (final rating in ['Again', 'Good']) {
+          await tester.tap(find.text('Show answer'));
+          await tester.pumpAndSettle();
+          await tester.tap(find.text(rating));
+          await tester.pumpAndSettle();
+        }
+        List<double> tops() => [
+          for (final id in ['missed', 'known', 'other'])
+            tester.getTopLeft(find.byKey(ValueKey('recall_primer_row_$id'))).dy,
+        ];
+
+        await tester.tap(find.text('Read').hitTestable());
+        await tester.pump();
+        final first = tops();
+        expect(first, [...first]..sort());
+        expect(
+          first.first,
+          greaterThan(tester.getTopLeft(find.text('Reread')).dy),
+        );
+        expect(
+          first.first,
+          lessThan(tester.getTopLeft(find.text('Lately')).dy),
+        );
+        await tester.pumpAndSettle();
+        expect(tops(), first);
+      },
+    );
+
+    testWidgets('an unanswered card does not give its topic away', (
+      tester,
+    ) async {
+      final api =
+          FakeRecallApi([
+              testCard(tags: 'node::first'),
+              testCard(id: 2, tags: 'node::second'),
+            ])
+            ..conceptNodes = const [
+              ConceptNodeInfo(nodeId: 'first', title: 'F', module: 'A'),
+              ConceptNodeInfo(nodeId: 'second', title: 'S', module: 'A'),
+            ]
+            ..conceptPages = [
+              for (final id in ['first', 'second'])
+                ConceptPage(
+                  nodeId: id,
+                  title: 'About $id',
+                  bodyHtml: '<p>$id</p>',
+                  updatedAt: DateTime.utc(2026, 7, 29),
+                ),
+            ];
+      final controller = await pumpShell(
+        tester,
+        api,
+        sendsAfter: ReviewController.interactiveReviewSyncDelay,
+      );
+      await tester.tap(find.text('Show answer'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Good'));
+      await tester.pumpAndSettle();
+      expect(controller.state.current?.id, 2);
+      await tester.tap(find.text('Undo'));
+      await tester.pumpAndSettle();
+      expect(controller.state.current?.id, 1);
+
+      await openTab(tester, 'Read');
+      expect(find.byKey(const ValueKey('recall_primer_row_first')), findsOne);
+      expect(
+        find.byKey(const ValueKey('recall_primer_row_second')),
+        findsNothing,
+      );
+    });
 
     testWidgets('Stats and Read share one read; revisits reuse it', (
       tester,

@@ -10,6 +10,7 @@ import 'package:health_anki_flutter/features/review/data/local_review_store.dart
 import 'package:health_anki_flutter/features/review/presentation/screens/study_screen.dart';
 
 import 'support/recall_test_harness.dart';
+import 'support/study_page.dart';
 
 class _LikesApi extends FakeRecallApi {
   bool offlineLikes = false;
@@ -373,29 +374,35 @@ void main() {
           ),
         ),
       );
-      final button = find.byKey(const Key('recall_flag_like'));
-      expect(button, findsNothing);
       await tester.tap(find.text('Show answer'));
       await tester.pumpAndSettle();
-      expect(find.byIcon(Icons.thumb_up_outlined), findsOneWidget);
-      expect(tester.getRect(button).left, greaterThanOrEqualTo(0));
-      expect(
-        tester.getRect(find.byKey(const Key('recall_flag_dislike'))).right,
-        lessThanOrEqualTo(width),
-      );
-      await tester.tap(button);
-      await tester.pumpAndSettle();
-      expect(find.byIcon(Icons.thumb_up), findsOneWidget);
-      expect(controller.state.current?.id, 1);
-      await tester.tap(button);
-      await tester.pumpAndSettle();
-      expect(find.byIcon(Icons.thumb_up_outlined), findsOneWidget);
+      for (final liked in [false, true]) {
+        final words = liked ? 'You like this card' : 'Like this card';
+        final line = await findInStudyMenu(tester, words);
+        final box = tester.getRect(line);
+        expect(box.left, greaterThanOrEqualTo(0));
+        expect(box.right, lessThanOrEqualTo(width));
+        expect(box.height, greaterThanOrEqualTo(48));
+        // The words stay on the line, also when they need two rows.
+        final text = tester.getRect(find.text(words));
+        expect(box.expandToInclude(text), box);
+        final hide = await _boxAfterScroll(tester, 'Hide it until Sunday');
+        expect(hide.right, lessThanOrEqualTo(width));
+        await tester.ensureVisible(line);
+        await tester.tap(line);
+        await tester.pumpAndSettle();
+        expect(controller.currentLiked, !liked);
+        expect(controller.state.current?.id, 1);
+        expect(controller.state.showBack, isTrue);
+      }
       expect(tester.takeException(), isNull);
       await tester.pump(const Duration(seconds: 4));
     });
   }
 
-  testWidgets('like is disabled while a rating is being saved', (tester) async {
+  testWidgets('like does nothing while a rating is being saved', (
+    tester,
+  ) async {
     final store = _HeldRatingStore();
     final controller = build(_LikesApi(), store);
     await controller.load();
@@ -408,13 +415,11 @@ void main() {
     );
     controller.flip();
     final rating = controller.rate(Rating.good);
-    await tester.pump();
-    expect(
-      tester
-          .widget<IconButton>(find.byKey(const Key('recall_flag_like')))
-          .onPressed,
-      isNull,
-    );
+    await tester.pumpAndSettle();
+    expect(controller.rateInFlight, isTrue);
+    await tester.tap(await findInStudyMenu(tester, 'Like this card'));
+    await tester.pumpAndSettle();
+    expect(controller.currentLiked, isFalse);
     await controller.toggleLike();
     expect(await store.flagOutbox(), isEmpty);
     store.gate.complete();
@@ -422,6 +427,12 @@ void main() {
     await tester.pumpAndSettle();
     await tester.pump(const Duration(seconds: 4));
   });
+}
+
+Future<Rect> _boxAfterScroll(WidgetTester tester, String words) async {
+  await tester.ensureVisible(sheetLine(words));
+  await tester.pumpAndSettle();
+  return tester.getRect(sheetLine(words));
 }
 
 class _HeldRatingStore extends LocalReviewStore {

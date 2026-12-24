@@ -25,6 +25,7 @@ class _CountsApi implements RecallApi {
   final List<DeckRow> decks;
   int calls = 0;
   bool fail = false;
+  Set<int> empty = const {};
 
   @override
   Future<Map<int, ({int due, int neu})>> fetchDeckCounts() async {
@@ -32,7 +33,9 @@ class _CountsApi implements RecallApi {
     if (fail) throw StateError('Invented count failure');
     return {
       for (var index = 0; index < decks.length; index++)
-        decks[index].deckId: (due: index + 1, neu: 2),
+        decks[index].deckId: empty.contains(decks[index].deckId)
+            ? (due: 0, neu: 0)
+            : (due: index + 1, neu: 2),
     };
   }
 
@@ -79,24 +82,33 @@ Future<_CountsApi> _pumpDecks(
 
 void main() {
   testWidgets(
-    'counts remain unknown until retry and refresh uses one request',
+    'one request serves the whole list, and a failed one leaves decks open',
     (tester) async {
-      const decks = [DeckRow(deckId: 11, name: 'Invented core::Only deck')];
+      final semantics = tester.ensureSemantics();
+      const decks = [
+        DeckRow(deckId: 11, name: 'Invented core::First deck'),
+        DeckRow(deckId: 12, name: 'Invented core::Second deck'),
+      ];
+      final quiet = find.bySemanticsLabel(RegExp('nothing waiting'));
+      final opened = <int?>[];
       final api = _CountsApi(decks)..fail = true;
-      await _pumpDecks(tester, decks, api: api);
+      await _pumpDecks(tester, decks, api: api, onStudyDeck: opened.add);
       expect(api.calls, 1);
-      expect(find.text(HouseFormat.missing), findsOneWidget);
-      expect(find.text('Could not load deck counts.'), findsOneWidget);
+      // Unknown is not empty, and not a fault he has to deal with either.
+      expect(quiet, findsNothing);
+      expect(find.textContaining(RegExp('load|Retry|0')), findsNothing);
+      await tester.tap(find.byKey(const Key('recall_deck_row_12')));
+      expect(opened, [12]);
 
-      api.fail = false;
-      await tester.tap(find.text('Retry'));
-      await tester.pumpAndSettle();
+      api
+        ..fail = false
+        ..empty = {12};
+      await tester.pumpWidget(const SizedBox.shrink());
+      await _pumpDecks(tester, decks, api: api);
       expect(api.calls, 2);
-      expect(find.text('3'), findsOneWidget);
-      await tester.drag(find.byType(Scrollable).first, const Offset(0, 600));
-      await tester.pumpAndSettle();
-      expect(api.calls, 3);
+      expect(quiet, findsOneWidget);
       expect(tester.takeException(), isNull);
+      semantics.dispose();
     },
   );
 }

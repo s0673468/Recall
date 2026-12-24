@@ -41,6 +41,8 @@ class BenchmarkSourcePinTests(unittest.TestCase):
                           cold.sha(controller), contract.BASE_CONTROLLER)
         self.assertPinned('native_checkpoint_contract.STORE_SHA', prepare.STORE,
                           cold.sha(store), contract.STORE_SHA)
+        self.assertPinned('native_checkpoint_contract.SOURCE_PUBSPEC_SHA', 'pubspec.yaml',
+                          cold.pubspec_pin_sha(pinned_source('pubspec.yaml')), contract.SOURCE_PUBSPEC_SHA)
         blob = hashlib.sha1(b'blob %d\0' % len(store) + store).hexdigest()
         self.assertPinned('native_checkpoint_contract.STORE_BLOB', prepare.STORE,
                           blob, contract.STORE_BLOB)

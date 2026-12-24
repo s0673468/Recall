@@ -3,7 +3,12 @@ import 'dart:async';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fsrs/fsrs.dart' show Rating, defaultParameters;
 import 'package:supabase_flutter/supabase_flutter.dart'
-    show AuthChangeEvent, AuthException, AuthState, User;
+    show
+        AuthChangeEvent,
+        AuthException,
+        AuthRetryableFetchException,
+        AuthState,
+        User;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:health_anki_flutter/features/review/application/backlog_catch_up.dart';
@@ -178,7 +183,7 @@ void main() {
 
       await controller.signIn(email: 'person@example.com', password: 'secret');
 
-      expect(controller.state.error, 'Could not sign in. Try again.');
+      expect(controller.state.error, 'Couldn’t sign in. Try again.');
       expect(controller.state.error, isNot(contains('sensitive-marker')));
       expect(controller.state.authSubmitting, isFalse);
     });
@@ -200,6 +205,43 @@ void main() {
       await controller.signIn(email: 'person@example.com', password: 'secret');
 
       expect(controller.state.error, 'Wrong email or password.');
+    });
+
+    test('signing in without internet says so', () async {
+      SharedPreferences.setMockInitialValues({});
+      for (final (error, message) in [
+        (
+          AuthRetryableFetchException(message: 'SocketException: invented'),
+          'No connection. Check your internet and try again.',
+        ),
+        (
+          AuthRetryableFetchException(message: 'invented', statusCode: '503'),
+          'Couldn’t sign in. Try again.',
+        ),
+      ]) {
+        final controller = ReviewController(
+          api: FakeRecallApi([])..signInError = error,
+          engine: FsrsEngine(),
+          store: LocalReviewStore(),
+        );
+        addTearDown(controller.dispose);
+        await controller.signIn(email: 'person@example.com', password: 'x');
+        expect(controller.state.error, message);
+        expect(controller.state.authSubmitting, isFalse);
+      }
+    });
+
+    test('what isn’t sent yet is said in plain words', () {
+      String said(int reviews, int flags) => PendingSyncException(
+        pendingReviews: reviews,
+        pendingFlags: flags,
+      ).userMessage;
+      expect(
+        said(2, 1),
+        'Your last ratings aren’t sent yet. Connect to the internet, then '
+        'sign out.',
+      );
+      expect(said(0, 1), startsWith('Your last changes aren’t sent yet.'));
     });
 
     test('a rapid double rating records the visible card only once', () async {
@@ -242,7 +284,7 @@ void main() {
         await controller.initialize();
 
         expect(controller.state.loading, isFalse);
-        expect(controller.state.error, contains('pending study actions'));
+        expect(controller.state.error, contains('Don’t uninstall it.'));
       },
     );
 

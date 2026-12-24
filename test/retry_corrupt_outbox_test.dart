@@ -16,8 +16,8 @@ import 'support/recall_test_harness.dart';
 const _outboxKey = 'recall_outbox_v1';
 const _corrupt = 'invented malformed outbox';
 const _recoveryMessage =
-    'Recall could not read the pending study actions. Reinstall '
-    'only after exporting or recovering them.';
+    'Recall couldn’t read the ratings saved on this phone, so it '
+    'stopped to keep them safe. Don’t uninstall it.';
 
 ReviewController _controller({FakeRecallApi? api}) {
   final controller = ReviewController(
@@ -80,7 +80,7 @@ void main() {
     },
   );
 
-  testWidgets('tapping Retry on a corrupt outbox shows the recovery message', (
+  testWidgets('Try again on a corrupt outbox shows the recovery message', (
     tester,
   ) async {
     SharedPreferences.setMockInitialValues({_outboxKey: _corrupt});
@@ -96,7 +96,7 @@ void main() {
     expect(find.text(_recoveryMessage), findsOneWidget);
 
     await tester.runAsync(() async {
-      await tester.tap(find.text('Retry'));
+      await tester.tap(find.text('Try again'));
       // Let the async refresh settle; an escaped error fails the test.
       await Future<void>.delayed(const Duration(milliseconds: 50));
     });

@@ -11,6 +11,7 @@ import 'package:health_anki_flutter/features/review/data/local_review_store.dart
 import 'package:health_anki_flutter/features/review/presentation/screens/study_screen.dart';
 
 import 'support/recall_test_harness.dart';
+import 'support/study_page.dart';
 
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
@@ -87,8 +88,20 @@ void main() {
     expect(pending.single['card_id'], 1);
     expect(controller.state.current?.id, 2);
     expect(controller.state.showBack, isFalse);
-    expect(find.text('1 done'), findsNothing);
+    expect(studyCount, findsNothing);
     expect(api.applied, isEmpty);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('a screen reader finds Show answer where it stands', (
+    tester,
+  ) async {
+    final semantics = tester.ensureSemantics();
+    await pumpStudy(tester);
+    final node = tester.getSemantics(find.bySemanticsLabel('Show answer'));
+    // Its own button, not the whole page around it.
+    expect(node.rect.height, HsMainButton.height);
+    semantics.dispose();
     await tester.pumpWidget(const SizedBox());
   });
 
@@ -144,24 +157,57 @@ void main() {
     });
   }
 
-  testWidgets('Space activates the focused Like button on an answer', (
+  testWidgets('Space activates the focused line of a sheet, never the card', (
     tester,
   ) async {
     final (:controller, api: _) = await pumpStudy(tester);
     controller.flip();
     await tester.pumpAndSettle();
+    // Only keys: Tab reaches "…", Space opens it, Tab reaches its first line.
     await tester.sendKeyEvent(LogicalKeyboardKey.tab);
     await tester.sendKeyEvent(LogicalKeyboardKey.space);
     await tester.pumpAndSettle();
+    expect(sheetLine('Like this card'), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.sendKeyEvent(LogicalKeyboardKey.space);
+    await tester.pumpAndSettle();
+    expect(sheetLine('Hide it until Sunday'), findsNothing);
     expect(controller.currentLiked, isTrue);
     expect(find.text('Liked · keep this style'), findsOneWidget);
     expect(controller.state.current?.id, 1);
     expect(await controller.store.outbox(), isEmpty);
+    // The keys are back on "…", where they were.
+    await tester.sendKeyEvent(LogicalKeyboardKey.space);
+    await tester.pumpAndSettle();
+    expect(sheetLine('You like this card'), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
     await tester.sendKeyEvent(LogicalKeyboardKey.space);
     await tester.pumpAndSettle();
     expect(controller.currentLiked, isFalse);
     expect(find.text('Like removed'), findsOneWidget);
     expect(controller.state.reviewedToday, 0);
+    await tester.pump(const Duration(seconds: 4));
+    await tester.pumpAndSettle();
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('after a click in the sheet Space goes on with the card', (
+    tester,
+  ) async {
+    final (:controller, api: _) = await pumpStudy(tester);
+    await tester.sendKeyEvent(LogicalKeyboardKey.space);
+    await tester.pumpAndSettle();
+    await tester.tap(await findInStudyMenu(tester, 'Like this card'));
+    await tester.pumpAndSettle();
+    expect(controller.currentLiked, isTrue);
+    expect(await controller.store.outbox(), isEmpty);
+    await tester.sendKeyEvent(LogicalKeyboardKey.space);
+    await tester.pumpAndSettle();
+    final pending = await controller.store.outbox();
+    expect(pending.single['card_id'], 1);
+    expect(pending.single['rating'], Rating.good.value);
+    expect(controller.state.current?.id, 2);
+    expect(controller.state.showBack, isFalse);
     await tester.pump(const Duration(seconds: 4));
     await tester.pumpAndSettle();
     await tester.pumpWidget(const SizedBox());
@@ -203,22 +249,17 @@ void main() {
         );
         await tester.tap(find.text('Show answer'));
         await tester.pumpAndSettle();
-        await tester.ensureVisible(find.text('Good'));
         await tester.tap(find.text('Good'));
         await tester.pumpAndSettle();
-        await tester.ensureVisible(find.text('Show answer'));
         await tester.tap(find.text('Show answer'));
         await tester.pumpAndSettle();
-        await tester.ensureVisible(
-          find.byKey(const Key('recall_flag_dislike')),
-        );
-        await tester.tap(find.byKey(const Key('recall_flag_dislike')));
+        await tester.tap(await findInStudyMenu(tester, 'Hide it until Sunday'));
         await tester.pumpAndSettle();
         expect(controller.state.isDone, isTrue);
         expect(controller.state.reviewedToday, 1);
-        expect(find.text('1 done'), findsNothing);
+        expect(studyCount, findsNothing);
         expect(find.text('Hidden until Sunday review'), findsOneWidget);
-        expect(find.bySemanticsLabel('1 card reviewed today'), findsNothing);
+        expect(find.bySemanticsLabel(RegExp(r'\d')), findsNothing);
         expect(
           tester
               .getSemantics(find.text('Hidden until Sunday review'))
@@ -230,7 +271,7 @@ void main() {
         await tester.pump(const Duration(seconds: 4));
         await tester.pumpAndSettle();
         expect(find.text('Hidden until Sunday review'), findsNothing);
-        expect(find.text('1 done'), findsNothing);
+        expect(studyCount, findsNothing);
         expect(tester.takeException(), isNull);
         await tester.pumpWidget(const SizedBox());
         semantics.dispose();
@@ -247,12 +288,12 @@ void main() {
     await tester.tap(find.text('Good'));
     await tester.pumpAndSettle();
     expect(controller.state.isDone, isTrue);
-    expect(find.text('1 done'), findsNothing);
-    await tester.tap(find.text('Undo last rating'));
+    expect(studyCount, findsNothing);
+    await tester.tap(find.text('Undo'));
     await tester.pumpAndSettle();
     expect(controller.state.current?.id, 1);
     expect(controller.state.showBack, isFalse);
-    expect(find.text('0 done'), findsNothing);
+    expect(studyCount, findsNothing);
     expect(await controller.store.outbox(), isEmpty);
     await tester.pumpWidget(const SizedBox());
   });

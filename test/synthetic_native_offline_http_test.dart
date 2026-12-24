@@ -60,23 +60,26 @@ void main() {
     expect(f.onlineAttempts, 0);
     expect(f.accepted, isEmpty);
   });
-  test('lost ACK followed by identical event yields one acceptance and two attempts', () async {
-    final f = fixture()
-      ..onlineWrites = true
-      ..loseNextAck = true;
-    final first = await f.respond(review());
-    expect(first.statusCode, 503);
-    expect(f.accepted, {'invented-event-E1': 9001});
-    final second = await f.respond(review());
-    expect(second.statusCode, 200);
-    expect(jsonDecode(second.body), 9001);
-    expect(f.onlineAttempts, 2);
-    expect(f.accepted.length, 1);
-    expect(f.receivedHashes, [
-      f.eventHash('invented-event-E1'),
-      f.eventHash('invented-event-E1'),
-    ]);
-  });
+  test(
+    'lost ACK followed by identical event yields one acceptance and two attempts',
+    () async {
+      final f = fixture()
+        ..onlineWrites = true
+        ..loseNextAck = true;
+      final first = await f.respond(review());
+      expect(first.statusCode, 503);
+      expect(f.accepted, {'invented-event-E1': 9001});
+      final second = await f.respond(review());
+      expect(second.statusCode, 200);
+      expect(jsonDecode(second.body), 9001);
+      expect(f.onlineAttempts, 2);
+      expect(f.accepted.length, 1);
+      expect(f.receivedHashes, [
+        f.eventHash('invented-event-E1'),
+        f.eventHash('invented-event-E1'),
+      ]);
+    },
+  );
   test('retry may reorder JSON keys but cannot change its payload', () async {
     final f = fixture()
       ..onlineWrites = true

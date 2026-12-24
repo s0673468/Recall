@@ -204,7 +204,7 @@ void main() {
           addTearDown(controller.dispose);
           await controller.load();
           expect(controller.state.current, isNull);
-          expect(controller.state.error, contains('offline'));
+          expect(controller.state.error, contains('can’t be reached'));
           expect(
             (await store.outbox()).single['client_id'],
             'invented-pending-review',

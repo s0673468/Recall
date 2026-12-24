@@ -18,7 +18,8 @@ void main() {
         message: 'TEST DATA',
         location: BannerLocation.topEnd,
         child: RecallBootstrapApp(
-          loader: () => createSanitizedAcceptanceDependencies(scenario: scenario),
+          loader: () =>
+              createSanitizedAcceptanceDependencies(scenario: scenario),
         ),
       ),
     ),

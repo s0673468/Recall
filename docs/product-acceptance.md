@@ -46,35 +46,28 @@ The fixture lives in `test/support` so both native and Chrome test compilers
 can resolve it. The separate acceptance entrypoint displays a TEST DATA banner;
 the normal website never imports that fixture or displays its banner.
 
-## Routes and platform shells
+## The frame and its routes
+
+The look is in [design-language.md](design-language.md). Study, Read and Stats
+are places; everything else is a page opened over them.
 
 | Surface | Entry | Acceptance criteria | Finite risk cases |
 |---|---|---|---|
-| Startup | App launch | Loading mark appears; success swaps to auth or shell; startup failure shows a readable error and states that offline data was retained. | Slow loader; loader exception; disposal while loading. |
-| Auth | Signed-out launch | Email and password accept input; password is obscured; Sign in has a pending state; success opens Study; a failure stays on the form with readable feedback. | Empty field; invalid credentials; double submit; restored session; external sign-out. |
-| Study | Default tab and `recall://study` | Study is the initial route. The only accepted deep link selects Study. Unknown schemes, hosts, paths, queries, and ports do nothing. | Cold link; warm link from another tab; repeated link; malformed link. |
-| Decks | Bottom tab, iOS tab, or Android rail | Selecting Decks from another tab refreshes counts without replacing an in-progress card. Reselecting active Decks is a no-op that preserves scroll. | Count failure; narrow phone; wide Android rail; active-tab reselection. |
-| Stats | Bottom tab, iOS tab, or Android rail | Selecting Stats from another tab refreshes independent sections. Reselecting active Stats is a no-op that preserves scroll. | One section fails; other sections remain usable; active-tab reselection. |
-| Read | Bottom tab, iOS tab, or Android rail | Selecting Read from another tab refreshes primers/remediation. Reselecting active Read is a no-op that preserves search and scroll. | Empty library; load failure; long list; active-tab reselection. |
-| Settings | Study header gear | Pushes Settings; platform back returns to the same Study session. | Back during an update; long deck list; large text. |
-| Primer | Read row, remediation row, or Stats concept action | Pushes one primer; back returns to its source without changing review state. Figures fit the screen width; tapping one opens it large with pinch-zoom and Back closes it. Helpful / Flag follow the last paragraph. | Missing SVG; long title/body; unsupported markup. |
-| Library | Stats Browse the library | Pushes the standalone searchable primer library grouped by module; selecting a row pushes Primer; back returns through both pages without changing review state. | Empty library; 72-row eager list; long search; nested back. |
-| System back | Android/back gesture | From Decks, Stats, or Read, first back selects Study. From a pushed page, back pops that page. | Back during tab animation; repeated back. |
+| Startup | App launch | Cards kept on the device show without a loading page. A startup failure shows a readable error and says that offline data was kept. | Slow loader; loader exception; disposal while loading. |
+| Sign in | Signed-out launch | Email and password accept input; the password is obscured; Sign in has a pending state; success opens Study; a failure stays on the form in words. The button stays above the keyboard. | Empty field; invalid credentials; double submit; restored session; external sign-out. |
+| Study | Default place and `recall://study` | Study is the initial route. The only accepted deep link selects Study. Unknown schemes, hosts, paths, queries, and ports do nothing. | Cold link; warm link from another place; repeated link; malformed link. |
+| Read, Stats | Their word | Choosing another place refreshes it without replacing the card in progress. Choosing the current one does nothing and keeps scroll and search. | One part fails; empty library; long list. |
+| Settings, Choose a deck | "…" on Study; on Read and Stats it opens Settings at once | Opens a page; back returns to the same place and card. | Back during an update; long deck list; large text. |
+| Explainer | A row in Read or Stats, or "Read: …" under an answer | Opens one explainer; back returns to its source without changing review state. Opened from an answer, its end offers "Back to the card". Figures fit the width; tapping one opens it large with pinch-zoom. | Missing SVG; long title or body; unsupported markup. |
+| System back | Android back gesture, Escape on a laptop | From Read or Stats, first back selects Study. From a page, back closes that page. On two pages, back first puts the facing explainer away. | Back during a page turn; repeated back. |
 
-Platform equivalence is finite: Material bottom navigation covers narrow web
-and Android; Cupertino navigation and modals cover native iOS; Android at
-600 logical pixels or wider uses the rail. Web uses the rail from 840 pixels
-and extended labels from 1100 pixels, with a direct Settings action. Resizing
-preserves the active card/reveal, selected tab, search, and screen state.
-The content and state contracts are shared.
+The words Study, Read and Stats run along the bottom of one page and down the
+left side of two. Two pages show from 680 logical pixels, on every platform,
+unless large text leaves too little room for both. Resizing or folding keeps the
+card, whether its answer shows, the place, the search and the scroll.
 
-Desktop Study adds a bounded card on the left and an independently scrolling
-reading pane on the right when at least 1000 content pixels are available.
-Search sits near the top and full-library browsing expands on demand. Related
-primers open inline; opening a primer clears its Reread suggestion without moving
-or revealing the card. Tests cover query and primer-scroll preservation during
-card changes, resizing, and tab switches; keyboard input in reading cannot
-trigger Study shortcuts. Large text uses single-column Study and the Read tab.
+On two pages the question lies left and its answer, or the explainer about it,
+right. Keyboard input in a search field never triggers the Study keys.
 
 Browser sync acceptance also covers reconnect, focus, page visibility,
 serialized wake signals, bounded visible polling, replay-before-refresh,
@@ -86,86 +79,62 @@ parity; see [the website contract](../WEB_SETUP.md).
 
 | Feature or control | Acceptance criteria | Finite risk cases |
 |---|---|---|
-| Queue strip | Due, New, and Done show the current filtered queue and reviewed-this-session count. With at least 20 timed reviews in the last 14 days it adds "about N min" for the cards left: his median time per card, ignoring single cards over two minutes as pauses (same rule as Recall Hub). Too little history shows no estimate. | Zero; large backlog; direct deck; automatic stream; offline snapshot; no timed history; review read failed. |
-| Offline/sync pill | Offline is explicit. Pending review ratings show a bounded syncing count and disappear only after acknowledgement. Flag and preference outboxes have separate delivery rules. | Restart; reconnect; foreground sync; failed acknowledgement. |
+| The dot after the name | Still when all is well. It breathes while Recall loads for longer than a moment, and is peach once a review could not be sent; then a tap on the name says so in one sentence. No count, sync line or offline sign shows anywhere on Study. | Restart; reconnect; a refused review; reduced motion; screen reader. |
 | Question card | Rich text is readable and scrollable. HTML, cloze, code, lists, LaTeX, missing media, and long content do not crash or clip. Meaningful image alt text is exposed once; authored empty alt stays decorative. | 320 px width; 2x text; malformed markup; revised content for the same card id; absent/empty/meaningful alt. |
-| Show answer | Reveals the current card's answer and replaces itself with ratings. Space provides the same action for keyboard review. It cannot rate or advance by tapping card content. | Repeated tap or Space; long answer; content revalidation card. |
-| Again, Hard, Good, Easy | Each button has a predicted interval and accessible label. Keys 1–4 select the matching rating after the answer is visible. One visible card can record at most one rating, even under rapid input. | Double tap or key press; keyboard input before reveal; offline outbox; last card; sync failure; rating while undo runs. |
-| Undo last rating | Restores the immediately previous local card state and session count. Hidden when nothing is undoable and disabled while undo is running. | Last card; offline pending review; completed screen; second tap. |
-| Flag card | Opens a platform modal without advancing the card. Wrong, Confusing, Too long, and Duplicate enqueue the exact reason and confirm success. | Cancel; offline queue; flag sync failure; repeated open. |
-| Settings gear | Opens Settings without replacing or rating the current card. | Open before reveal; open after reveal; return with changed preferences. |
-| Catch-up: Start catch-up | Study starts a 20-card daily plan above 60 due cards or twice the recent daily average, whichever is higher. Progress and the projected finish date use São Paulo midnight; the finish date also counts cards already scheduled to come due before then, only the open deck's when one is selected. A selected deck with at most 20 due cards shows them all, and those reviews count toward the shared plan. Oldest due first, then lowest recall probability for ties. | Large backlog; persisted plan; daily cap; next-day reset. |
-| Catch-up: Show all | Dismisses the offer and preserves the full due queue. | Repeated action; restart; direct deck. |
-| Catch-up paused: Keep going / Undo last rating | Keep going opens the rest of the local queue for this backlog. Undo last rating shows only while the last rating can still be undone. No Reload here, as on the web. | Offline; next day; rating already sent. |
-| Done: Keep going | Loads only bonus work inside the next-day horizon and preserves pending writes. | Empty ahead queue; offline; repeated exhaustion. |
-| Done: Reload | Rechecks due work without losing the one-level undo affordance before reload. | No work; newly due work; refresh error. |
-| Load error: Retry | Retries without clearing the owner-scoped snapshot or outboxes. | First launch offline; corrupt cache; restored snapshot. |
-| Remediation row | Opens the attributed primer. Opening removes only that suggestion. Undo removes only suggestions added by the undone lapse. | Missing primer; synced review; offline local completion. |
+| Show answer | Reveals the current card's answer and becomes the four ratings in the same place. Space does the same. It cannot rate or advance by tapping card content. | Repeated tap or Space; long answer; content revalidation card. |
+| Again, Hard, Good, Easy | Only the four words, never an interval. Keys 1–4 select the matching rating once the answer is on screen. One visible card records at most one rating, and a press meant for the key that was there before does nothing. | Double tap or key press; keyboard input before reveal; reduced motion; offline outbox; last card; sync failure; rating while undo runs. |
+| Undo | Restores the card before it and its session count. Shows only while there is something to undo. If the phone refuses, the rating stays and a line says so. | Last card; offline pending review; the end page; second tap; U and Ctrl+Z; mid page turn. |
+| "…" | Like this card, Hide it until Sunday (once the answer shows), Something's wrong with it, Choose a deck, Refresh, Settings. An action always applies to the card it was opened on. | Card changes under an open sheet; short window; 2x text. |
+| Something's wrong with it | Asks what is wrong without advancing the card. Each reason enqueues exactly once and confirms in one line. | Cancel; offline queue; flag sync failure; repeated open. |
+| Catch-up | Above 60 due cards or twice the recent daily average, whichever is higher, "…" offers "Start catch-up": 20 a day, oldest due first, then lowest recall probability. "Review all due cards" ends it. A selected deck with at most 20 due cards shows them all, and those count toward the shared plan. The page itself never mentions a backlog. | Large backlog; persisted plan; daily cap; next-day reset; restart. |
+| End of the session | "Done for today.", or "Enough for today." when a catch-up day is finished. No number. Up to three explainers worth rereading. "Keep going" pulls more; once nothing is left it becomes "Refresh". | Empty ahead queue; offline; repeated exhaustion; zero cards; undo from here. |
+| Load error | Says so in words with "Try again", without clearing the owner-scoped snapshot or outboxes. | First launch offline; corrupt cache; restored snapshot. |
+| Reread row | Opens the explainer. Opening removes only that suggestion. Undo removes only suggestions added by the undone lapse. | Missing explainer; synced review; offline local completion. |
 
-## Decks inventory
+## Choose a deck
 
 | Feature or control | Acceptance criteria | Finite risk cases |
 |---|---|---|
-| Pull to refresh | Reloads per-deck due/new counts and keeps the list usable while refreshing. | Offline; partial RPC error; repeated pull. |
-| Automatic review hero | Shows aggregate counts for automatic decks only. Tap selects the automatic stream and returns to Study. | No automatic decks; zero counts; stale counts. |
-| Core deck rows | Every automatic deck row shows its normalized hierarchy, membership, and available counts. Tap opens that exact deck. | 28-row production list; long name; zero due; null count. |
-| Optional curriculum rows | The optional group remembers its open state on this device. Search temporarily expands matches. Manual decks are visibly separate and say Open manually. They never enter automatic queues or forecasts. Tap opens only that deck. | Plain Portuguese name; `Opt-in::`; experimental name; very long name. |
-| Count error: Retry | Only the count strip reports failure; deck navigation remains available; Retry reloads counts. | Server cap; RPC absence; reconnect. |
-
-All generated core rows share one row component and callback contract. The
-acceptance partitions are core, plain-manual, prefixed opt-in, and long-name
-manual; the 32-row fixture exercises every partition and long eager-list
-scroll/layout. The current screen eagerly materializes its rows; virtualization
-is not claimed.
+| Let Recall choose | Selects the automatic stream and returns to Study. A check mark shows the current choice. | No automatic decks. |
+| Deck rows | Automatic decks come first, by subject. "Only when you pick them" holds the manual ones; they never enter automatic queues. A row opens exactly that deck. No counts. | 32 decks; long name; `Opt-in::`; experimental name. |
+| Find a deck | Appears once there are enough decks to need it and filters both groups. | No match; large text. |
 
 ## Stats inventory
 
 | Feature or control | Acceptance criteria | Finite risk cases |
 |---|---|---|
-| Pull to refresh | Reloads all independent sections and keeps successful sections visible while another fails. | Offline; one section fails; repeated pull. |
-| Remembered 30d / 90d | The segmented control recomputes the headline from the chosen window without refetching unrelated data. | No reviews; all Again; boundary timestamp; 12,000 rows. |
-| Sections | Activity, Work ahead, Concepts to reinforce and the retention breakdown are always open. Session counts appear only in Study. | Narrow phone and large text. |
-| 2-minute practice | Stats and the finish screen offer up to three ranked topics with a primer, four reviews in 14 São Paulo dates and misses on at least two dates. Reveal each missed card once, then open its explanation. Practice is ungraded. | Hidden and suspended cards are excluded. Only the selected Opt-in:: deck may supply optional cards. |
-| Last 30 days | Recall and review count include today and 29 previous São Paulo dates. Retention uses the same rule for 30 or 90 dates. Streak spans the full available history. | Time-zone edge; missing days; today-only activity. |
-| Activity heatmap | Shows the last 26 weeks without overflow or silent row truncation. | 12,000 rows; empty history; dense day. |
-| Work ahead | Shows the automatic-deck two-week forecast. Manual curricula are excluded. | More than 500 cards; null due; partial query failure. |
-| Concepts | Ranks weak concepts using review/tag/node inputs and shows coverage. | Missing tags; missing metadata; fewer samples; 72 concepts. |
-| Browse the library | Opens the primer library from the concept panel. | No primers; long primer list. |
-| Independent loading/error states | Retention/history/heatmap, forecast, and concepts resolve independently. One failure cannot blank another. | Forecast-only failure; concept-only failure; retry. |
-| App switcher | Appears on configured web hosts and native iOS/Android. Recall is visibly current and disabled; Track opens the installed native app or an explicitly configured HTTPS fallback. Public web hides the switcher when no sibling is configured. | Missing Track app; rejected non-HTTPS fallback; narrow wrap; desktop native target. |
+| The number | Out of 100 cards seen again in the last four weeks, how many came back, then one sentence comparing it with the start of the line. Too little history says so and shows no number. | No reviews; all Again; boundary timestamp; 12,000 rows; missing earlier month. |
+| The line | Four-week averages by week. Touching it names the week and its number. A screen reader hears the first and last values. | Missing weeks; today-only activity; narrow phone; 2x text. |
+| Worth reading again | Up to four explainers with at least two misses, most missed first. | Missing tags or metadata; fewer samples; missing explainer. |
+| Loading and errors | The number and the topics resolve on their own; one failure cannot blank the other. A failed history says so and offers "Try again". Pulling down reads the server; coming back to Stats does not. | One part fails; offline; repeated pull. |
 
 Review-log, note-tag, due-date, and due-queue reads use keyset pagination. The
 regression fixture forces a second page after 500 rows and verifies the stable
 timestamp/id or guid cursor.
 
-## Read and primer inventory
+## Read and explainer inventory
 
 | Feature or control | Acceptance criteria | Finite risk cases |
 |---|---|---|
-| Pull to refresh | Reloads review attribution, tags, nodes, primers and Reread. Failed primer downloads retain the last successful library in memory for the current account and retry on refresh. A successful empty response clears it. | One input fails; offline; repeated pull. |
-| Today's reading rows | Shows primers attributed to concepts reviewed today and opens the selected primer. | Nothing studied; duplicate concept; missing page. |
-| Reread rows | Up to three page titles under one Reread heading take precedence over Recent even after sync. Opening the page clears the suggestion. | Same concept in both sets; missing metadata; next-day expiry. |
-| Primer search input | Filters title and module case-insensitively. | Empty query; no match; punctuation; long query. |
-| Clear search | Appears only for non-empty input and restores the full library. | Rapid type/clear; no-match state. |
-| Primer row | Opens exactly the selected node. A 72-row eager list remains scrollable without layout failure. | Long title; missing module; long eager-list layout. |
-| Primer body | Renders safe supported HTML, LaTeX, and optional SVG with readable wrapping. | Missing/broken SVG; long body; 2x text; back navigation. |
-| Load error | Keeps pull-to-retry available and does not affect Study state. | Offline cold start; malformed response. |
+| Find a topic or a card | Filters explainers by title and module at once, and cards by their words. Clearing restores the page. | Empty query; no match; punctuation; rapid type and clear. |
+| Reread and Lately | Up to three explainers behind missed cards, even after sync, then the ones about cards seen lately. Opening one clears its suggestion. | Same topic in both; missing metadata; next-day expiry; nothing studied. |
+| Contents | Every explainer once, by chapter. A chapter opens in place. | Missing module; long title; hundreds of rows. |
+| Explainer body | Renders safe supported HTML, LaTeX, and optional SVG with readable wrapping. | Missing or broken SVG; long body; 2x text; back navigation. |
+| Try it | Outside a session, an explainer ends with a card or two he keeps missing there: four reviews in 14 study days with misses on at least two. It is never graded. | Hidden and suspended cards are excluded; optional decks only when selected. |
+| Feedback | Two quiet words after the last paragraph. | Offline; repeated tap; account switch. |
+| Refresh and errors | Pulling down reloads. Failed downloads keep the last library for the account; a successful empty response clears it. An error never touches Study. | One input fails; offline cold start; malformed response. |
 
 ## Settings and account inventory
 
 | Feature or control | Acceptance criteria | Finite risk cases |
 |---|---|---|
-| Scheduler status | Shows package defaults, suggested-but-not-applied defaults, or personal parameters with fitted date when available. | Missing row; stale prior account state; suggested result; absent fitted date. |
-| Desired retention slider | Compares the chosen target with 90% using the sum of reciprocal FSRS intervals at current stability for automatic review cards. Hidden, suspended, new and learning cards are excluded. No estimate appears without usable data. Saves only at drag end. | Minimum; maximum; interrupted drag; offline save. |
-| New cards minus/plus | Changes one step, clamps from 0 through 999, persists the latest value, and exposes distinct Decrease/Increase labels. | Rapid taps; both bounds; cloud failure; restart; screen-reader focus. |
-| New-card order | Oldest, Newest, and Random are mutually exclusive and affect the next queue load. | Change during a session; restart; offline pending value. |
-| Daily reminder switch | Appears only on native iOS/Android. Requests permission when enabling; schedules only when due work is known and nothing was studied today; disabling cancels it. | Denied permission; unknown activity; zero due; account switch; hidden on web. |
-| Reminder Settings action | On permission denial, opens the app's platform notification settings when available. | Missing settings activity; repeated request; native exception. |
-| Reminder time | Opens Material or Cupertino time selection and reschedules an enabled reminder. Cancel changes nothing. | 00:00; 23:59; disabled state; day boundary. |
-| Set override | Creates a per-deck new-card override from the global default. | 32 decks; long name; offline save. |
-| Override minus/plus | Changes and clamps the selected deck only and exposes the deck name in distinct Decrease/Increase labels. | 0; 999; rapid taps; simultaneous global change; duplicate/long deck names. |
-| Use default | Removes only that deck override. | Already default; cloud failure; restart. |
-| Sign out | Shows a confirmation modal. Cancel stays signed in. Confirm signs out only after durable review and flag outboxes are empty. | Pending writes; sync failure; external sign-out; next account. |
+| Remember N of every 100 cards | Saves only when the drag ends. "How your schedule works" gives the reviews a day this takes, from current stability of automatic review cards, and nothing without usable data. | Minimum; maximum; interrupted drag; offline save. |
+| New cards a day | Changes one step, clamps from 0 through 999, persists the latest value, and has distinct spoken labels. | Rapid taps; both bounds; cloud failure; restart. |
+| Oldest, Newest, Random | Mutually exclusive; affects the next queue load. | Change during a session; restart; offline pending value. |
+| Remind me to study | Appears only in the phone apps. Requests permission when enabling; schedules only when due work is known and nothing was studied today; disabling cancels it. After a refusal it offers the phone's own settings. | Denied permission; unknown activity; zero due; account switch; missing settings activity. |
+| Reminder time | Opens the system's time picker and reschedules. Cancel changes nothing. | 00:00; 23:59; disabled state; day boundary. |
+| New cards by deck | One step for one deck only; "Same as the rest" removes it. | 32 decks; 0; 999; long or duplicate names; offline save. |
+| Sign out | Asks once. Signs out only after the review and flag outboxes are empty, and says so when it can't. | Pending writes; sync failure; external sign-out; next account. |
 
 Preferences, snapshots, review outboxes, flag outboxes, catch-up state, and
 remediation state are scoped by a one-way hash of the authenticated owner id.
@@ -173,20 +142,6 @@ The first owner after upgrade can claim legacy unscoped review state once.
 Later owners cannot see it. Malformed pending preferences are preserved under
 the same hashed owner scope and removed from the live pending slot so cloud
 recovery can continue.
-
-## Loading, empty, and modal states
-
-| State or modal | Acceptance criteria | Finite risk cases |
-|---|---|---|
-| Shell busy bar | Appears while Study/auth work is pending without hiding the current tab; disappears when settled. | Slow load; sign-in submit; tab change while busy. |
-| Study loading, error, and done | Loading retains the shell; error offers Retry; empty/done explains the state and offers only valid Reload/Keep going actions. | Offline cold start; zero cards; ahead exhausted; retry failure. |
-| Deck count loading/error | Rows remain navigable while counts load or fail; only the count surface changes. | Slow RPC; null counts; repeated refresh. |
-| Stats section loading/error | History, forecast, and concepts each own their progress/error state. | One slow section; one failed section; retry overlap. |
-| Read loading/empty/error | Loading is explicit; empty search and empty library are distinct; error retains refresh. | No match; no primers; offline first load. |
-| Settings empty decks | Global scheduling stays usable and the override section explains that decks appear after first sync. | Signed-in zero-deck account; delayed deck fetch. |
-| Flag modal | Material/Cupertino presentation exposes four exact reasons and Cancel; dismissal never advances the card. | Barrier dismiss; repeated open; offline enqueue. |
-| Reminder time modal | Material/Cupertino picker commits only on confirmation and preserves the old time on cancel. | Midnight; day end; app background. |
-| Sign-out modal | Cancel preserves the session; confirm waits for both durable outboxes and reports a blocked sign-out. | Offline writes; double confirm; external sign-out. |
 
 ## Native, PWA, and accessibility inventory
 
@@ -202,14 +157,14 @@ recovery can continue.
 | PWA boot and installed identity | Shows an immediate splash, surfaces boot errors, uses the Recall name/icons/theme, loads local CanvasKit assets, and avoids registering a service worker on localhost. | Release web build, manifest/bootstrap tests, local browser pass. | Installed home-screen launch and deployed cache upgrade/offline behavior. |
 | Reduced motion and tab accessibility | `disableAnimations` resolves transitions to zero. Inactive tabs retain state but reject pointer input and leave semantics/focus traversal. | Motion and indexed-stack widget tests. | VoiceOver/TalkBack focus order on hardware. |
 | Zoom and large text | The PWA does not disable browser zoom. Core flows fit at 320×640 with 2x text and rating controls remain reachable. | Static viewport regression; widget visual tests. | VoiceOver/TalkBack and browser pinch zoom on real hardware. |
-| Orientation and window class | The maintained iOS target is iPhone-only and stays portrait; web resizes; Android uses bottom navigation below 600 logical pixels and rail at/above 600. No primary action clips. | iOS configuration, shell layout, and viewport widget tests. | Physical rotation and browser window management. |
+| Orientation and window class | The maintained iOS target is iPhone-only and stays portrait; web and Android resize between one page and two. No primary action clips. | iOS configuration, shell layout, and viewport widget tests. | Physical rotation and browser window management. |
 
 ## Evidence ledger
 
 | Contract slice | Required executable evidence | Pass condition |
 |---|---|---|
 | Sanitized scale and core learner flow | `test/production_scale_acceptance_test.dart` | Corpus invariants, account isolation, restart/replay, rich traversal, and four degraded states all pass. |
-| Every focused control/state contract | Full Flutter test suite, including pagination, owner scope, motion, app switcher, Settings, native bridges, and platform configuration tests | No failed or skipped repository-owned regression. |
+| Every focused control/state contract | Full Flutter test suite, including pagination, owner scope, motion, Settings, native bridges, and platform configuration tests | No failed or skipped repository-owned regression. |
 | Static correctness | `flutter analyze --no-pub` | No analyzer diagnostics. |
 | Production-like web compilation | Sanitized acceptance entrypoint built in release mode with the deployed `/Recall/` base href and local web resources | Build exits zero on the same commit as tests. |
 | Real browser surface | Compiled release fixture traversed at phone and desktop viewports | Primary controls remain reachable; no runtime exception, overflow, or stale route state. |

@@ -258,6 +258,9 @@ class SanitizedRecallDataset {
 }
 
 class SanitizedRecallApi extends RecallApi with FakeRecallPrefsMerge {
+  /// When set, the server turns every review down with it.
+  PostgrestException? refusal;
+
   final SanitizedRecallDataset dataset;
   final AcceptanceScenario scenario;
   final StreamController<AuthState> _authStates =
@@ -447,6 +450,7 @@ class SanitizedRecallApi extends RecallApi with FakeRecallPrefsMerge {
   @override
   Future<int?> applyReview(Map<String, dynamic> entry) async {
     _requireOnline();
+    if (refusal case final refusal?) throw refusal;
     final ownerId = _requireOwnerId();
     final cardId = (entry['card_id'] as num).toInt();
     _reviewedCardIdsByOwner.putIfAbsent(ownerId, () => <int>{}).add(cardId);
@@ -719,12 +723,15 @@ Future<RecallDependencies> createSanitizedAcceptanceDependencies({
   DateTime? now,
   bool resetPreferences = true,
   StudyReminderPlatform? reminderPlatform,
+  SanitizedRecallDataset? library,
+  Duration reviewSyncDelay = Duration.zero,
+  int reviewUndoLimit = 1,
 }) async {
   // This separate acceptance entrypoint must never hydrate or mutate ordinary
   // app preferences from the localhost origin.
   // ignore: invalid_use_of_visible_for_testing_member
   if (resetPreferences) SharedPreferences.setMockInitialValues({});
-  final dataset = SanitizedRecallDataset.productionScale(now: now);
+  final dataset = library ?? SanitizedRecallDataset.productionScale(now: now);
   final api = SanitizedRecallApi(dataset: dataset, scenario: scenario);
   final store = LocalReviewStore();
   final prefs = RecallPrefsController(api: api);
@@ -751,6 +758,8 @@ Future<RecallDependencies> createSanitizedAcceptanceDependencies({
     store: store,
     prefs: prefs,
     clock: () => dataset.now,
+    reviewSyncDelay: reviewSyncDelay,
+    reviewUndoLimit: reviewUndoLimit,
     withDueChange: reminderPlatform == null ? null : reminder.withDueChange,
     beforeSessionLoad: () async {
       final owner = api.currentUser;
@@ -770,7 +779,9 @@ Future<RecallDependencies> createSanitizedAcceptanceDependencies({
   );
 
   if (ownerId != null) {
-    if (scenario == AcceptanceScenario.offline) {
+    // What an earlier start kept stays, as on a real phone.
+    if (scenario == AcceptanceScenario.offline &&
+        (resetPreferences || await store.loadSnapshot() == null)) {
       final automaticIds = automaticReviewDeckIds(dataset.decks);
       final snapshotQueue = dataset.cards
           .where(

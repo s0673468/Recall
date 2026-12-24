@@ -2,510 +2,218 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
-import 'package:house_style/house_style.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
-import '../../../../core/widgets/recall_content_swap.dart';
-import '../../../../core/widgets/recall_surfaces.dart';
+import '../../../../core/widgets/book/book_layout.dart';
+import '../../../../core/widgets/book/book_page.dart';
+import '../../../../theme/recall_palette.dart';
+import '../../../../theme/recall_type.dart';
+import '../../../settings/application/recall_prefs_controller.dart';
+import '../../../settings/domain/recall_prefs.dart';
 import '../../application/review_controller.dart';
 import '../../data/local_review_store.dart';
 import '../../data/models.dart';
 import '../../data/offline_deck_counts.dart';
 import '../../data/recall_api.dart';
-import '../../../settings/application/recall_prefs_controller.dart';
-import '../../../settings/domain/recall_prefs.dart';
 
-/// Open the automatic stream or one explicit deck, with per-deck due/new
-/// counts. Tapping starts that session and jumps to the Study tab.
+typedef _DeckLine = ({String? subject, DeckRow? deck, String title});
+
+/// Choose what to study: whatever Recall picks, or one deck. A deck with
+/// nothing waiting is set softer; nothing here counts.
 class DecksScreen extends StatefulWidget {
   final ReviewController controller;
   final RecallApi api;
-  final VoidCallback? onOpenSettings;
   final LocalReviewStore? store;
   final void Function(int? deckId) onStudyDeck;
-  final VoidCallback? onSearchCards;
 
-  /// Daily new-card limits. New counts never show more than a session would
-  /// actually introduce; without prefs the app defaults apply.
+  /// Daily new-card limits, so a deck whose new cards are used up for today
+  /// doesn't look as if it had some. The app defaults apply without them.
   final RecallPrefsController? prefs;
 
   const DecksScreen({
     super.key,
     required this.controller,
     required this.api,
-    this.onOpenSettings,
     this.store,
     required this.onStudyDeck,
-    this.onSearchCards,
     this.prefs,
   });
 
+  /// Below this many decks a search line is one more thing to look past.
+  static const searchFrom = 12;
+
   @override
-  State<DecksScreen> createState() => DecksScreenState();
+  State<DecksScreen> createState() => _DecksScreenState();
 }
 
-class DecksScreenState extends State<DecksScreen> {
-  late Future<Map<int, ({int due, int neu})>> _counts;
-  late List<DeckRow> _countDecks;
-  late int _pendingSync;
-  OfflineDeckCounts? _offlineCounts;
-
-  void _bindCounts() {
-    final store = widget.store;
-    _offlineCounts = store == null
-        ? null
-        : OfflineDeckCounts(api: widget.api, store: store);
-  }
-
-  Future<Map<int, ({int due, int neu})>> _loadCounts({
-    bool tryServer = false,
-  }) =>
-      _offlineCounts?.load(
-        offline: widget.controller.state.offline && !tryServer,
-      ) ??
-      widget.api.fetchDeckCounts();
-  final _searchController = TextEditingController();
-  String _query = '';
-  static const _optionalKey = 'recall_optional_decks_expanded';
-  bool? _optionalExpanded;
-
-  Future<void> _restoreOptional() async {
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      if (mounted &&
-          _optionalExpanded == null &&
-          prefs.getBool(_optionalKey) == true) {
-        setState(() => _optionalExpanded = true);
-      }
-    } catch (_) {
-      // This visual preference must never block the deck list.
-    }
-  }
-
-  Future<void> _rememberOptional(bool expanded) async {
-    _optionalExpanded = expanded;
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setBool(_optionalKey, expanded);
-    } catch (_) {
-      // Keep the current choice for this visit.
-    }
-  }
+class _DecksScreenState extends State<DecksScreen> {
+  final _query = TextEditingController();
+  Map<int, ({int due, int neu})>? _counts;
 
   @override
   void initState() {
     super.initState();
-    unawaited(_restoreOptional());
-    _bindCounts();
-    _counts = _loadCounts();
-    _countDecks = widget.controller.state.decks;
-    _pendingSync = widget.controller.state.pendingSync;
-    widget.controller.addListener(_onDecksChanged);
-  }
-
-  @override
-  void didUpdateWidget(covariant DecksScreen oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.controller != widget.controller) {
-      oldWidget.controller.removeListener(_onDecksChanged);
-      widget.controller.addListener(_onDecksChanged);
-    }
-    if (oldWidget.api != widget.api || oldWidget.store != widget.store) {
-      _bindCounts();
-    }
-    if (oldWidget.controller != widget.controller ||
-        oldWidget.store != widget.store ||
-        oldWidget.api != widget.api ||
-        !identical(_countDecks, widget.controller.state.decks)) {
-      _onDecksChanged(force: true);
-    }
-  }
-
-  void _onDecksChanged({bool force = false}) {
-    final state = widget.controller.state;
-    final decks = state.decks;
-    final drained = state.pendingSync < _pendingSync;
-    final localChange =
-        widget.store != null && state.pendingSync != _pendingSync;
-    _pendingSync = state.pendingSync;
-    if (!force && !drained && !localChange && identical(_countDecks, decks)) {
-      return;
-    }
-    final decksChanged = !identical(_countDecks, decks);
-    _countDecks = decks;
-    // Loads publish a refreshed deck list; local reviews and outbox drains
-    // change counts too, including while the server is unavailable.
-    // Refresh these while unrelated ticks stay free.
-    // FutureBuilder presents failures, so this notification listener must also
-    // consume reload's error rather than leaking an unhandled async failure.
-    unawaited(
-      reload(
-        tryServer: drained || force || decksChanged,
-      ).catchError((Object _) {}),
-    );
+    _query.addListener(() => setState(() {}));
+    unawaited(_load());
   }
 
   @override
   void dispose() {
-    widget.controller.removeListener(_onDecksChanged);
-    _searchController.dispose();
+    _query.dispose();
     super.dispose();
   }
 
-  Future<void> reload({bool tryServer = true}) async {
-    setState(() {
-      _counts = _loadCounts(tryServer: tryServer);
-    });
-    await _counts;
+  /// Only decides which decks look quiet, so a failed read changes nothing.
+  Future<void> _load() async {
+    final store = widget.store;
+    try {
+      final counts = store == null
+          ? await widget.api.fetchDeckCounts()
+          : await OfflineDeckCounts(
+              api: widget.api,
+              store: store,
+            ).load(offline: widget.controller.state.offline);
+      if (mounted) setState(() => _counts = counts);
+    } catch (_) {}
+  }
+
+  bool _quiet(DeckRow deck) {
+    final counts = _counts;
+    if (counts == null) return false;
+    final count = counts[deck.deckId] ?? (due: 0, neu: 0);
+    final limit = (widget.prefs?.value ?? const RecallPrefs()).newLimitForDeck(
+      deck.deckId,
+    );
+    return count.due == 0 && math.min(count.neu, limit) == 0;
   }
 
   @override
-  Widget build(BuildContext context) {
-    // The outer selector rebuilds only for deck-list replacements. Counts
-    // refresh independently after loads and outbox drains.
-    return ListenableSelector<List<DeckRow>>(
+  Widget build(BuildContext context) => BookLeaf(
+    title: 'Choose a deck',
+    child: ListenableBuilder(
       listenable: widget.controller,
-      select: () => widget.controller.state.decks,
-      builder: (context) {
-        final decks = widget.controller.state.decks;
-        final automaticDeckIds = automaticReviewDeckIds(decks);
-        final query = _query.trim().toLowerCase().replaceAll('::', ' ');
-        final matches = decks.where(
-          (deck) =>
-              deck.name.replaceAll('::', ' ').toLowerCase().contains(query),
-        );
-        final coreDecks = matches
-            .where((deck) => automaticDeckIds.contains(deck.deckId))
-            .toList();
-        final optionalDecks = matches
-            .where((deck) => !automaticDeckIds.contains(deck.deckId))
-            .toList();
-        return RefreshIndicator(
-          onRefresh: reload,
-          child: FutureBuilder<Map<int, ({int due, int neu})>>(
-            future: _counts,
-            builder: (context, snap) {
-              final counts = snap.data;
-              final totalDue = counts?.entries.fold(
-                0,
-                (total, entry) =>
-                    total +
-                    (automaticDeckIds.contains(entry.key)
-                        ? entry.value.due
-                        : 0),
-              );
-              final totalNew = counts?.entries.fold(
-                0,
-                (total, entry) =>
-                    total +
-                    (automaticDeckIds.contains(entry.key)
-                        ? entry.value.neu
-                        : 0),
-              );
-              return CustomScrollView(
-                physics: const AlwaysScrollableScrollPhysics(),
-                keyboardDismissBehavior:
-                    ScrollViewKeyboardDismissBehavior.onDrag,
-                slivers: [
-                  _sliverBox(
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        const SizedBox(height: HsSpace.titleToContent),
-                        RecallTabHeader(
-                          title: 'Decks',
-                          onOpenSettings: widget.onOpenSettings,
-                        ),
-                        const SizedBox(height: (6 * HsSpace.grid)),
-                        TextField(
-                          key: const Key('recall_deck_search'),
-                          controller: _searchController,
-                          autocorrect: false,
-                          textInputAction: TextInputAction.search,
-                          decoration: InputDecoration(
-                            hintText: 'Find a deck',
-                            prefixIcon: const Icon(
-                              Icons.search,
-                              size: HsHeader.iconSize,
-                            ),
-                            suffixIcon: query.isEmpty
-                                ? null
-                                : IconButton(
-                                    tooltip: 'Clear search',
-                                    onPressed: () {
-                                      _searchController.clear();
-                                      _setQuery('');
-                                    },
-                                    icon: const Icon(
-                                      Icons.close,
-                                      size: HsHeader.iconSize,
-                                    ),
-                                  ),
-                          ),
-                          onChanged: _setQuery,
-                        ),
-                        if (widget.onSearchCards != null)
-                          Align(
-                            alignment: Alignment.centerLeft,
-                            child: TextButton.icon(
-                              onPressed: widget.onSearchCards,
-                              icon: const Icon(Icons.search),
-                              label: const Text('Search cards'),
-                            ),
-                          ),
-                        const SizedBox(height: (6 * HsSpace.grid)),
-                        RecallContentSwap(
-                          child: snap.hasError
-                              ? _CountError(onRetry: _retry)
-                              : snap.connectionState == ConnectionState.done
-                              ? const SizedBox(
-                                  key: ValueKey('deck_counts_ready'),
-                                  height: HsSpace.titleToContent,
-                                )
-                              : const SizedBox(
-                                  key: ValueKey('deck_counts_loading'),
-                                  height: HsSpace.titleToContent,
-                                  child: Align(
-                                    alignment: Alignment.topCenter,
-                                    child: LinearProgressIndicator(
-                                      color: HsColors.textMuted,
-                                      minHeight: HsProgress.height,
-                                    ),
-                                  ),
-                                ),
-                        ),
-                        if (query.isEmpty)
-                          ListenableBuilder(
-                            listenable: widget.controller,
-                            builder: (context, _) {
-                              final hero = _heroCounts(totalDue, totalNew);
-                              return _automaticHero(
-                                due: hero.due,
-                                neu: hero.neu,
-                                onTap: () => widget.onStudyDeck(null),
-                              );
-                            },
-                          ),
-                        if (query.isEmpty && decks.isEmpty)
-                          Padding(
-                            key: const ValueKey('recall_decks_empty'),
-                            padding: const EdgeInsets.only(
-                              top: (6 * HsSpace.grid),
-                            ),
-                            child: Text(
-                              'No decks yet.',
-                              style: Theme.of(context).textTheme.bodySmall
-                                  ?.copyWith(color: HsColors.textMuted),
-                            ),
-                          ),
-                      ],
-                    ),
-                  ),
-                  if (coreDecks.isNotEmpty) ...[
-                    _sliverBox(const SizedBox(height: 6 * HsSpace.grid)),
-                    _deckGroup(coreDecks, counts, bySubject: query.isEmpty),
-                  ],
-                  if (optionalDecks.isNotEmpty)
-                    _OptionalDecks(
-                      key: ValueKey((
-                        query.isNotEmpty,
-                        _optionalExpanded == true,
-                      )),
-                      searching: query.isNotEmpty,
-                      initiallyExpanded:
-                          query.isNotEmpty || _optionalExpanded == true,
-                      onExpansionChanged: (expanded) {
-                        if (query.isEmpty) {
-                          unawaited(_rememberOptional(expanded));
-                        }
-                      },
-                      sliver: _deckGroup(optionalDecks, counts),
-                    ),
-                  if (query.isNotEmpty && matches.isEmpty)
-                    _sliverBox(
-                      const Padding(
-                        padding: EdgeInsets.symmetric(
-                          vertical: (6 * HsSpace.grid),
-                        ),
-                        child: Text(
-                          'No matching decks.',
-                          style: TextStyle(color: HsColors.textMuted),
-                        ),
-                      ),
-                    ),
-                  const SliverToBoxAdapter(
-                    child: SizedBox(height: HsSpace.betweenSections),
-                  ),
-                ],
-              );
-            },
+      builder: (context, _) {
+        final palette = context.palette;
+        final spread = BookLayout.isSpread(context);
+        final state = widget.controller.state;
+        final decks = state.decks;
+        final query = _query.text.trim().toLowerCase().replaceAll('::', ' ');
+        final found = [
+          for (final deck in decks)
+            if (deck.name.replaceAll('::', ' ').toLowerCase().contains(query))
+              deck,
+        ];
+        final daily = automaticReviewDeckIds(decks);
+        final extra = [
+          for (final deck in found)
+            if (!daily.contains(deck.deckId)) deck,
+        ];
+        final lines = <_DeckLine>[
+          ..._bySubject([
+            for (final deck in found)
+              if (daily.contains(deck.deckId)) deck,
+          ]),
+          if (extra.isNotEmpty) ...[
+            (subject: 'Only when you pick them', deck: null, title: ''),
+            ..._bySubject(extra, headings: false),
+          ],
+        ];
+        return BookSpread(
+          top: 8,
+          left: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              BookEntry(
+                key: const Key('recall_deck_row_automatic'),
+                title: 'Let Recall choose',
+                selected: state.deckFilter == null,
+                onTap: () => widget.onStudyDeck(null),
+              ),
+              if (decks.length >= DecksScreen.searchFrom) ...[
+                const SizedBox(height: 12),
+                BookField(
+                  fieldKey: const Key('recall_deck_search'),
+                  controller: _query,
+                  hint: 'Find a deck',
+                  clearable: true,
+                  action: TextInputAction.search,
+                ),
+              ],
+            ],
           ),
+          right: [
+            if (lines.isEmpty)
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: EdgeInsets.only(top: spread ? 0 : 20),
+                  child: Text(
+                    decks.isEmpty ? 'No decks yet.' : 'No deck with that name.',
+                    style: RecallType.say(palette.soft),
+                  ),
+                ),
+              )
+            else
+              SliverList.builder(
+                itemCount: lines.length,
+                itemBuilder: (context, index) {
+                  final (:subject, :deck, :title) = lines[index];
+                  if (deck == null) {
+                    return BookLabel(
+                      subject!,
+                      top: index == 0 && spread ? 0 : 24,
+                    );
+                  }
+                  final quiet = _quiet(deck);
+                  return BookEntry(
+                    key: ValueKey('recall_deck_row_${deck.deckId}'),
+                    title: title,
+                    quiet: quiet,
+                    selected: state.deckFilter == deck.deckId,
+                    semanticsLabel: quiet
+                        ? '${_spoken(deck)}, nothing waiting'
+                        : _spoken(deck),
+                    onTap: () => widget.onStudyDeck(deck.deckId),
+                  );
+                },
+              ),
+          ],
         );
       },
-    );
-  }
+    ),
+  );
 
-  Widget _automaticHero({
-    required int? due,
-    required int? neu,
-    required VoidCallback onTap,
+  static String _spoken(DeckRow deck) => deck.name.replaceAll('::', ', ');
+
+  /// Subjects (the first part of a deck name) in alphabetical order, each with
+  /// its decks in natural order (Module 2 before 10). Display order only.
+  static List<_DeckLine> _bySubject(
+    List<DeckRow> decks, {
+    bool headings = true,
   }) {
-    // Known zero counts mean a session would open on "All caught up" at
-    // once, so the button rests instead of bouncing back to Study.
-    final nothingToReview = due == 0 && neu == 0;
-    final start = nothingToReview ? null : onTap;
-    return KeyedSubtree(
-      key: const Key('recall_deck_row_Automatic review'),
-      child: RecallHeroPanel(
-        key: const Key('recall_deck_hero'),
-        onTap: start,
-        semanticsLabel: nothingToReview
-            ? 'Automatic review, nothing to review right now'
-            : 'Start automatic review',
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text(
-              'Automatic review',
-              style: Theme.of(context).textTheme.titleLarge,
-            ),
-            const SizedBox(height: (6 * HsSpace.grid)),
-            FilledButton(
-              onPressed: start,
-              child: Text(
-                nothingToReview
-                    ? 'Nothing to review right now'
-                    : 'Start review',
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _sliverBox(Widget child) => SliverToBoxAdapter(child: child);
-
-  /// Study and the automatic-review card read the same numbers: while the
-  /// automatic session is open its queue is the count, and otherwise the
-  /// server totals with new cards capped at the daily limit. Unknown server
-  /// counts stay unknown.
-  ({int? due, int? neu}) _heroCounts(int? serverDue, int? serverNew) {
-    final state = widget.controller.state;
-    // A failed count read stays unknown here too, never a queue-derived zero.
-    if (serverDue == null || serverNew == null) {
-      return (due: null, neu: null);
-    }
-    if (state.deckFilter == null &&
-        !state.loading &&
-        state.error == null &&
-        state.current != null) {
-      return (due: state.dueRemaining, neu: state.newRemaining);
-    }
-    return (due: serverDue, neu: _capNew(serverNew, null));
-  }
-
-  RecallPrefs get _prefs => widget.prefs?.value ?? const RecallPrefs();
-
-  int? _capNew(int? neu, int? deckId) =>
-      neu == null ? null : math.min(neu, _prefs.newLimitForDeck(deckId));
-
-  Widget _deckGroup(
-    List<DeckRow> decks,
-    Map<int, ({int due, int neu})>? counts, {
-    bool bySubject = false,
-  }) {
-    final items = bySubject
-        ? _bySubject(decks)
-        : [for (final d in decks) (header: null, deck: d, title: null)];
-    final indices = {
-      for (var index = 0; index < items.length; index++)
-        if (items[index].deck case final deck?) deck.deckId: index,
-    };
-    return SliverList(
-      delegate: SliverChildBuilderDelegate(
-        (context, index) {
-          final item = items[index];
-          final deck = item.deck;
-          if (deck == null) {
-            return Padding(
-              key: ValueKey('recall_deck_subject_${item.header}'),
-              padding: EdgeInsets.only(
-                top: index == 0 ? 0 : HsSpace.titleToContent,
-                bottom: HsSpace.relatedLines,
-              ),
-              child: Semantics(
-                header: true,
-                child: Text(
-                  item.header!,
-                  style: Theme.of(context).textTheme.titleMedium,
-                ),
-              ),
-            );
-          }
-          final lastInGroup =
-              index == items.length - 1 || items[index + 1].deck == null;
-          return Container(
-            key: ValueKey(deck.deckId),
-            decoration: BoxDecoration(
-              border: Border(
-                top: BorderSide(color: HsColors.rule),
-                bottom: lastInGroup
-                    ? const BorderSide(color: HsColors.rule)
-                    : BorderSide.none,
-              ),
-            ),
-            child: _tile(
-              label: deck.name.replaceAll('::', '  ›  '),
-              title: item.title,
-              due: counts == null ? null : counts[deck.deckId]?.due ?? 0,
-              neu: counts == null
-                  ? null
-                  : _capNew(counts[deck.deckId]?.neu ?? 0, deck.deckId),
-              onTap: () => widget.onStudyDeck(deck.deckId),
-            ),
-          );
-        },
-        childCount: items.length,
-        findChildIndexCallback: (key) =>
-            key is ValueKey<int> ? indices[key.value] : null,
-      ),
-    );
-  }
-
-  /// Subjects (the first part of a deck name) in alphabetical order, each
-  /// with a heading and its decks in natural order (Module 2 before 10).
-  /// Display order only; deck identity and counts are unchanged.
-  static List<({String? header, DeckRow? deck, String? title})> _bySubject(
-    List<DeckRow> decks,
-  ) {
     final subjects = <String, List<DeckRow>>{};
     for (final deck in decks) {
       final subject = deck.name.split('::').first.trim();
-      subjects.putIfAbsent(subject, () => []).add(deck);
+      (subjects[subject] ??= []).add(deck);
     }
     final names = subjects.keys.toList()..sort(_naturalCompare);
-    return [
-      for (final name in names)
-        ...() {
-          final group = subjects[name]!
-            ..sort((a, b) => _naturalCompare(a.name, b.name));
-          final nested = group.any((deck) => deck.name.contains('::'));
-          return [
-            if (nested) (header: name, deck: null, title: null),
-            for (final deck in group)
-              (
-                header: null,
-                deck: deck,
-                title: nested && deck.name.contains('::')
-                    ? deck.name
-                          .substring(deck.name.indexOf('::') + 2)
-                          .replaceAll('::', '  ›  ')
-                    : null,
-              ),
-          ];
-        }(),
-    ];
+    final lines = <_DeckLine>[];
+    for (final name in names) {
+      final group = subjects[name]!
+        ..sort((a, b) => _naturalCompare(a.name, b.name));
+      final nested = group.any((deck) => deck.name.contains('::'));
+      if (nested && headings) {
+        lines.add((subject: name, deck: null, title: ''));
+      }
+      for (final deck in group) {
+        final cut = nested ? deck.name.indexOf('::') : -1;
+        lines.add((
+          subject: null,
+          deck: deck,
+          title: (cut < 0 ? deck.name : deck.name.substring(cut + 2))
+              .replaceAll('::', ': '),
+        ));
+      }
+    }
+    return lines;
   }
 
   static final _digits = RegExp(r'(\d+)');
@@ -513,14 +221,10 @@ class DecksScreenState extends State<DecksScreen> {
   static int _naturalCompare(String a, String b) {
     final left = a.toLowerCase().split(_digits);
     final right = b.toLowerCase().split(_digits);
-    final leftNumbers = _digits
-        .allMatches(a)
-        .map((m) => int.parse(m[0]!))
-        .toList();
-    final rightNumbers = _digits
-        .allMatches(b)
-        .map((m) => int.parse(m[0]!))
-        .toList();
+    List<int> numbers(String text) => [
+      for (final match in _digits.allMatches(text)) int.parse(match[0]!),
+    ];
+    final leftNumbers = numbers(a), rightNumbers = numbers(b);
     for (var i = 0; i < math.max(left.length, right.length); i++) {
       if (i >= left.length) return -1;
       if (i >= right.length) return 1;
@@ -533,135 +237,4 @@ class DecksScreenState extends State<DecksScreen> {
     }
     return a.compareTo(b);
   }
-
-  void _setQuery(String value) => setState(() => _query = value);
-
-  Widget _tile({
-    required String label,
-    String? title,
-    required int? due,
-    required int? neu,
-    required VoidCallback onTap,
-  }) {
-    final waiting = due == null || neu == null ? null : due + neu;
-    return KeyedSubtree(
-      key: ValueKey('recall_deck_row_$label'),
-      child: RecallListRow(
-        title: title ?? label,
-        trailing: Text(
-          HouseFormat.count(waiting),
-          semanticsLabel: waiting == null
-              ? 'Count unavailable'
-              : '$waiting waiting',
-          style: Theme.of(context).textTheme.bodySmall,
-        ),
-        onTap: onTap,
-      ),
-    );
-  }
-
-  void _retry() {
-    setState(() {
-      _counts = _loadCounts(tryServer: true);
-    });
-  }
-}
-
-/// The expansion state shares the optional section's lifecycle. Removing all
-/// results or changing search mode recreates it just as the original tile did.
-/// Its rows remain slivers in the screen's viewport instead of tile children.
-class _OptionalDecks extends StatefulWidget {
-  const _OptionalDecks({
-    super.key,
-    required this.searching,
-    required this.initiallyExpanded,
-
-    required this.onExpansionChanged,
-    required this.sliver,
-  });
-
-  final bool searching;
-  final bool initiallyExpanded;
-
-  final ValueChanged<bool> onExpansionChanged;
-  final Widget sliver;
-
-  @override
-  State<_OptionalDecks> createState() => _OptionalDecksState();
-}
-
-class _OptionalDecksState extends State<_OptionalDecks> {
-  late bool _expanded;
-
-  @override
-  void initState() {
-    super.initState();
-    _expanded = widget.initiallyExpanded;
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    // The tile only holds the header now, so its expanded bottom border is
-    // drawn after the rows, where the original tile's border sat.
-    final tileTheme = ExpansionTileTheme.of(context);
-    final expandedShape = tileTheme.shape;
-    return SliverMainAxisGroup(
-      slivers: [
-        SliverPadding(
-          padding: const EdgeInsets.only(top: HsSpace.betweenSections),
-          sliver: SliverToBoxAdapter(
-            child: ExpansionTile(
-              expansionAnimationStyle: MediaQuery.disableAnimationsOf(context)
-                  ? AnimationStyle.noAnimation
-                  : null,
-              key: ValueKey('recall_optional_decks_${widget.searching}'),
-              initiallyExpanded: _expanded,
-              shape: tileTheme.collapsedShape,
-              onExpansionChanged: (expanded) {
-                setState(() => _expanded = expanded);
-                widget.onExpansionChanged(expanded);
-              },
-              tilePadding: EdgeInsets.zero,
-              childrenPadding: EdgeInsets.zero,
-              title: const Text('Optional curricula'),
-            ),
-          ),
-        ),
-        if (_expanded) ...[
-          widget.sliver,
-          if (expandedShape is Border)
-            SliverToBoxAdapter(
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  border: Border(bottom: expandedShape.bottom),
-                ),
-              ),
-            ),
-        ],
-      ],
-    );
-  }
-}
-
-class _CountError extends StatelessWidget {
-  final VoidCallback onRetry;
-
-  const _CountError({required this.onRetry});
-
-  @override
-  Widget build(BuildContext context) => Padding(
-    key: const ValueKey('deck_counts_error'),
-    padding: const EdgeInsets.only(bottom: (3 * HsSpace.grid)),
-    child: Row(
-      children: [
-        Expanded(
-          child: Text(
-            'Could not load deck counts.',
-            style: Theme.of(context).textTheme.bodySmall,
-          ),
-        ),
-        TextButton(onPressed: onRetry, child: const Text('Retry')),
-      ],
-    ),
-  );
 }

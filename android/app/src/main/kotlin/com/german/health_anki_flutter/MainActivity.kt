@@ -5,6 +5,9 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
+import android.os.Build
+import android.os.Bundle
+import android.view.View
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.EventChannel
@@ -23,6 +26,15 @@ class MainActivity : FlutterActivity() {
     private var reviewEngine: FlutterEngine? = null
     private var reviewEngineLocks: ReviewEngineLocks? = null
     private val reviewUploadSchedule by lazy { ReviewUploadSchedule(applicationContext) }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        // With a keyboard Android would lay a grey film over the whole page,
+        // to say that it has the focus. The page shows where the focus is.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            findViewById<View>(FLUTTER_VIEW_ID)?.defaultFocusHighlightEnabled = false
+        }
+    }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         registerMaintainedPlugins(flutterEngine)
@@ -162,6 +174,7 @@ class MainActivity : FlutterActivity() {
         flutterEngine.plugins.add(com.it_nomads.fluttersecurestorage.FlutterSecureStoragePlugin())
         flutterEngine.plugins.add(io.flutter.plugins.sharedpreferences.SharedPreferencesPlugin())
         flutterEngine.plugins.add(io.flutter.plugins.urllauncher.UrlLauncherPlugin())
+        flutterEngine.plugins.add(house.style.HouseStylePlugin())
     }
 
     private fun requestNotificationPermission(result: MethodChannel.Result) {

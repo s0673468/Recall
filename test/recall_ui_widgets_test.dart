@@ -63,27 +63,28 @@ void main() {
         ),
       );
 
-      expect(find.byKey(const Key('recall_queue_strip')), findsNothing);
-      expect(find.byKey(const Key('recall_study_card')), findsOneWidget);
+      expect(find.text('Complete: nos __ felizes.'), findsOneWidget);
       expect(find.text('Question'), findsNothing);
       expect(find.text('Answer'), findsNothing);
       expect(find.text('Tap to reveal'), findsNothing);
       expect(find.text('Show answer'), findsOneWidget);
       expect(find.textContaining('eramos'), findsNothing);
 
-      await tester.tap(
-        find
-            .descendant(
-              of: find.byKey(const Key('recall_study_card')),
-              matching: find.byType(SingleChildScrollView),
-            )
-            .first,
-      );
-      await tester.pump();
-      expect(find.textContaining('eramos'), findsNothing);
-      expect(find.byKey(const Key('recall_study_card_footer')), findsNothing);
-      await tester.pump();
-      expect(find.textContaining('eramos'), findsNothing);
+      // Neither the words nor the empty pages around them turn the card.
+      final pages = find.byType(SingleChildScrollView).evaluate().length;
+      expect(pages, greaterThan(0));
+      for (final spot in [
+        find.text('Complete: nos __ felizes.'),
+        for (var i = 0; i < pages; i++)
+          find.byType(SingleChildScrollView).at(i),
+      ]) {
+        await tester.tap(spot);
+        await tester.pump();
+        expect(find.textContaining('eramos'), findsNothing);
+        await tester.pump();
+        expect(find.textContaining('eramos'), findsNothing);
+        expect(controller.state.showBack, isFalse);
+      }
 
       await tester.tap(find.text('Show answer'));
       await tester.pump();

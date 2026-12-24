@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# Pictures of the real app on the invented library in tool/look/demo_content.dart.
+#   tool/look/shoot OUT_DIR [test file] [name filter ...]
+# Each filter runs side by side, so split a slow set by screen size.
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+export RECALL_LOOK_OUT="$1"
+file="${2:-tool/look/shoot_test.dart}"
+shift; shift || true
+[[ $# -gt 0 ]] || set -- .
+mkdir -p "$RECALL_LOOK_OUT"
+pids=()
+for filter in "$@"; do
+  log="$RECALL_LOOK_OUT/.log-${filter//[^a-z0-9]/_}"
+  nice -n 5 ./tool/flutterw test --no-pub --concurrency=1 --name "$filter" "$file" >"$log" 2>&1 &
+  pids+=("$!:$log")
+done
+status=0
+for entry in "${pids[@]}"; do
+  wait "${entry%%:*}" || { status=1; grep -aE "\[E\]|Error|exception|overflow|Expected|Actual" "${entry#*:}" | sort | uniq -c | head -20; }
+done
+exit $status

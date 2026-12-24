@@ -28,9 +28,9 @@ import 'support/recall_test_harness.dart';
 
 final _now = DateTime.utc(2026, 10, 16, 12);
 
-const _setupError = 'Recall could not prepare this account. Try again.';
+const _setupError = 'Couldn’t open your account just now. Try again.';
 const _offlineError =
-    'Recall is offline and no saved study queue is available.';
+    'Recall can’t be reached, and no cards are saved here yet.';
 const _serverError = "Recall's server returned an error. Try again later.";
 
 ReviewCard _due(int id) => testCard(

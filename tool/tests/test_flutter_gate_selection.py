@@ -11,14 +11,14 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import flutter_gate_selection as gate
 
-STATS = gate.WIDGETS + "review_heatmap.dart"
+STATS = gate.WIDGETS + "memory_chart.dart"
 READING = gate.SCREENS + "read_screen.dart"
 STUDY = gate.SCREENS + "study_screen.dart"
 BRIDGE = "lib/bridge.dart"
 MAIN_PATH = "test/production_scale_acceptance_test.dart"
 PRIVACY = "test/signout_isolation_test.dart"
 REVIEW_WRITES = "test/reading_study_improvements_test.dart"
-SCOPED_READING = "test/reading_library_polish_test.dart"
+SCOPED_READING = "test/concept_primer_test.dart"
 SCOPED_MATH = "test/card_face_math_html_regression_test.dart"
 FILES = sorted([MAIN_PATH, PRIVACY, REVIEW_WRITES, SCOPED_READING, SCOPED_MATH])
 
@@ -74,7 +74,7 @@ class FlutterGateSelectionTests(unittest.TestCase):
         self.change(READING)
         self.assertEqual(
             self.select(self.base),
-            ([MAIN_PATH, SCOPED_READING, REVIEW_WRITES, PRIVACY], "changed-area 4/5 groups"),
+            ([SCOPED_READING, MAIN_PATH, REVIEW_WRITES, PRIVACY], "changed-area 4/5 groups"),
         )
 
     def test_worktree_base_overrides_environment(self):

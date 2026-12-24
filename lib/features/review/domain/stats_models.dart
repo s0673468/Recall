@@ -37,66 +37,6 @@ class ReviewLogEntry {
   int? get intervalDays => dueAfter?.difference(at).inDays;
 }
 
-/// A single heatmap cell: a local calendar day, its review count, and an
-/// intensity bucket 0–4 (0 = no reviews).
-class HeatmapDay {
-  final DateTime date; // local, day-only
-  final int count;
-  final int level; // 0..4
-
-  const HeatmapDay({
-    required this.date,
-    required this.count,
-    required this.level,
-  });
-}
-
-/// One upcoming day in the due forecast. [index] 0 = today (with overdue rolled
-/// in).
-class ForecastDay {
-  final DateTime date; // local, day-only
-  final int index; // 0..(days-1)
-  final int count;
-
-  const ForecastDay({
-    required this.date,
-    required this.index,
-    required this.count,
-  });
-}
-
-/// True-retention over a window, split into young/mature cohorts when the log
-/// carries enough due_after data to derive intervals.
-class RetentionSummary {
-  final int windowDays;
-  final int total;
-  final int passed; // rating >= 2 (not Again) — Anki's true-retention rule
-  final int youngTotal;
-  final int youngPassed;
-  final int matureTotal;
-  final int maturePassed;
-
-  const RetentionSummary({
-    required this.windowDays,
-    required this.total,
-    required this.passed,
-    required this.youngTotal,
-    required this.youngPassed,
-    required this.matureTotal,
-    required this.maturePassed,
-  });
-
-  bool get isEmpty => total == 0;
-
-  /// Cohort split is only meaningful when some reviews carried an interval.
-  bool get hasCohorts => (youngTotal + matureTotal) > 0;
-
-  double? get overallRate => total == 0 ? null : passed / total;
-  double? get youngRate => youngTotal == 0 ? null : youngPassed / youngTotal;
-  double? get matureRate =>
-      matureTotal == 0 ? null : maturePassed / matureTotal;
-}
-
 /// A METIS concept-graph node's display metadata, mirrored into the Recall cloud
 /// (`concept_nodes` table) so a note's `node::<id>` tag resolves to a title +
 /// module on the Stats screen. [nodeId] is the graph id (e.g. `m00-vector-geometry`).

@@ -17,7 +17,7 @@ import 'support/recall_test_harness.dart';
 final _now = DateTime.utc(2026, 10, 16, 12);
 
 const _offlineError =
-    'Recall is offline and no saved study queue is available.';
+    'Recall can’t be reached, and no cards are saved here yet.';
 
 /// Holds the reads on load's critical path until the test answers a round.
 class _RoundApi extends FakeRecallApi {

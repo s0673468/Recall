@@ -205,13 +205,18 @@ void main() {
     },
   );
 
-  testWidgets(
-    'visible counts advance offline and undo without replacing decks',
-    (tester) async {
-      store = LocalReviewStore();
-      api.deckCounts = {41: (due: 1, neu: 1)};
-      final controller = _Controller();
-      addTearDown(controller.dispose);
+  testWidgets('the deck list knows offline what a rating and an undo changed', (
+    tester,
+  ) async {
+    final semantics = tester.ensureSemantics();
+    store = LocalReviewStore();
+    api.deckCounts = {41: (due: 1, neu: 0)};
+    final controller = _Controller();
+    addTearDown(controller.dispose);
+
+    // The list is a page he opens to pick a deck, so it reads on opening.
+    Future<void> expectWaiting(bool waiting) async {
+      await tester.pumpWidget(const SizedBox.shrink());
       await tester.pumpWidget(
         MaterialApp(
           home: Scaffold(
@@ -225,38 +230,37 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(find.text('2'), findsOneWidget);
-      final entry = _entry(
-        1,
-        41,
-        2,
-        due: _now.subtract(const Duration(days: 1)),
+      expect(find.byKey(const Key('recall_deck_row_41')), findsOneWidget);
+      expect(
+        find.bySemanticsLabel(RegExp('nothing waiting')),
+        waiting ? findsNothing : findsOneWidget,
       );
-      await store.enqueueReview(entry);
-      api.failDeckCounts = true;
-      controller.publish(
-        controller.state.copyWith(offline: true, pendingSync: 1),
-      );
-      await tester.pumpAndSettle();
-      expect(find.text('1'), findsOneWidget);
-      await store.removeEntry(entry['client_id'] as String);
-      controller.publish(controller.state.copyWith(pendingSync: 0));
-      await tester.pumpAndSettle();
-      expect(find.text('2'), findsOneWidget);
-      // Reconnect can drain the outbox before a queue reload clears offline.
-      await store.enqueueReview(entry);
-      controller.publish(controller.state.copyWith(pendingSync: 1));
-      await tester.pumpAndSettle();
-      await store.removeFirst(1);
-      api
-        ..failDeckCounts = false
-        ..deckCounts = {41: (due: 0, neu: 1)};
-      controller.publish(controller.state.copyWith(pendingSync: 0));
-      await tester.pumpAndSettle();
-      expect(find.text('1'), findsOneWidget);
-      expect(tester.takeException(), isNull);
-    },
-  );
+    }
+
+    await expectWaiting(true);
+    final entry = _entry(1, 41, 2, due: _now.subtract(const Duration(days: 1)));
+    await store.enqueueReview(entry);
+    api.failDeckCounts = true;
+    controller.publish(
+      controller.state.copyWith(offline: true, pendingSync: 1),
+    );
+    await expectWaiting(false);
+    await store.removeEntry(entry['client_id'] as String);
+    controller.publish(controller.state.copyWith(pendingSync: 0));
+    await expectWaiting(true);
+    // Reconnect can drain the outbox before a queue reload clears offline.
+    await store.enqueueReview(entry);
+    controller.publish(controller.state.copyWith(pendingSync: 1));
+    await expectWaiting(false);
+    await store.removeFirst(1);
+    api
+      ..failDeckCounts = false
+      ..deckCounts = {41: (due: 0, neu: 0)};
+    controller.publish(controller.state.copyWith(pendingSync: 0));
+    await expectWaiting(false);
+    expect(tester.takeException(), isNull);
+    semantics.dispose();
+  });
 
   test(
     'rating persists pre-rating deck metadata after queue pruning',

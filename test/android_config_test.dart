@@ -1,6 +1,8 @@
 import 'dart:io';
 
+import 'package:flutter/material.dart' show Colors;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:house_style/house_style.dart';
 
 void main() {
   final manifest = File('android/app/src/main/AndroidManifest.xml');
@@ -223,8 +225,10 @@ void main() {
 
     final bootstrap = dartMain.readAsStringSync();
     expect(bootstrap, contains('SystemUiMode.edgeToEdge'));
-    expect(bootstrap, contains('statusBarColor: Colors.transparent'));
-    expect(bootstrap, contains('systemNavigationBarColor: Colors.transparent'));
+    // The value itself, so it holds wherever the constant is written.
+    expect(bootstrap, contains('setSystemUIOverlayStyle(houseSystemBars)'));
+    expect(houseSystemBars.statusBarColor, Colors.transparent);
+    expect(houseSystemBars.systemNavigationBarColor, Colors.transparent);
   });
 
   test('Android native bridges expose only the maintained Recall channels', () {
@@ -318,6 +322,14 @@ void main() {
         'RecallOperationalDiagnostics.write(applicationContext, payload)',
       ),
     );
+
+    // The opening waits for the launch screen through the family's own plugin.
+    // Android keeps only one listener, so a second one here would silence it.
+    expect(
+      mainActivitySource,
+      contains('plugins.add(house.style.HouseStylePlugin())'),
+    );
+    expect(mainActivitySource, isNot(contains('setOnExitAnimationListener')));
 
     final backgroundRegistrationBlock = section(
       'backgroundSyncChannel = MethodChannel('

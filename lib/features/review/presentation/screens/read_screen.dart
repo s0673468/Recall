@@ -1,59 +1,56 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/material.dart';
-import 'package:house_style/house_style.dart';
 
 import '../../../../core/platform/recall_platform.dart';
-import '../../../../core/widgets/recall_content_swap.dart';
-import '../../../../core/widgets/recall_surfaces.dart';
+import '../../../../core/widgets/book/book_layout.dart';
+import '../../../../core/widgets/book/book_page.dart';
+import '../../../../core/widgets/book/book_link.dart';
 import '../../../../navigation/recall_page_route.dart';
-import '../../application/list_feedback_service.dart';
+import '../../../../theme/recall_palette.dart';
+import '../../../../theme/recall_type.dart';
 import '../../application/remediation_service.dart';
+import '../../application/review_controller.dart';
 import '../../application/stats_service.dart';
+import '../../data/card_search_index.dart';
 import '../../data/local_review_store.dart';
 import '../../data/recall_api.dart';
 import '../../domain/concept_attribution.dart';
-import '../../domain/list_feedback.dart';
+import '../../data/models.dart' show ReviewCard;
 import '../../domain/stats_models.dart';
-import 'primer_library_screen.dart';
+import 'card_page_screen.dart';
 import 'primer_screen.dart';
-import '../widgets/remediation_rows.dart';
 
 typedef _ReadData = ({
   List<ReviewLogEntry> reviewLog,
   Map<String, String> noteTags,
   List<ConceptNodeInfo> conceptNodes,
   List<ConceptPage> conceptPages,
-  List<LocalRemediationItem> remediation,
 });
 
-typedef OpenReadingPrimer =
-    Future<void> Function(ConceptPage page, List<ConceptNodeInfo> conceptNodes);
+typedef _Chapter = ({String name, List<ConceptPage> pages});
 
-const kRecentReadingLimit = 5;
-
-/// Recent concept reading with library results shown only while searching.
+/// The contents page: what to reread, what you were just studying, and every
+/// chapter. One line finds an explainer or a card.
 class ReadScreen extends StatefulWidget {
   final RecallApi api;
-  final VoidCallback? onOpenSettings;
   final LocalReviewStore store;
-  final OpenReadingPrimer? onOpenPrimer;
-  final List<String> relatedNodeIds;
-  final bool showHeader;
-  final bool libraryFirst;
+
+  /// Adds the cards saved on this device to the search.
+  final ReviewController? controller;
   final DateTime Function() clock;
 
   ReadScreen({
     super.key,
     required this.api,
-    this.onOpenSettings,
     LocalReviewStore? store,
-    this.onOpenPrimer,
-    this.relatedNodeIds = const [],
-    this.showHeader = true,
-    this.libraryFirst = false,
+    this.controller,
     this.clock = DateTime.now,
   }) : store = store ?? LocalReviewStore();
+
+  /// Short enough to take in at a glance.
+  static const recentLimit = 5;
 
   @override
   State<ReadScreen> createState() => ReadScreenState();
@@ -62,456 +59,500 @@ class ReadScreen extends StatefulWidget {
 class ReadScreenState extends State<ReadScreen> {
   late final StatsService _service = StatsService(widget.api);
   late Future<_ReadData> _data;
-  Map<String, ListFeedback> _feedbackByNode = const {};
-  int _feedbackLoad = 0;
-  // Keep the query when a failed refresh temporarily replaces the library.
-  String _searchQuery = '';
-  bool get _searching => _searchQuery.trim().isNotEmpty;
+  final _query = TextEditingController();
+  final _queryFocus = FocusNode();
+  final _open = <String>{};
+  Future<CardSearchIndex>? _cards;
+  bool _cardsFailed = false;
+
+  /// What he missed today and what he just had, kept up while he studies, so
+  /// the page is right the moment he opens it and nothing moves after.
+  List<LocalRemediationItem> _missed = const [];
+  int? _missedRevision;
+  final _justHad = <String>[];
+  ReviewCard? _card;
+  bool _answered = false;
+
+  bool get _searching => _query.text.trim().isNotEmpty;
 
   @override
   void initState() {
     super.initState();
     widget.store.completedRemediations.addListener(_onRead);
+    widget.store.snapshotRevision.addListener(_onCardsSaved);
+    widget.controller?.addListener(_onStudy);
+    _query.addListener(_onQuery);
     _fetch();
   }
-
-  void _onRead() => setState(_fetch);
 
   @override
   void didUpdateWidget(ReadScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.store != oldWidget.store) {
-      oldWidget.store.completedRemediations.removeListener(_onRead);
-      widget.store.completedRemediations.addListener(_onRead);
+    if (widget.controller != oldWidget.controller) {
+      oldWidget.controller?.removeListener(_onStudy);
+      widget.controller?.addListener(_onStudy);
     }
+    if (widget.store == oldWidget.store) return;
+    oldWidget.store.completedRemediations.removeListener(_onRead);
+    oldWidget.store.snapshotRevision.removeListener(_onCardsSaved);
+    widget.store.completedRemediations.addListener(_onRead);
+    widget.store.snapshotRevision.addListener(_onCardsSaved);
   }
 
   @override
   void dispose() {
     widget.store.completedRemediations.removeListener(_onRead);
+    widget.store.snapshotRevision.removeListener(_onCardsSaved);
+    widget.controller?.removeListener(_onStudy);
+    _query.dispose();
+    _queryFocus.dispose();
     super.dispose();
   }
 
+  void _onRead() => setState(_fetch);
+
+  /// Only takes note. The page is out of sight while he studies, and drawing it
+  /// again would cost the card its smooth turn.
+  void _onStudy() {
+    final controller = widget.controller!;
+    final card = controller.state.current;
+    if (card?.id != _card?.id) {
+      // One that leaves without its answer, as after Undo, is still to come,
+      // and its topic would give it away.
+      if (_answered) {
+        for (final id in ConceptAttribution.nodeTags(_card?.tags).reversed) {
+          _justHad
+            ..remove(id)
+            ..insert(0, id);
+        }
+      }
+      _card = card;
+      _answered = false;
+    }
+    if (controller.state.showBack) _answered = true;
+    if (controller.remediationRevision != _missedRevision) {
+      _missedRevision = controller.remediationRevision;
+      _readMissed().ignore();
+    }
+  }
+
+  Future<void> _readMissed() async =>
+      _missed = await widget.store.remediationQueue();
+
+  void _onCardsSaved() {
+    if (_cards != null) setState(() => _cards = null);
+  }
+
+  /// Cards are read from this device only once a search needs them.
+  /// The next letter tries once more after a failed read.
+  void _onQuery() => setState(() {
+    if (_cardsFailed) _cards = null;
+    if (_searching) _cards ??= _loadCards()..ignore();
+  });
+
+  String? get _owner {
+    final controller = widget.controller;
+    final id = controller?.currentUser?.id;
+    return id != null && controller!.store.isActiveOwner(id) ? id : null;
+  }
+
+  Future<CardSearchIndex> _loadCards() async {
+    _cardsFailed = false;
+    final owner = _owner;
+    try {
+      final saved = owner == null
+          ? const <String>[]
+          : await widget.controller!.store.searchSnapshots(owner);
+      // The account can change while the cards are being read.
+      return await CardSearchIndex.build(
+        owner ?? '',
+        owner == null || owner != _owner
+            ? const []
+            : [
+                ...saved,
+                // Without a date, so a saved copy of the same card wins.
+                jsonEncode({
+                  'queue': [
+                    for (final card in widget.controller!.ratedCards)
+                      card.toJson(),
+                  ],
+                }),
+              ],
+      );
+    } catch (_) {
+      _cardsFailed = true;
+      rethrow;
+    }
+  }
+
   void _fetch({bool refresh = false}) {
-    final feedbackLoad = ++_feedbackLoad;
-    _feedbackByNode = const {};
     _data = () async {
-      final results = await Future.wait<Object>([
+      final results = await Future.wait<Object?>([
         _service.loadReviewLog(refresh: refresh),
         _service.loadNoteTags(refresh: refresh),
         _service.loadConceptNodes(refresh: refresh),
         _service.loadConceptPages(refresh: refresh),
-        widget.store.remediationQueue(),
+        _readMissed(),
       ]);
       return (
         reviewLog: results[0] as List<ReviewLogEntry>,
         noteTags: results[1] as Map<String, String>,
         conceptNodes: results[2] as List<ConceptNodeInfo>,
         conceptPages: results[3] as List<ConceptPage>,
-        remediation: results[4] as List<LocalRemediationItem>,
       );
     }();
-    // Feedback is optional: a slow transport or local store must never hold
-    // the reading content on its loading screen. Ignore superseded loads.
-    unawaited(
-      _data
-          .then((data) async {
-            final feedback = await ListFeedbackService(
-              api: widget.api,
-              store: widget.store,
-            ).load(noteTags: data.noteTags, reviewLog: data.reviewLog);
-            if (mounted && feedbackLoad == _feedbackLoad) {
-              setState(() => _feedbackByNode = feedback);
-            }
-          })
-          .catchError((_) {}),
-    );
+    // The page shows the failure; nothing else waits for this load.
+    _data.ignore();
   }
 
-  /// Tab revisits reuse fresh shared data; pull-to-refresh forces a network
-  /// read.
+  /// Tab revisits reuse fresh shared data; pulling down reads the server.
   Future<void> reload({bool refresh = false}) async {
     setState(() => _fetch(refresh: refresh));
-    await _data.catchError(
-      (_) => (
-        reviewLog: <ReviewLogEntry>[],
-        noteTags: <String, String>{},
-        conceptNodes: <ConceptNodeInfo>[],
-        conceptPages: <ConceptPage>[],
-        remediation: <LocalRemediationItem>[],
-      ),
-    );
+    try {
+      await _data;
+    } catch (_) {}
   }
 
-  Future<void> _openPrimer(
-    ConceptPage page,
-    List<ConceptNodeInfo> conceptNodes,
-  ) async {
+  Future<void> _openPage(ConceptPage page, List<ConceptNodeInfo> nodes) async {
+    // Otherwise the keyboard is back over the list when the page closes.
+    _queryFocus.unfocus();
     unawaited(widget.store.primerOpened(page.nodeId));
-    final openPrimer = widget.onOpenPrimer;
-    if (openPrimer != null) {
-      await openPrimer(page, conceptNodes);
-    } else {
-      await Navigator.of(context).push(
-        buildRecallPageRoute<void>(
-          nativeIos: recallRunsAsNativeIos(),
-          builder: (_) => PrimerScreen(page: page, conceptNodes: conceptNodes),
+    await Navigator.of(context).push(
+      buildRecallPageRoute<void>(
+        nativeIos: recallRunsAsNativeIos(),
+        builder: (_) =>
+            PrimerScreen(page: page, conceptNodes: nodes, tryIt: true),
+      ),
+    );
+  }
+
+  void _openCard(CardSearchHit hit) {
+    if (_owner == null) return;
+    _queryFocus.unfocus();
+    Navigator.of(context).push(
+      buildRecallPageRoute<void>(
+        nativeIos: recallRunsAsNativeIos(),
+        builder: (_) => CardPageScreen(card: hit.card),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder<_ReadData>(
+    future: _data,
+    builder: (context, snapshot) {
+      final data = snapshot.data;
+      final failed =
+          snapshot.hasError && snapshot.connectionState == ConnectionState.done;
+      return BookSpread(
+        storageKey: 'recall_read',
+        onRefresh: () => reload(refresh: true),
+        top: 8,
+        left: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            BookField(
+              fieldKey: const Key('recall_primer_search'),
+              controller: _query,
+              focusNode: _queryFocus,
+              // One line, also with large text.
+              hint: MediaQuery.textScalerOf(context).scale(1) > 1.3
+                  ? 'Find'
+                  : 'Find a topic or a card',
+              semanticsLabel: 'Find a topic or a card',
+              clearable: true,
+              action: TextInputAction.search,
+            ),
+            if (data != null && !_searching) ..._now(data),
+          ],
         ),
+        right: failed
+            ? [SliverToBoxAdapter(child: _Problem(onRetry: _retry))]
+            : data == null
+            ? [
+                SliverToBoxAdapter(
+                  child: Semantics(
+                    label: 'Loading',
+                    child: const SizedBox(height: 1),
+                  ),
+                ),
+              ]
+            : _searching
+            ? _found(data)
+            : _contents(data),
       );
-    }
-  }
-
-  /// The Read tab searches by default; this opens the complete library list.
-  /// A reading companion closes the list and shows the choice in its pane.
-  Future<void> _browseAll(_ReadData data) => Navigator.of(context).push(
-    buildRecallPageRoute<void>(
-      nativeIos: recallRunsAsNativeIos(),
-      builder: (routeContext) => PrimerLibraryScreen(
-        store: widget.store,
-        pages: data.conceptPages,
-        conceptNodes: data.conceptNodes,
-        feedbackByNode: _feedbackByNode,
-        onOpenPrimer: widget.onOpenPrimer == null
-            ? null
-            : (page) {
-                Navigator.of(routeContext).pop();
-                unawaited(_openPrimer(page, data.conceptNodes));
-              },
-      ),
-    ),
+    },
   );
 
-  Widget? _header(BuildContext context) => widget.showHeader
-      ? RecallTabHeader(title: 'Read', onOpenSettings: widget.onOpenSettings)
-      : null;
+  void _retry() => unawaited(reload(refresh: true));
 
-  @override
-  Widget build(BuildContext context) => RefreshIndicator(
-    onRefresh: () => reload(refresh: true),
-    child: FutureBuilder<_ReadData>(
-      future: _data,
-      builder: (context, snapshot) {
-        final header = _header(context);
-        late final Widget content;
-        if (snapshot.connectionState != ConnectionState.done &&
-            !snapshot.hasData) {
-          content = _ReadLoading(
-            header: header,
-            libraryFirst: widget.libraryFirst,
-            hasRelatedPages: widget.relatedNodeIds.isNotEmpty,
-          );
-        } else if (snapshot.hasError || !snapshot.hasData) {
-          content = ListView(
-            key: const ValueKey('read_error'),
-            physics: const AlwaysScrollableScrollPhysics(),
-            padding: const EdgeInsets.symmetric(vertical: HsSpace.relatedLines),
-            children: [
-              ?header,
-              const SizedBox(height: HsSpace.betweenSections),
-              const RecallStatePanel(
-                icon: Icons.cloud_off_outlined,
-                title: 'Could not load reading',
-                message: 'Try loading your primers again.',
-              ),
-              const SizedBox(height: HsSpace.titleToContent),
-              Center(
-                child: TextButton.icon(
-                  key: const Key('recall_read_retry'),
-                  onPressed: () => unawaited(reload(refresh: true)),
-                  icon: const Icon(Icons.refresh, size: HsHeader.iconSize),
-                  label: const Text('Try again'),
-                ),
-              ),
-            ],
-          );
-        } else {
-          final data = snapshot.data!;
-          final now = widget.clock();
-          final todayPages = ConceptAttribution.recentConceptPages(
-            reviewLog: data.reviewLog,
-            noteTags: data.noteTags,
-            conceptPages: data.conceptPages,
-            today: now,
-          );
-          final rereadPages = visibleRemediationPages(
-            queue: data.remediation,
-            conceptNodes: data.conceptNodes,
-            conceptPages: data.conceptPages,
-          );
-          // Attribution groups by day, then title. Order the displayed rows by
-          // their latest review time without changing shared attribution rules.
-          final lastReviewed = <String, DateTime>{};
-          final tomorrow = DateTime(now.year, now.month, now.day + 1);
-          for (final review in data.reviewLog) {
-            if (review.guid == null || !review.at.isBefore(tomorrow)) continue;
-            for (final nodeId in ConceptAttribution.nodeTags(
-              data.noteTags[review.guid],
-            )) {
-              final previous = lastReviewed[nodeId];
-              if (previous == null || review.at.isAfter(previous)) {
-                lastReviewed[nodeId] = review.at;
-              }
-            }
-          }
-          final newestPages = [...todayPages]
-            ..sort((a, b) {
-              final byReview = lastReviewed[b.nodeId]!.compareTo(
-                lastReviewed[a.nodeId]!,
-              );
-              return byReview != 0 ? byReview : a.title.compareTo(b.title);
-            });
-          final recentRereadPages = rereadPages
-              .take(kRecentReadingLimit)
-              .toList();
-          final recentTodayPages = newestPages
-              .where((page) => !recentRereadPages.contains(page))
-              .take(kRecentReadingLimit - recentRereadPages.length)
-              .toList();
-          final pageByNode = {
-            for (final page in data.conceptPages) page.nodeId: page,
-          };
-          final relatedPages = [
-            for (final id in widget.relatedNodeIds) ?pageByNode[id],
-          ];
-          final chatPages = ConceptAttribution.recentChatPages(
-            conceptPages: data.conceptPages,
-            now: now,
-          );
-          final library = Column(
-            key: const Key('recall_read_library'),
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              const HouseSectionLabel('Library'),
-              const SizedBox(height: HsSpace.titleToContent),
-              PrimerLibraryContent(
-                pages: data.conceptPages,
-                feedbackByNode: _feedbackByNode,
-                initialQuery: _searchQuery,
-                collapsedBrowse: true,
-                conceptNodes: data.conceptNodes,
-                browseExcludedNodeIds: {
-                  for (final page in relatedPages) page.nodeId,
-                  for (final page in todayPages) page.nodeId,
-                  for (final page in rereadPages) page.nodeId,
-                  for (final page in chatPages) page.nodeId,
-                },
-                onOpenPrimer: (page) =>
-                    unawaited(_openPrimer(page, data.conceptNodes)),
-                onBrowseAll: () => unawaited(_browseAll(data)),
-                onQueryChanged: (query) {
-                  final searching = query.trim().isNotEmpty;
-                  final wasSearching = _searching;
-                  _searchQuery = query;
-                  if (searching != wasSearching) setState(() {});
-                },
-              ),
-            ],
-          );
-          content = ListView(
-            key: const ValueKey('read_content'),
-            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-            physics: const AlwaysScrollableScrollPhysics(),
-            padding: const EdgeInsets.only(
-              top: HsSpace.relatedLines,
-              bottom: HsSpace.betweenSections,
-            ),
-            children: [
-              if (header != null) ...[
-                header,
-                const SizedBox(height: (6 * HsSpace.grid)),
-              ],
-              if (relatedPages.isNotEmpty && !_searching) ...[
-                const HouseSectionLabel('For this card'),
-                const SizedBox(height: HsSpace.titleToContent),
-                RecallListGroup(
-                  key: const Key('recall_read_related'),
-                  children: [
-                    for (final page in relatedPages)
-                      PrimerRow(
-                        page: page,
-                        feedback: _feedbackByNode[page.nodeId],
-                        onTap: () =>
-                            unawaited(_openPrimer(page, data.conceptNodes)),
-                      ),
-                  ],
-                ),
-                const SizedBox(height: HsSpace.betweenSections),
-              ],
-              if (widget.libraryFirst) ...[
-                library,
-                const SizedBox(height: HsSpace.betweenSections),
-              ],
-              Visibility(
-                visible: !_searching,
-                maintainState: true,
-                child: Column(
-                  key: const Key('recall_read_today_hero'),
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    if (chatPages.isNotEmpty) ...[
-                      const HouseSectionLabel('From your chats'),
-                      const SizedBox(height: HsSpace.titleToContent),
-                      RecallListGroup(
-                        key: const Key('recall_read_chats'),
-                        children: [
-                          for (final page in chatPages)
-                            PrimerRow(
-                              page: page,
-                              feedback: _feedbackByNode[page.nodeId],
-                              onTap: () => unawaited(
-                                _openPrimer(page, data.conceptNodes),
-                              ),
-                            ),
-                        ],
-                      ),
-                      const SizedBox(height: HsSpace.betweenSections),
-                    ],
-                    if (recentTodayPages.isNotEmpty ||
-                        recentRereadPages.isNotEmpty) ...[
-                      const HouseSectionLabel('Recent reading'),
-                      const SizedBox(height: HsSpace.titleToContent),
-                      if (recentRereadPages.isNotEmpty)
-                        RemediationRows(
-                          pages: recentRereadPages,
-                          feedbackByNode: _feedbackByNode,
-                          onTap: (page) =>
-                              unawaited(_openPrimer(page, data.conceptNodes)),
-                        ),
-                      if (recentTodayPages.isNotEmpty)
-                        RecallListGroup(
-                          // Below Reread rows the list continues their last
-                          // rule instead of drawing a second one.
-                          top: recentRereadPages.isEmpty,
-                          children: [
-                            for (final page in recentTodayPages)
-                              PrimerRow(
-                                page: page,
-                                feedback: _feedbackByNode[page.nodeId],
-                                onTap: () => unawaited(
-                                  _openPrimer(page, data.conceptNodes),
-                                ),
-                              ),
-                          ],
-                        ),
-                      const SizedBox(height: HsSpace.betweenSections),
-                    ],
-                  ],
-                ),
-              ),
-              if (!widget.libraryFirst) library,
-            ],
-          );
-        }
-        return RecallContentSwap(child: content);
-      },
-    ),
-  );
-}
-
-class _ReadLoading extends StatelessWidget {
-  final Widget? header;
-  final bool libraryFirst;
-  final bool hasRelatedPages;
-
-  const _ReadLoading({
-    required this.header,
-    required this.libraryFirst,
-    required this.hasRelatedPages,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    const library = Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        HouseSectionLabel('Library'),
-        SizedBox(height: HsSpace.titleToContent),
-        Material(
-          color: Colors.transparent,
-          child: TextField(
-            key: Key('recall_primer_search'),
-            enabled: false,
-            decoration: InputDecoration(
-              hintText: 'Find a concept',
-              prefixIcon: Icon(Icons.search, size: 20),
-            ),
-          ),
-        ),
-      ],
+  /// What today asks for: topics he missed first, then the ones he just had.
+  List<Widget> _now(_ReadData data) {
+    final now = widget.clock();
+    final reread = visibleRemediationPages(
+      queue: _missed,
+      conceptNodes: data.conceptNodes,
+      conceptPages: data.conceptPages,
+    ).take(ReadScreen.recentLimit).toList();
+    final lately = _lately(data, now)
+        .where((page) => !reread.contains(page))
+        .take(ReadScreen.recentLimit - reread.length)
+        .toList();
+    final chats = ConceptAttribution.recentChatPages(
+      conceptPages: data.conceptPages,
+      now: now,
     );
-    return ListView(
-      key: const ValueKey('read_loading'),
-      physics: const AlwaysScrollableScrollPhysics(),
-      padding: const EdgeInsets.only(
-        top: HsSpace.relatedLines,
-        bottom: HsSpace.betweenSections,
-      ),
-      children: [
-        if (header case final header?) ...[
-          header,
-          const SizedBox(height: (6 * HsSpace.grid)),
+    return [
+      for (final (label, pages) in [
+        ('Reread', reread),
+        ('Lately', lately),
+        ('From your chats', chats),
+      ])
+        if (pages.isNotEmpty) ...[
+          BookLabel(label, top: 28),
+          for (final page in pages)
+            BookEntry(
+              key: ValueKey('recall_primer_row_${page.nodeId}'),
+              title: page.title,
+              onTap: () => unawaited(_openPage(page, data.conceptNodes)),
+            ),
         ],
-        Semantics(
-          label: 'Loading primers',
-          liveRegion: true,
-          excludeSemantics: true,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              if (hasRelatedPages) ...[
-                const HouseSectionLabel('For this card'),
-                const SizedBox(height: HsSpace.titleToContent),
-                const RecallListGroup(children: [_ReadSkeletonRow()]),
-                const SizedBox(height: HsSpace.betweenSections),
-              ],
-              if (libraryFirst) ...[
-                library,
-                const SizedBox(height: HsSpace.betweenSections),
-              ],
-              const HouseSectionLabel('Recent reading'),
-              const SizedBox(height: HsSpace.titleToContent),
-              const RecallListGroup(
-                key: Key('recall_read_skeleton_rows'),
-                children: [
-                  _ReadSkeletonRow(),
-                  _ReadSkeletonRow(widthFactor: 0.8),
-                  _ReadSkeletonRow(widthFactor: 0.5),
-                ],
-              ),
-              const SizedBox(height: HsSpace.betweenSections),
-              if (!libraryFirst) library,
-            ],
+    ];
+  }
+
+  /// The last days' topics, the latest first. Today's come from this device:
+  /// the server hears of them a little later.
+  List<ConceptPage> _lately(_ReadData data, DateTime now) {
+    final pages = ConceptAttribution.recentConceptPages(
+      reviewLog: data.reviewLog,
+      noteTags: data.noteTags,
+      conceptPages: data.conceptPages,
+      today: now,
+    );
+    final last = <String, DateTime>{};
+    final tomorrow = DateTime(now.year, now.month, now.day + 1);
+    for (final review in data.reviewLog) {
+      if (review.guid == null || !review.at.isBefore(tomorrow)) continue;
+      for (final id in ConceptAttribution.nodeTags(
+        data.noteTags[review.guid],
+      )) {
+        final seen = last[id];
+        if (seen == null || review.at.isAfter(seen)) last[id] = review.at;
+      }
+    }
+    final byId = {for (final page in data.conceptPages) page.nodeId: page};
+    return {
+      for (final id in _justHad) ?byId[id],
+      ...[...pages]..sort((a, b) {
+        final byReview = last[b.nodeId]!.compareTo(last[a.nodeId]!);
+        return byReview != 0 ? byReview : a.title.compareTo(b.title);
+      }),
+    }.toList();
+  }
+
+  /// Chapters in order, pages without one last, chat pages after the course.
+  static List<_Chapter> _chapters(
+    List<ConceptPage> pages,
+    List<ConceptNodeInfo> nodes,
+  ) {
+    final chapterOf = {for (final node in nodes) node.nodeId: node.module};
+    final chapters = <String, List<ConceptPage>>{};
+    for (final page in pages) {
+      final name = chapterOf[page.nodeId]?.trim() ?? '';
+      (chapters[name] ??= []).add(page);
+    }
+    int place(String name) => name.isEmpty
+        ? 2
+        : name == ConceptAttribution.chatModule
+        ? 1
+        : 0;
+    final names = chapters.keys.toList()
+      ..sort((a, b) {
+        final byPlace = place(a).compareTo(place(b));
+        return byPlace != 0 ? byPlace : a.compareTo(b);
+      });
+    return [
+      for (final name in names)
+        (
+          name: name.isEmpty ? 'Everything else' : name,
+          pages: chapters[name]!
+            ..sort(
+              (a, b) => name == ConceptAttribution.chatModule
+                  ? b.updatedAt.compareTo(a.updatedAt)
+                  : a.title.compareTo(b.title),
+            ),
+        ),
+    ];
+  }
+
+  List<Widget> _contents(_ReadData data) {
+    final spread = BookLayout.isSpread(context);
+    if (data.conceptPages.isEmpty) {
+      return [
+        SliverToBoxAdapter(
+          child: Padding(
+            padding: EdgeInsets.only(top: spread ? 0 : 28),
+            child: Text(
+              'Nothing to read yet.',
+              style: RecallType.say(context.palette.soft),
+            ),
+          ),
+        ),
+      ];
+    }
+    final chapters = _chapters(data.conceptPages, data.conceptNodes);
+    // One flat run of lines, so 349 explainers cost only the ones in view.
+    final lines = <({String chapter, ConceptPage? page})>[
+      for (final chapter in chapters) ...[
+        (chapter: chapter.name, page: null),
+        if (_open.contains(chapter.name))
+          for (final page in chapter.pages) (chapter: chapter.name, page: page),
+      ],
+    ];
+    return [
+      SliverToBoxAdapter(child: BookLabel('Contents', top: spread ? 0 : 28)),
+      SliverList.builder(
+        key: const Key('recall_read_library'),
+        itemCount: lines.length,
+        itemBuilder: (context, index) {
+          final (:chapter, :page) = lines[index];
+          if (page != null) {
+            return BookEntry(
+              key: ValueKey('recall_contents_${page.nodeId}'),
+              title: page.title,
+              indent: 24,
+              onTap: () => unawaited(_openPage(page, data.conceptNodes)),
+            );
+          }
+          final open = _open.contains(chapter);
+          return BookEntry(
+            key: ValueKey('recall_chapter_$chapter'),
+            title: chapter,
+            strong: open,
+            expanded: open,
+            onTap: () => setState(
+              () => open ? _open.remove(chapter) : _open.add(chapter),
+            ),
+          );
+        },
+      ),
+    ];
+  }
+
+  List<Widget> _found(_ReadData data) {
+    final spread = BookLayout.isSpread(context);
+    final query = foldCardSearchText(_query.text);
+    final chapterOf = {
+      for (final node in data.conceptNodes) node.nodeId: node.module,
+    };
+    final titled = <ConceptPage>[], inChapter = <ConceptPage>[];
+    for (final page in data.conceptPages) {
+      if (foldCardSearchText(page.title).contains(query)) {
+        titled.add(page);
+      } else if (foldCardSearchText(
+        chapterOf[page.nodeId] ?? '',
+      ).contains(query)) {
+        inChapter.add(page);
+      }
+    }
+    titled.sort((a, b) {
+      final starts =
+          (foldCardSearchText(a.title).startsWith(query) ? 0 : 1) -
+          (foldCardSearchText(b.title).startsWith(query) ? 0 : 1);
+      return starts != 0 ? starts : a.title.compareTo(b.title);
+    });
+    inChapter.sort((a, b) => a.title.compareTo(b.title));
+    final pages = [...titled, ...inChapter];
+    return [
+      if (pages.isNotEmpty) ...[
+        SliverToBoxAdapter(child: BookLabel('Topics', top: spread ? 0 : 28)),
+        SliverList.builder(
+          itemCount: pages.length,
+          itemBuilder: (context, index) => BookEntry(
+            key: ValueKey('recall_primer_row_${pages[index].nodeId}'),
+            title: pages[index].title,
+            onTap: () => unawaited(_openPage(pages[index], data.conceptNodes)),
           ),
         ),
       ],
-    );
+      FutureBuilder<CardSearchIndex>(
+        future: _cards,
+        builder: (context, snapshot) {
+          final hits =
+              snapshot.data?.find(_owner ?? '', _query.text) ?? const [];
+          final waiting = snapshot.connectionState != ConnectionState.done;
+          if (hits.isEmpty) {
+            return SliverToBoxAdapter(
+              child: (pages.isNotEmpty && !snapshot.hasError) || waiting
+                  ? const SizedBox.shrink()
+                  : Padding(
+                      padding: EdgeInsets.only(top: spread ? 0 : 28),
+                      child: Semantics(
+                        liveRegion: true,
+                        child: Text(
+                          snapshot.hasError
+                              ? 'Your cards couldn’t be searched just now.'
+                              : 'Nothing with those words.',
+                          style: RecallType.say(context.palette.soft),
+                        ),
+                      ),
+                    ),
+            );
+          }
+          return SliverMainAxisGroup(
+            slivers: [
+              SliverToBoxAdapter(
+                child: BookLabel(
+                  'Cards',
+                  top: spread && pages.isEmpty ? 0 : 28,
+                ),
+              ),
+              SliverList.builder(
+                itemCount: hits.length,
+                itemBuilder: (context, index) {
+                  final hit = hits[index];
+                  return BookEntry(
+                    key: ValueKey('recall_card_hit_${hit.card.id}'),
+                    title: hit.front.isEmpty ? 'Card' : hit.front,
+                    note: hit.match == hit.front ? null : hit.match,
+                    maxLines: 2,
+                    onTap: () => _openCard(hit),
+                  );
+                },
+              ),
+            ],
+          );
+        },
+      ),
+    ];
   }
 }
 
-/// Static placeholders use the reading rows' height and the theme's type scale.
-class _ReadSkeletonRow extends StatelessWidget {
-  final double widthFactor;
+class _Problem extends StatelessWidget {
+  const _Problem({required this.onRetry});
 
-  const _ReadSkeletonRow({this.widthFactor = 0.65});
+  final VoidCallback onRetry;
 
   @override
-  Widget build(BuildContext context) => ConstrainedBox(
-    constraints: const BoxConstraints(minHeight: 60),
-    child: Padding(
-      padding: const EdgeInsets.symmetric(vertical: (3 * HsSpace.grid)),
-      child: Align(
-        alignment: Alignment.centerLeft,
-        child: FractionallySizedBox(
-          widthFactor: widthFactor,
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              color: HsColors.raised,
-              borderRadius: BorderRadius.circular(HsSpace.relatedLines),
-            ),
-            child: Text(' ', style: Theme.of(context).textTheme.bodyMedium),
+  Widget build(BuildContext context) => Padding(
+    padding: EdgeInsets.only(top: BookLayout.isSpread(context) ? 0 : 28),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Semantics(
+          liveRegion: true,
+          child: Text(
+            'Couldn’t load the explainers.',
+            style: RecallType.say(context.palette.soft),
           ),
         ),
-      ),
+        const SizedBox(height: 4),
+        BookLink(
+          key: const Key('recall_read_retry'),
+          label: 'Try again',
+          onTap: onRetry,
+        ),
+      ],
     ),
   );
 }
