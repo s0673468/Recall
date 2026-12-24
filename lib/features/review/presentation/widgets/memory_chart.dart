@@ -1,8 +1,11 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:house_style/house_style.dart';
 
+import '../../../../core/platform/recall_platform.dart';
 import '../../domain/memory_trend.dart';
 
 const _months = [
@@ -11,11 +14,14 @@ const _months = [
 ];
 
 /// The family's sea line with a scale beside it: of every 100 cards, how many
-/// came back. Touch or point at a week to read its number.
+/// came back. The number above follows his finger along it.
 class MemoryChart extends StatefulWidget {
-  const MemoryChart({super.key, required this.trend});
+  const MemoryChart({super.key, required this.trend, this.onLook});
 
   final MemoryTrend trend;
+
+  /// The week under his finger, and null once he lets go.
+  final ValueChanged<MemoryPoint?>? onLook;
 
   @override
   State<MemoryChart> createState() => _MemoryChartState();
@@ -49,6 +55,7 @@ class _MemoryChartState extends State<MemoryChart>
   static const _height = 220.0;
 
   void _pick(double x, _Plot plot) {
+    final points = widget.trend.points;
     int? best;
     for (final (i, at) in plot.spots.indexed) {
       if (at == null) continue;
@@ -57,10 +64,17 @@ class _MemoryChartState extends State<MemoryChart>
         best = i;
       }
     }
-    if (best != _picked) setState(() => _picked = best);
+    if (best == _picked || best == null) return;
+    setState(() => _picked = best);
+    if (recallRunsAsNativeMobile()) unawaited(HapticFeedback.selectionClick());
+    widget.onLook?.call(points[best]);
   }
 
-  void _release() => setState(() => _picked = null);
+  void _release() {
+    if (_picked == null) return;
+    setState(() => _picked = null);
+    widget.onLook?.call(null);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -212,7 +226,7 @@ class _ScalePainter extends CustomPainter {
   bool shouldRepaint(_ScalePainter old) => !old.plot.same(plot);
 }
 
-/// The week he points at, with its number and date.
+/// The week he points at. Its number and date are in the words above.
 class _PickedPainter extends CustomPainter {
   const _PickedPainter(this.plot, this.picked);
 
@@ -232,24 +246,65 @@ class _PickedPainter extends CustomPainter {
         _hair,
       )
       ..drawCircle(at, HsChart.nowRadius, Paint()..color = HsChart.now);
-    final point = plot.points[picked];
-    final value = plot.text(
-      '${point.ofHundred} on ${point.day.day} '
-      '${_months[point.day.month - 1].substring(0, 3)}',
-      HsType.supporting.copyWith(color: HsColors.text),
-    );
-    // Above the point, unless the top is in the way.
-    final above = at.dy - 12 - value.height;
-    value.paint(
-      canvas,
-      Offset(
-        (at.dx - value.width / 2).clamp(0, size.width - value.width),
-        above < 0 ? at.dy + 12 : above,
-      ),
-    );
   }
 
   @override
   bool shouldRepaint(_PickedPainter old) =>
       old.picked != picked || !old.plot.same(plot);
+}
+
+/// A hundred cards side by side. The ones that came back are lit.
+class HundredCards extends StatelessWidget {
+  const HundredCards({super.key, required this.cameBack});
+
+  final int cameBack;
+
+  @override
+  Widget build(BuildContext context) => TweenAnimationBuilder<double>(
+    tween: Tween(begin: 0, end: cameBack.toDouble()),
+    duration: HouseMotion.duration(context, HouseMotion.slow),
+    curve: HouseMotion.standard,
+    builder: (context, lit, _) => CustomPaint(
+      size: const Size(double.infinity, 44),
+      painter: _HundredPainter(lit),
+    ),
+  );
+}
+
+class _HundredPainter extends CustomPainter {
+  const _HundredPainter(this.lit);
+
+  final double lit;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    const inRow = 50, gap = 8.0;
+    final step = size.width / inRow;
+    final wide = math.min(step * .5, 5.0);
+    final tall = (size.height - gap) / 2;
+    final paint = Paint();
+    for (var i = 0; i < 100; i++) {
+      paint.color = Color.lerp(
+        HsColors.line,
+        const Color(0xFF7FA9BA),
+        (lit - i).clamp(0.0, 1.0),
+      )!;
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(
+          Rect.fromLTWH(
+            // From margin to margin.
+            i % inRow * (size.width - wide) / (inRow - 1),
+            i ~/ inRow * (tall + gap),
+            wide,
+            tall,
+          ),
+          Radius.circular(wide / 2),
+        ),
+        paint,
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(_HundredPainter old) => old.lit != lit;
 }

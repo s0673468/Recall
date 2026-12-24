@@ -45,6 +45,15 @@ class StatsScreenState extends State<StatsScreen> {
   late Future<MemoryTrend> _trend;
   late Future<_Topics> _topics;
 
+  /// The week under his finger on the line.
+  final _looked = ValueNotifier<MemoryPoint?>(null);
+
+  @override
+  void dispose() {
+    _looked.dispose();
+    super.dispose();
+  }
+
   @override
   void initState() {
     super.initState();
@@ -198,13 +207,26 @@ class StatsScreenState extends State<StatsScreen> {
                     ),
                   ],
                 )
-              : _Number(value: trend.now.ofHundred!, meaning: _meaning(trend)),
+              : ValueListenableBuilder(
+                  valueListenable: _looked,
+                  builder: (context, looked, _) => _Number(
+                    value: (looked ?? trend.now).ofHundred!,
+                    when: looked == null || looked == trend.now
+                        ? 'In the last four weeks'
+                        : 'In the four weeks to ${looked.day.day} '
+                              '${_months[looked.day.month - 1]}',
+                    meaning: _meaning(trend),
+                  ),
+                ),
           right: [
             if (trend != null && trend.now.rate != null)
               SliverToBoxAdapter(
                 child: Padding(
                   padding: EdgeInsets.only(top: spread ? 0 : 32),
-                  child: MemoryChart(trend: trend),
+                  child: MemoryChart(
+                    trend: trend,
+                    onLook: (week) => _looked.value = week,
+                  ),
                 ),
               ),
             SliverToBoxAdapter(child: _reread(spread)),
@@ -227,6 +249,8 @@ class StatsScreenState extends State<StatsScreen> {
             BookEntry(
               key: ValueKey('recall_concept_primer_${node.nodeId}'),
               title: page.title,
+              book: true,
+              line: false,
               note: 'Missed ${node.againCount} of ${node.reviews}',
               onTap: () => _open(page, data.nodes),
             ),
@@ -238,9 +262,14 @@ class StatsScreenState extends State<StatsScreen> {
 
 /// The answer in one number, large and thin, and what it means.
 class _Number extends StatelessWidget {
-  const _Number({required this.value, required this.meaning});
+  const _Number({
+    required this.value,
+    required this.when,
+    required this.meaning,
+  });
 
   final int value;
+  final String when;
   final String meaning;
 
   @override
@@ -250,15 +279,17 @@ class _Number extends StatelessWidget {
       container: true,
       header: true,
       label:
-          'In the last four weeks, $value of every 100 cards came back right. '
+          '$when, $value of every 100 cards came back right. '
           '$meaning',
       excludeSemantics: true,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text('In the last four weeks', style: RecallType.say(palette.soft)),
+          Text(when, style: RecallType.say(palette.soft)),
           HouseBigNumber(value: '$value', unit: 'of 100 cards came back'),
-          const SizedBox(height: 8),
+          const SizedBox(height: 14),
+          HundredCards(cameBack: value),
+          const SizedBox(height: 22),
           Text(meaning, style: RecallType.lead(palette.ink)),
         ],
       ),
