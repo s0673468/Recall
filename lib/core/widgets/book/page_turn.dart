@@ -126,25 +126,28 @@ class _PageTurnState extends State<PageTurn>
   }
 
   @override
-  Widget build(BuildContext context) => ClipRect(
-    child: Stack(
-      fit: StackFit.expand,
-      children: [
-        RepaintBoundary(
+  Widget build(BuildContext context) => Stack(
+    fit: StackFit.expand,
+    // A sheet on its way over is nearer to the eye than the page, so it reaches
+    // a little past it, over the name above and the key below.
+    clipBehavior: Clip.none,
+    children: [
+      ClipRect(
+        child: RepaintBoundary(
           key: _paper,
           child: ColoredBox(
             color: context.palette.page,
             child: KeyedSubtree(key: ValueKey(_page), child: widget.child),
           ),
         ),
-        if (_pictures case final pictures?)
-          Positioned.fill(
-            child: IgnorePointer(
-              child: CustomPaint(painter: _TurnPainter(pictures, _motion)),
-            ),
+      ),
+      if (_pictures case final pictures?)
+        Positioned.fill(
+          child: IgnorePointer(
+            child: CustomPaint(painter: _TurnPainter(pictures, _motion)),
           ),
-      ],
-    ),
+        ),
+    ],
   );
 }
 
@@ -186,6 +189,7 @@ class _TurnPainter extends CustomPainter {
 
     if (turning == Turning.lay || turning == Turning.lift) {
       final sheet = turning == Turning.lay ? after : before;
+      canvas.clipRect(all);
       if (turning == Turning.lay) still(all);
       if (sheet == null) return;
       _slide(canvas, all, sheet, turning == Turning.lay ? 1 - t : t);

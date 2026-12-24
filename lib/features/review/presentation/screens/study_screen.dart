@@ -10,6 +10,7 @@ import '../../../../core/widgets/book/book_edges.dart';
 import '../../../../core/widgets/book/book_layout.dart';
 import '../../../../core/widgets/book/book_page.dart';
 import '../../../../core/widgets/book/book_sheet.dart';
+import '../../../../core/widgets/book/dog_ear.dart';
 import '../../../../core/widgets/book/page_turn.dart';
 import '../../../../core/widgets/book/tailpiece.dart';
 import '../../../../core/widgets/book/unfold.dart';
@@ -72,6 +73,17 @@ class _StudyScreenState extends State<StudyScreen> {
   Turning _turning = Turning.on;
   Object? _shown;
 
+  /// The deck on screen. Another one is another book: its first page is simply
+  /// there when the list of decks has gone.
+  int? _deck;
+
+  /// Whether the last card left the book instead of turning over, so Undo puts
+  /// it back the way it went.
+  bool _taken = false;
+
+  /// Cards whose corner he folded today.
+  final _folded = <int>{};
+
   /// The key he pressed last. The next one grows out of it.
   Rating _rated = Rating.good;
 
@@ -101,13 +113,15 @@ class _StudyScreenState extends State<StudyScreen> {
 
   void _undo() {
     if (!_undoable) return;
-    _turning = Turning.undo;
+    _turning = _taken ? Turning.lay : Turning.undo;
+    _taken = false;
     unawaited(controller.undo());
   }
 
   void _rate(ReviewCard card, Map<Rating, Duration> intervals, Rating rating) {
     if (!controller.state.showBack) return;
     _turning = rating == Rating.again ? Turning.again : Turning.on;
+    _taken = false;
     _rated = rating;
     unawaited(
       _absorbRefusedSave(
@@ -266,8 +280,7 @@ class _StudyScreenState extends State<StudyScreen> {
       case 'like' when sameCard:
         await _absorbRefusedSave(controller.toggleLike());
       case 'dislike' when sameCard:
-        _turning = Turning.on;
-        await _absorbRefusedSave(controller.hideCurrent('dislike'));
+        await _takeOut('dislike');
       case 'flag' when sameCard:
         if (button.mounted) await _showFlagSheet(cardId, button);
       case 'deck':
@@ -294,12 +307,18 @@ class _StudyScreenState extends State<StudyScreen> {
     );
     if (!mounted || reason == null) return;
     if (controller.state.current?.id != cardId) return;
-    _turning = Turning.on;
-    await _absorbRefusedSave(
-      reason == 'delete'
-          ? controller.hideCurrent(reason)
-          : controller.flag(reason),
-    );
+    if (reason == 'delete') return _takeOut(reason);
+    await _absorbRefusedSave(() async {
+      await controller.flag(reason);
+      if (mounted) setState(() => _folded.add(cardId));
+    }());
+  }
+
+  /// The card leaves the book: its page is drawn out, not turned over.
+  Future<void> _takeOut(String reason) {
+    _turning = Turning.lift;
+    _taken = true;
+    return _absorbRefusedSave(controller.hideCurrent(reason));
   }
 
   @override
@@ -333,9 +352,11 @@ class _StudyScreenState extends State<StudyScreen> {
           : _session(s, card, spread: spread, onRate: rate);
       final notice = controller.flagNotice;
       // Cards that arrive are simply there. Only a page he had can turn.
-      final turning = turn == 'loading' || _shown == 'loading'
+      final newDeck = _shown != null && s.deckFilter != _deck;
+      _deck = s.deckFilter;
+      final turning = turn == 'loading' || _shown == 'loading' || newDeck
           ? Turning.still
-          : card == null
+          : card == null && _turning != Turning.lift
           ? Turning.on
           : _turning;
       _shown = turn;
@@ -414,6 +435,7 @@ class _StudyScreenState extends State<StudyScreen> {
         card: card,
         showBack: s.showBack,
         spread: spread,
+        folded: _folded.contains(card.id),
         beside: _beside == null
             ? null
             : PrimerContent(
@@ -542,9 +564,11 @@ class _Spread extends StatelessWidget {
     if (!spread) {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
+        // Drawn from the foot up, so a page turning over passes above the key.
+        verticalDirection: VerticalDirection.up,
         children: [
-          Expanded(child: page),
           foot,
+          Expanded(child: page),
         ],
       );
     }
@@ -554,13 +578,14 @@ class _Spread extends StatelessWidget {
         if (fold) const Center(child: FoldLine()),
         Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
+          verticalDirection: VerticalDirection.up,
           children: [
-            Expanded(child: page),
             FractionallySizedBox(
               alignment: Alignment.centerRight,
               widthFactor: .5,
               child: foot,
             ),
+            Expanded(child: page),
           ],
         ),
       ],
@@ -575,6 +600,7 @@ class _CardPage extends StatelessWidget {
     required this.card,
     required this.showBack,
     required this.spread,
+    this.folded = false,
     this.beside,
     this.readingAction,
   });
@@ -582,11 +608,17 @@ class _CardPage extends StatelessWidget {
   final ReviewCard card;
   final bool showBack;
   final bool spread;
+
+  /// Whether he marked it as wrong.
+  final bool folded;
   final Widget? beside;
   final Widget? readingAction;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) =>
+      DogEar(folded: folded, child: _page(context));
+
+  Widget _page(BuildContext context) {
     final palette = context.palette;
     final margin = BookLayout.margin(context);
     final sink = BookLayout.sink(context);

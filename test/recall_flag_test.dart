@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:fsrs/fsrs.dart' show Rating;
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:health_anki_flutter/core/widgets/book/dog_ear.dart';
 import 'package:health_anki_flutter/features/review/application/fsrs_engine.dart';
 import 'package:health_anki_flutter/features/review/application/review_controller.dart';
 import 'package:health_anki_flutter/features/review/data/local_review_store.dart';
@@ -593,6 +594,7 @@ void main() {
       // Sheet dismissed, confirmation shown, flag queued, review untouched.
       expect(find.text('It’s confusing'), findsNothing);
       expect(find.text('Flagged for the weekly review'), findsOneWidget);
+      expect(tester.widget<DogEar>(find.byType(DogEar)).folded, isTrue);
       expect(find.byType(SnackBar), findsNothing);
       final flags = await store.flagOutbox();
       expect(flags.single['reason'], 'confusing');
