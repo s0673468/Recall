@@ -157,7 +157,9 @@ void main() {
       api.ownerAGate?.complete();
       await tester.tap(placeWord('Read'));
       await tester.pumpAndSettle();
-      expect(find.text('Account B primer'), findsNothing);
+      // Read lies open at a page of the new account, never at one of the old.
+      expect(find.text('Account B primer'), findsOneWidget);
+      expect(find.textContaining('Account A'), findsNothing);
       await tester.enterText(
         find.byKey(const Key('recall_primer_search')),
         'Account',

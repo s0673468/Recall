@@ -19,6 +19,7 @@ import '../../data/recall_api.dart';
 import '../../domain/concept_attribution.dart';
 import '../../data/models.dart' show ReviewCard;
 import '../../domain/stats_models.dart';
+import '../../domain/study_day.dart';
 import 'card_page_screen.dart';
 import 'primer_screen.dart';
 
@@ -139,8 +140,13 @@ class ReadScreenState extends State<ReadScreen> {
   Future<void> _readMissed() async =>
       _missed = await widget.store.remediationQueue();
 
+  /// The old list is out of date. A search on screen needs the new one now, not
+  /// at the next letter.
   void _onCardsSaved() {
-    if (_cards != null) setState(() => _cards = null);
+    if (_cards == null) return;
+    setState(() {
+      _cards = _searching ? (_loadCards()..ignore()) : null;
+    });
   }
 
   /// Cards are read from this device only once a search needs them.
@@ -213,17 +219,43 @@ class ReadScreenState extends State<ReadScreen> {
     } catch (_) {}
   }
 
-  Future<void> _openPage(ConceptPage page, List<ConceptNodeInfo> nodes) async {
+  Future<void> _openPage(ConceptPage page, _ReadData data) async {
     // Otherwise the keyboard is back over the list when the page closes.
     _queryFocus.unfocus();
+    await Navigator.of(context).push(_route(page, data));
+  }
+
+  /// An explainer ends with the way to the next one, which takes its place, so
+  /// Back always leads here.
+  Route<void> _route(ConceptPage page, _ReadData data) {
     unawaited(widget.store.primerOpened(page.nodeId));
-    await Navigator.of(context).push(
-      buildRecallPageRoute<void>(
-        nativeIos: recallRunsAsNativeIos(),
-        builder: (_) =>
-            PrimerScreen(page: page, conceptNodes: nodes, tryIt: true),
+    final next = _after(page, data);
+    return buildRecallPageRoute<void>(
+      nativeIos: recallRunsAsNativeIos(),
+      builder: (_) => PrimerScreen(
+        page: page,
+        conceptNodes: data.conceptNodes,
+        tryIt: true,
+        next: next == null
+            ? null
+            : (
+                title: next.title,
+                open: (context) => unawaited(
+                  Navigator.of(context).pushReplacement(_route(next, data)),
+                ),
+              ),
       ),
     );
+  }
+
+  /// The one below it in the contents, or null at the very end.
+  static ConceptPage? _after(ConceptPage page, _ReadData data) {
+    final all = [
+      for (final chapter in _chapters(data.conceptPages, data.conceptNodes))
+        ...chapter.pages,
+    ];
+    final at = all.indexWhere((other) => other.nodeId == page.nodeId);
+    return at < 0 || at + 1 >= all.length ? null : all[at + 1];
   }
 
   void _openCard(CardSearchHit hit) {
@@ -298,25 +330,47 @@ class ReadScreenState extends State<ReadScreen> {
         .where((page) => !reread.contains(page))
         .take(ReadScreen.recentLimit - reread.length)
         .toList();
-    final chats = ConceptAttribution.recentChatPages(
-      conceptPages: data.conceptPages,
-      now: now,
+    final chats =
+        ConceptAttribution.recentChatPages(
+              conceptPages: data.conceptPages,
+              now: now,
+            )
+            .where((page) => !reread.contains(page) && !lately.contains(page))
+            .toList();
+    final groups = [
+      ('Reread', reread),
+      ('Lately', lately),
+      ('From your chats', chats),
+    ].where((group) => group.$2.isNotEmpty).toList();
+    // The page lies open at the first of them, or at another one every day.
+    final all = data.conceptPages;
+    final open = groups.isNotEmpty
+        ? groups.first.$2.first
+        : all.isEmpty
+        ? null
+        : all[StudyDay.start(now).difference(DateTime.utc(2026)).inDays %
+              all.length];
+    Widget opening(ConceptPage page) => _OpenPage(
+      key: ValueKey('recall_primer_row_${page.nodeId}'),
+      page: page,
+      onTap: () => unawaited(_openPage(page, data)),
     );
     return [
-      for (final (label, pages) in [
-        ('Reread', reread),
-        ('Lately', lately),
-        ('From your chats', chats),
-      ])
-        if (pages.isNotEmpty) ...[
-          BookLabel(label, top: 28),
-          for (final page in pages)
+      if (groups.isEmpty && open != null) opening(open),
+      for (final (label, pages) in groups) ...[
+        BookLabel(label, top: 36),
+        for (final page in pages)
+          if (page == open)
+            opening(page)
+          else
             BookEntry(
               key: ValueKey('recall_primer_row_${page.nodeId}'),
               title: page.title,
-              onTap: () => unawaited(_openPage(page, data.conceptNodes)),
+              book: true,
+              line: false,
+              onTap: () => unawaited(_openPage(page, data)),
             ),
-        ],
+      ],
     ];
   }
 
@@ -410,7 +464,7 @@ class ReadScreenState extends State<ReadScreen> {
       ],
     ];
     return [
-      SliverToBoxAdapter(child: BookLabel('Contents', top: spread ? 0 : 28)),
+      SliverToBoxAdapter(child: BookLabel('Contents', top: spread ? 0 : 36)),
       SliverList.builder(
         key: const Key('recall_read_library'),
         itemCount: lines.length,
@@ -421,7 +475,9 @@ class ReadScreenState extends State<ReadScreen> {
               key: ValueKey('recall_contents_${page.nodeId}'),
               title: page.title,
               indent: 24,
-              onTap: () => unawaited(_openPage(page, data.conceptNodes)),
+              book: true,
+              line: false,
+              onTap: () => unawaited(_openPage(page, data)),
             );
           }
           final open = _open.contains(chapter);
@@ -429,6 +485,8 @@ class ReadScreenState extends State<ReadScreen> {
             key: ValueKey('recall_chapter_$chapter'),
             title: chapter,
             strong: open,
+            book: true,
+            line: false,
             expanded: open,
             onTap: () => setState(
               () => open ? _open.remove(chapter) : _open.add(chapter),
@@ -471,7 +529,9 @@ class ReadScreenState extends State<ReadScreen> {
           itemBuilder: (context, index) => BookEntry(
             key: ValueKey('recall_primer_row_${pages[index].nodeId}'),
             title: pages[index].title,
-            onTap: () => unawaited(_openPage(pages[index], data.conceptNodes)),
+            book: true,
+            line: false,
+            onTap: () => unawaited(_openPage(pages[index], data)),
           ),
         ),
       ],
@@ -516,6 +576,8 @@ class ReadScreenState extends State<ReadScreen> {
                     title: hit.front.isEmpty ? 'Card' : hit.front,
                     note: hit.match == hit.front ? null : hit.match,
                     maxLines: 2,
+                    book: true,
+                    line: false,
                     onTap: () => _openCard(hit),
                   );
                 },
@@ -526,6 +588,31 @@ class ReadScreenState extends State<ReadScreen> {
       ),
     ];
   }
+}
+
+/// The explainer he most likely wants, lying open: its picture, its title and
+/// the line it starts with. Touching it anywhere goes on reading.
+class _OpenPage extends StatelessWidget {
+  const _OpenPage({super.key, required this.page, required this.onTap});
+
+  final ConceptPage page;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    button: true,
+    label: page.title,
+    onTap: onTap,
+    excludeSemantics: true,
+    child: GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.only(top: 16, bottom: 8),
+        child: PrimerOpening(page: page),
+      ),
+    ),
+  );
 }
 
 class _Problem extends StatelessWidget {

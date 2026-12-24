@@ -16,6 +16,9 @@ import '../../domain/stats_models.dart';
 import '../widgets/card_face.dart';
 import '../widgets/try_it.dart';
 
+/// An explainer to go on with.
+typedef NextPage = ({String title, void Function(BuildContext context) open});
+
 /// One explainer, on its own page. Its title moves up beside the arrow once
 /// the large one has scrolled away. Opened from a card, the way back to it
 /// waits at the end, where the main button always is.
@@ -30,12 +33,16 @@ class PrimerScreen extends StatefulWidget {
   /// the way back to that card is all he needs.
   final bool tryIt;
 
+  /// The one after it in the contents, for reading on.
+  final NextPage? next;
+
   const PrimerScreen({
     super.key,
     required this.page,
     required this.conceptNodes,
     this.fromCard = false,
     this.tryIt = false,
+    this.next,
   });
 
   @override
@@ -85,6 +92,7 @@ class _PrimerScreenState extends State<PrimerScreen> {
                   conceptNodes: widget.conceptNodes,
                   foot: foot,
                   tryIt: widget.tryIt,
+                  next: widget.next,
                 ),
               ),
             ),
@@ -132,6 +140,7 @@ class PrimerContent extends StatelessWidget {
   /// Height kept free at the end for a key that floats over the page.
   final double foot;
   final bool tryIt;
+  final NextPage? next;
 
   const PrimerContent({
     super.key,
@@ -142,6 +151,7 @@ class PrimerContent extends StatelessWidget {
     this.onClose,
     this.foot = 0,
     this.tryIt = false,
+    this.next,
   });
 
   // Parser caches validate the body text as well as this stable identity, so
@@ -198,10 +208,7 @@ class PrimerContent extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Expanded(
-            child: Semantics(
-              header: true,
-              child: Text(page.title, style: RecallType.title(palette)),
-            ),
+            child: Semantics(header: true, child: PrimerTitle(page.title)),
           ),
           if (onClose != null)
             Transform.translate(
@@ -273,6 +280,18 @@ class PrimerContent extends StatelessWidget {
           node: page.nodeId,
         ),
       ],
+      if (next case final next?) ...[
+        const SizedBox(height: 40),
+        BookEntry(
+          key: const Key('recall_primer_next'),
+          title: next.title,
+          semanticsLabel: 'Next: ${next.title}',
+          above: 'Next',
+          book: true,
+          line: false,
+          onTap: () => next.open(context),
+        ),
+      ],
     ];
     final view = MediaQuery.viewPaddingOf(context);
     final pad = facing
@@ -310,6 +329,84 @@ class PrimerContent extends StatelessWidget {
       ),
     );
   }
+}
+
+/// How an explainer begins: its picture, its title and its first line.
+class PrimerOpening extends StatelessWidget {
+  const PrimerOpening({super.key, required this.page});
+
+  final ConceptPage page;
+
+  /// Longer than this it is no opening line but the text itself.
+  static const _short = 260;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    final blocks = layoutPrimerBody(
+      page.bodyHtml,
+      page.extraFigures,
+      sections: true,
+    );
+    final first = blocks.whereType<PrimerTextBlock>().firstOrNull;
+    final figure =
+        page.figureSvg ??
+        blocks.whereType<PrimerFigureBlock>().firstOrNull?.figure.svg;
+    final line = first == null
+        ? ''
+        : splitTopLevelParagraphs(first.html).first.trim();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (figure != null) ...[
+          AspectRatio(
+            aspectRatio: _figureRatio(tightFigure(figure)),
+            child: SvgPicture.string(
+              tightFigure(figure),
+              errorBuilder: (_, _, _) => const SizedBox.shrink(),
+            ),
+          ),
+          const SizedBox(height: 24),
+        ],
+        PrimerTitle(page.title),
+        if (line.isNotEmpty && line.length <= _short) ...[
+          const SizedBox(height: 12),
+          CardFace(
+            html: line,
+            hasLatex: true,
+            revealCloze: true,
+            selectable: false,
+            textAlign: TextAlign.start,
+            style: RecallType.note(palette),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+/// An explainer's name. With large text a long word is set smaller rather than
+/// broken in two.
+class PrimerTitle extends StatelessWidget {
+  const PrimerTitle(this.text, {super.key});
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, room) {
+      final style = RecallType.title(context.palette);
+      final painter = TextPainter(
+        text: TextSpan(text: text, style: style),
+        textDirection: Directionality.of(context),
+        textScaler: MediaQuery.textScalerOf(context),
+      )..layout();
+      final longest = painter.minIntrinsicWidth;
+      painter.dispose();
+      final fit = longest > room.maxWidth ? room.maxWidth / longest * .98 : 1.0;
+      return Text(text, style: style.copyWith(fontSize: style.fontSize! * fit));
+    },
+  );
 }
 
 final _viewBox = RegExp(

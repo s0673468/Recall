@@ -114,7 +114,22 @@ Future<void> exerciseRecallMainPaths(WidgetTester tester) async {
   await tester.pumpAndSettle();
   final search = find.byKey(const Key('recall_primer_search'));
   expect(search, findsOneWidget);
-  expect(find.text('Contents'), findsOneWidget);
+  final reading = find
+      .descendant(
+        of: find.byType(ReadScreen),
+        matching: find.byWidgetPredicate(
+          (widget) =>
+              widget is Scrollable &&
+              widget.axisDirection == AxisDirection.down,
+        ),
+      )
+      .first;
+  await tester.scrollUntilVisible(
+    find.text('Contents'),
+    200,
+    scrollable: reading,
+  );
+  await tester.scrollUntilVisible(search, -200, scrollable: reading);
   await tester.enterText(search, 'concept 72');
   await tester.pumpAndSettle();
   expect(

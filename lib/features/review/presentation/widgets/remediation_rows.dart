@@ -98,6 +98,8 @@ class _RemediationSectionState extends State<RemediationSection> {
             BookEntry(
               key: ValueKey('recall_reread_row_${page.nodeId}'),
               title: page.title,
+              book: true,
+              line: false,
               onTap: () => unawaited(_openPrimer(context, data, page)),
             ),
         ],

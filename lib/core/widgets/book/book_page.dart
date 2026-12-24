@@ -214,6 +214,7 @@ class BookEntry extends StatelessWidget {
     required this.title,
     required this.onTap,
     this.note,
+    this.above,
     this.indent = 0,
     this.strong = false,
     this.quiet = false,
@@ -222,16 +223,23 @@ class BookEntry extends StatelessWidget {
     this.semanticsLabel,
     this.maxLines,
     this.line = true,
+    this.book = false,
   });
 
   final String title;
   final VoidCallback? onTap;
+
+  /// The title of something to read, set in the book's own face.
+  final bool book;
 
   /// Whether the hairline that parts it from the next one shows.
   final bool line;
 
   /// A second, softer line.
   final String? note;
+
+  /// A quiet word over the title that says what it is.
+  final String? above;
   final double indent;
   final bool strong;
 
@@ -245,7 +253,8 @@ class BookEntry extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
-    final style = RecallType.say(quiet ? palette.soft : palette.ink);
+    final color = quiet ? palette.soft : palette.ink;
+    final style = book ? RecallType.entry(color) : RecallType.say(color);
     return Semantics(
       button: true,
       selected: selected,
@@ -275,6 +284,14 @@ class BookEntry extends StatelessWidget {
                       mainAxisSize: MainAxisSize.min,
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
+                        if (above case final above?)
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 4),
+                            child: Text(
+                              above,
+                              style: RecallType.second(palette.quiet),
+                            ),
+                          ),
                         Text(
                           title,
                           maxLines: maxLines,

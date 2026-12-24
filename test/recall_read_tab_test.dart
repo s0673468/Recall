@@ -286,6 +286,36 @@ void main() {
       expect(find.text('From your chats'), findsNWidgets(2)); // and a chapter
     });
 
+    testWidgets('a chat topic he just had is there once', (tester) async {
+      final api = library(extra: [page(chat, at: now.toUtc())])
+        ..reviewLog = [ReviewLogEntry(guid: 'g1', at: now, rating: 3)]
+        ..noteTags = {'g1': 'node::${chat.nodeId}'};
+      await open(tester, api);
+      expect(row(chat), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('an explainer leads to the next, and Back to the list', (
+      tester,
+    ) async {
+      await open(tester, library(), reread: [attention.nodeId]);
+      await tester.tap(row(attention));
+      await tester.pumpAndSettle();
+      final next = find.byKey(const Key('recall_primer_next'));
+      await tester.ensureVisible(next);
+      await tester.pumpAndSettle();
+      await tester.tap(next);
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<PrimerScreen>(find.byType(PrimerScreen)).page.nodeId,
+        vectors.nodeId,
+      );
+      await tester.tap(find.byKey(const Key('recall_page_back')));
+      await tester.pumpAndSettle();
+      expect(find.byType(PrimerScreen), findsNothing);
+      expect(search, findsOneWidget);
+    });
+
     testWidgets('beside the card, an explainer reopens where he stopped', (
       tester,
     ) async {
@@ -389,6 +419,51 @@ void main() {
       await type(tester, 'steady');
       expect(hit, findsNothing);
       expect(find.text('Nothing with those words.'), findsOneWidget);
+    });
+
+    testWidgets('a search on screen outlives a refresh of the cards', (
+      tester,
+    ) async {
+      SharedPreferences.setMockInitialValues({});
+      final api = library()
+        ..user = testUser('first')
+        ..queue.add(
+          testCard(id: 9, front: 'Why divide by √d?', back: 'Steady scores'),
+        );
+      final controller = ReviewController(
+        api: api,
+        engine: FsrsEngine(),
+        store: LocalReviewStore(),
+      );
+      addTearDown(controller.dispose);
+      await controller.store.activateOwner('first');
+      await controller.load();
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildRecallTheme(RecallPalette.night),
+          home: Scaffold(
+            body: ReadScreen(
+              api: api,
+              store: controller.store,
+              controller: controller,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await type(tester, 'fresh');
+      expect(find.text('Nothing with those words.'), findsOneWidget);
+
+      // The new card is found without touching a letter.
+      api.queue.add(testCard(id: 10, front: 'Fresh?', back: 'Yes'));
+      await controller.refresh();
+      for (var i = 0; i < 20; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 10)),
+        );
+        await tester.pump();
+      }
+      expect(find.byKey(const ValueKey('recall_card_hit_10')), findsOneWidget);
     });
 
     testWidgets('cards that can’t be read are not called missing', (
