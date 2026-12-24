@@ -192,14 +192,30 @@ The Android study flow keeps the last three ratings undoable in its durable
 local outbox. Older ratings sync while study continues; after a one-minute
 pause, the remaining ratings sync too. Foreground, reconnect and background
 sync respect this correction window. Reload, Keep going and sign-out explicitly
-drain the outbox before leaving the session. The Undo control remains visible
-and disables when no action can be reverted; sync never replaces the daily
-completed count with a temporary message.
+drain the outbox before leaving the session. A same-deck refresh waits for a rating or Undo
+already in progress. The saved queue keeps a returned question first when
+Undo overlaps the refresh. A later refresh respects the server’s current exclusions
+and retry dates. If the first queue after delivery repeats the same question
+with its old schedule, Recall uses the just-saved rating to prevent a second
+answer. A newer schedule or changed question takes precedence.
+A hide or deletion mark can be withdrawn until the next rating or mark,
+even after delivery. Its withdrawal is queued locally before the card returns.
+An offline restart applies pending marks and withdrawals over the hidden list.
 
 Undo removes only a never-attempted local rating and restores its session
-progress. Once transport starts, a lost response may still represent a committed
-review, so that rating cannot be undone. Undo history is session-only; pending
-ratings survive a restart and replay using their original event identities.
+progress. The question returns first unless another mark still hides it or
+a different deck is open. In those cases Recall confirms the Undo in a line.
+If the queue cannot be saved normally, Recall tries an account-specific
+recovery copy. If both full writes fail, Recall checks whether the earlier
+card is already safe or saves just the changes against the existing queue.
+The rating stays available to retry if recovery fails. The saved count records
+which queued reviews it already includes. If only ratings can be saved, an
+offline restart still subtracts each outstanding reduction once. A refresh
+that overlaps delivery keeps the local count until the next clean read.
+Once transport starts, a lost response may
+still represent a committed review, so that rating cannot be undone.
+Undo history is session-only. Pending ratings survive a restart and
+replay using their original event identities.
 The controller's noninteractive default retains immediate delivery; the Android
 composition root supplies the correction window explicitly.
 

@@ -175,8 +175,11 @@ void main() {
 
       expect(controller.state.current?.id, 1);
       expect(controller.canUndo, isFalse);
-      expect(await store.flagOutbox(), isEmpty);
+      expect((await store.flagOutbox()).single['op'], 'dismiss');
       expect(await store.hiddenCardIds(), isEmpty);
+      await controller.syncPending();
+      expect(await store.flagOutbox(), isEmpty);
+      expect(api.flagged, isEmpty);
     });
 
     test('undo dismisses a hide flag that already synced', () async {
@@ -190,8 +193,9 @@ void main() {
 
       await controller.undo();
 
-      expect(api.dismissedFlags, [clientId]);
       expect(controller.state.current?.id, 1);
+      await controller.syncPending();
+      expect(api.dismissedFlags, [clientId]);
       await controller.refresh();
       expect(controller.state.queue.map((c) => c.id), [1, 2]);
     });
@@ -236,9 +240,10 @@ void main() {
 
       await controller.undo();
 
+      expect(controller.state.current?.id, 1);
+      await controller.syncPending();
       expect(api.dismissedFlags, [clientId]);
       expect(await store.flagOutbox(), isEmpty);
-      expect(controller.state.current?.id, 1);
     });
 
     test('hidden cards are excluded before the queue fetch limits', () async {
