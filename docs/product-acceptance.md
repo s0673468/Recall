@@ -61,10 +61,12 @@ are places; everything else is a page opened over them.
 | Explainer | A row in Read or Stats, or "Read: …" under an answer | Opens one explainer; back returns to its source without changing review state. Opened from an answer, its end offers "Back to the card". Opened from Read, its end names the next one in the contents, which takes its place, so back still leads to Read. Figures fit the width; tapping one opens it large with pinch-zoom. | Missing SVG; long title or body; unsupported markup. |
 | System back | Android back gesture, Escape on a laptop | From Read or Stats, first back selects Study. From a page, back closes that page. On two pages, back first puts the facing explainer away. | Back during a page turn; repeated back. |
 
-The words Study, Read and Stats run along the bottom of one page and down the
-left side of two. Two pages show from 680 logical pixels, on every platform,
-unless large text leaves too little room for both. Resizing or folding keeps the
-card, whether its answer shows, the place, the search and the scroll.
+The words Study, Read and Stats run along the bottom of a phone, folded and
+unfolded, both ways up. They stand at the left in a window 1000 logical pixels
+wide or more, and on a phone lying down (under 500 high). Two pages show only
+from 1000, unless large text leaves too little room for both. Resizing or
+folding keeps the card, whether its answer shows, the place, the search and the
+line he was reading.
 
 On two pages the question lies left and its answer, or the explainer about it,
 right. Keyboard input in a search field never triggers the Study keys.
@@ -85,7 +87,7 @@ parity; see [the website contract](../WEB_SETUP.md).
 | Again, Hard, Good, Easy | Only the four words, never an interval. Keys 1–4 select the matching rating once the answer is on screen. One visible card records at most one rating, and a press meant for the key that was there before does nothing. | Double tap or key press; keyboard input before reveal; reduced motion; offline outbox; last card; sync failure; rating while undo runs. |
 | Undo | Takes back the latest rating or mark, restores the count and shows the question first. Confirms an Undo in another deck. Explains a late or failed attempt and allows retry after a refused save. | Refresh during Undo; offline restart after each write; last card; offline pending review; the end page; second tap; U and Ctrl+Z; mid page turn. |
 | "…" | Like this card, Hide it until Sunday (once the answer shows), Something's wrong with it, Choose a deck, Refresh, Settings. An action always applies to the card it was opened on. | Card changes under an open sheet; short window; 2x text. |
-| Something's wrong with it | Asks what is wrong without advancing the card. Each reason enqueues exactly once and confirms in one line. | Cancel; offline queue; flag sync failure; repeated open. |
+| Something's wrong with it | Asks what is wrong without advancing the card. Each reason enqueues exactly once, confirms in one line and folds the card's corner until the app restarts. | Cancel; offline queue; flag sync failure; repeated open. |
 | Catch-up | Above 60 due cards or twice the recent daily average, whichever is higher, "…" offers "Start catch-up": 20 a day, oldest due first, then lowest recall probability. "Review all due cards" ends it. A selected deck with at most 20 due cards shows them all, and those count toward the shared plan. The page itself never mentions a backlog. | Large backlog; persisted plan; daily cap; next-day reset; restart. |
 | End of the session | "Done for today.", or "Enough for today." when a catch-up day is finished. No number. Up to three explainers worth rereading. The day's own drawing fills the room that is left; it draws itself once a day, is still with reduced motion, and is absent on low windows. "Keep going" pulls more; once nothing is left it becomes "Refresh". | Empty ahead queue; offline; repeated exhaustion; zero cards; undo from here. |
 | Load error | Says so in words with "Try again", without clearing the owner-scoped snapshot or outboxes. | First launch offline; corrupt cache; restored snapshot. |
@@ -128,11 +130,11 @@ timestamp/id or guid cursor.
 
 | Feature or control | Acceptance criteria | Finite risk cases |
 |---|---|---|
-| Remember N of every 100 cards | Saves only when the drag ends. "How your schedule works" gives the reviews a day this takes, from current stability of automatic review cards, and nothing without usable data. | Minimum; maximum; interrupted drag; offline save. |
-| New cards a day | Changes one step, clamps from 0 through 999, persists the latest value, and has distinct spoken labels. | Rapid taps; both bounds; cloud failure; restart. |
+| Remember N of 100 cards | Saves only when the drag ends. The line under the slider gives the reviews a day this takes and follows the drag, from current stability of automatic review cards, and nothing without usable data. | Minimum; maximum; interrupted drag; offline save. |
+| New cards a day | Changes one step, or runs while held and saves on release. Clamps from 0 through 999, persists the latest value, and has distinct spoken labels. | Rapid taps; both bounds; cloud failure; restart. |
 | Oldest, Newest, Random | Mutually exclusive; affects the next queue load. | Change during a session; restart; offline pending value. |
 | Remind me to study | Appears only in the phone apps. Requests permission when enabling; schedules only when due work is known and nothing was studied today; disabling cancels it. After a refusal it offers the phone's own settings. | Denied permission; unknown activity; zero due; account switch; missing settings activity. |
-| Reminder time | Opens the system's time picker and reschedules. Cancel changes nothing. | 00:00; 23:59; disabled state; day boundary. |
+| Reminder time | Opens two wheels, hour and minutes; Set reschedules. Putting the sheet away changes nothing. | 00:00; 23:59; disabled state; day boundary. |
 | New cards by deck | One step for one deck only; "Same as the rest" removes it. | 32 decks; 0; 999; long or duplicate names; offline save. |
 | Sign out | Asks once. Signs out only after the review and flag outboxes are empty, and says so when it can't. | Pending writes; sync failure; external sign-out; next account. |
 

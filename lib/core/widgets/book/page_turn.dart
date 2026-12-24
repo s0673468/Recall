@@ -39,6 +39,7 @@ class PageTurn extends StatefulWidget {
     required this.child,
     this.turning = Turning.on,
     this.facing = false,
+    this.wait = Duration.zero,
   });
 
   /// A new key turns the page. The same key only updates it.
@@ -49,6 +50,9 @@ class PageTurn extends StatefulWidget {
   /// Whether [child] is two pages side by side. The sheet then turns over the
   /// fold between them, with the next page on its back.
   final bool facing;
+
+  /// How long the page lies there first, for a menu to get out of the way.
+  final Duration wait;
 
   static const duration = Duration(milliseconds: 440);
 
@@ -87,7 +91,11 @@ class _PageTurnState extends State<PageTurn>
       scale: _scale,
       turning: widget.turning,
       facing: widget.facing && old.facing,
+      hold:
+          widget.wait.inMicroseconds /
+          (widget.wait + PageTurn.duration).inMicroseconds,
     );
+    _motion.duration = widget.wait + PageTurn.duration;
     _motion.forward(from: 0);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted && pictures == _pictures) pictures.after = _photograph();
@@ -126,25 +134,28 @@ class _PageTurnState extends State<PageTurn>
   }
 
   @override
-  Widget build(BuildContext context) => ClipRect(
-    child: Stack(
-      fit: StackFit.expand,
-      children: [
-        RepaintBoundary(
+  Widget build(BuildContext context) => Stack(
+    fit: StackFit.expand,
+    // A sheet on its way over is nearer to the eye than the page, so it reaches
+    // a little past it, over the name above and the key below.
+    clipBehavior: Clip.none,
+    children: [
+      ClipRect(
+        child: RepaintBoundary(
           key: _paper,
           child: ColoredBox(
             color: context.palette.page,
             child: KeyedSubtree(key: ValueKey(_page), child: widget.child),
           ),
         ),
-        if (_pictures case final pictures?)
-          Positioned.fill(
-            child: IgnorePointer(
-              child: CustomPaint(painter: _TurnPainter(pictures, _motion)),
-            ),
+      ),
+      if (_pictures case final pictures?)
+        Positioned.fill(
+          child: IgnorePointer(
+            child: CustomPaint(painter: _TurnPainter(pictures, _motion)),
           ),
-      ],
-    ),
+        ),
+    ],
   );
 }
 
@@ -154,12 +165,16 @@ class _Pictures {
     required this.scale,
     required this.turning,
     required this.facing,
+    required this.hold,
   });
 
   final ui.Image before;
   final double scale;
   final Turning turning;
   final bool facing;
+
+  /// The part of the motion in which nothing moves yet.
+  final double hold;
 
   /// There from the second frame on; until then nothing of it is in sight.
   ui.Image? after;
@@ -180,12 +195,17 @@ class _TurnPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final _Pictures(:before, :after, :scale, :turning, :facing) = pictures;
-    final t = PageTurn.curve.transform(motion.value);
+    final t = Interval(
+      pictures.hold,
+      1,
+      curve: PageTurn.curve,
+    ).transform(motion.value);
     final all = Offset.zero & size;
     void still(Rect part) => drawPart(canvas, before, part, part, scale);
 
     if (turning == Turning.lay || turning == Turning.lift) {
       final sheet = turning == Turning.lay ? after : before;
+      canvas.clipRect(all);
       if (turning == Turning.lay) still(all);
       if (sheet == null) return;
       _slide(canvas, all, sheet, turning == Turning.lay ? 1 - t : t);

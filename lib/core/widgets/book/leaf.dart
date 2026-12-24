@@ -70,6 +70,7 @@ class Leaf {
     // Along every row: the farthest the sheet reaches, and its free edge.
     final reach = Float32List(_rows + 1), reachUp = Float32List(_rows + 1);
     final free = Float32List(_rows + 1), freeUp = Float32List(_rows + 1);
+    final reachAt = Float32List(_rows + 1), freeAt = Float32List(_rows + 1);
 
     for (var row = 0; row <= _rows; row++) {
       final v = row / _rows;
@@ -116,10 +117,12 @@ class Leaf {
           far = outward;
           reach[row] = px;
           reachUp[row] = z;
+          reachAt[row] = py;
         }
         if (column == _columns) {
           free[row] = px;
           freeUp[row] = z;
+          freeAt[row] = py;
         }
       }
     }
@@ -165,7 +168,15 @@ class Leaf {
     final plain = Paint()..color = const Color(0xFFFFFFFF);
 
     // On the page it uncovers.
-    _shadow(canvas, reach, reachUp, away: !toRight, strength: .62, spread: .55);
+    _shadow(
+      canvas,
+      reach,
+      reachAt,
+      reachUp,
+      away: !toRight,
+      strength: .62,
+      spread: .55,
+    );
     sheet(fronts, frontShade, picture(front), frontTexture);
     sheet(
       fronts,
@@ -175,7 +186,15 @@ class Leaf {
         ..blendMode = BlendMode.plus,
     );
     // On the part of itself, or the page, that it is about to cover.
-    _shadow(canvas, free, freeUp, away: toRight, strength: .5, spread: .45);
+    _shadow(
+      canvas,
+      free,
+      freeAt,
+      freeUp,
+      away: toRight,
+      strength: .5,
+      spread: .45,
+    );
     if (back case final back?) {
       sheet(backs, backShade, picture(back), backTexture);
       sheet(
@@ -209,36 +228,52 @@ class Leaf {
     drawPart(canvas, front, area, area, scale);
   }
 
-  /// Shade that falls from a raised edge, softer and wider the higher it is.
+  /// Shade that falls from a raised edge, softer and wider the higher it is. It
+  /// goes round both corners of the sheet instead of stopping there.
   void _shadow(
     Canvas canvas,
     Float32List x,
+    Float32List y,
     Float32List up, {
     required bool away,
     required double strength,
     required double spread,
   }) {
-    final at = Float32List((_rows + 1) * 4);
-    final colors = Int32List((_rows + 1) * 2);
+    double soft(int row) => 10 + up[row] * spread;
+    int deep(int row) =>
+        (strength * (up[row] / 36).clamp(0.0, 1.0) * 255).round() << 24;
+    final at = <double>[];
+    final colors = <int>[];
     final indices = <int>[];
+    final side = away ? 1 : -1;
     for (var row = 0; row <= _rows; row++) {
-      final y = page.height * row / _rows;
-      final wide = (10 + up[row] * spread) * (away ? 1 : -1);
-      final deep = strength * (up[row] / 36).clamp(0.0, 1.0);
-      at
-        ..[row * 4] = x[row]
-        ..[row * 4 + 1] = y
-        ..[row * 4 + 2] = x[row] + wide
-        ..[row * 4 + 3] = y;
-      colors[row * 2] = (deep * 255).round() << 24;
-      if (row == _rows) break;
-      final a = row * 2;
-      indices.addAll([a, a + 1, a + 2, a + 1, a + 3, a + 2]);
+      final a = colors.length;
+      at.addAll([x[row], y[row], x[row] + soft(row) * side, y[row]]);
+      colors.addAll([deep(row), 0]);
+      if (row < _rows) indices.addAll([a, a + 1, a + 2, a + 1, a + 3, a + 2]);
+    }
+    const steps = 10;
+    for (final row in const [0, _rows]) {
+      final corner = colors.length;
+      at.addAll([x[row], y[row]]);
+      colors.add(deep(row));
+      for (var step = 0; step <= steps; step++) {
+        final turn = math.pi * step / steps;
+        final out = soft(row) * (1 - .3 * math.sin(turn));
+        at.addAll([
+          x[row] + math.cos(turn) * out * side,
+          y[row] + math.sin(turn) * out * (row == 0 ? -1 : 1),
+        ]);
+        colors.add(0);
+        if (step > 0) {
+          indices.addAll([corner, corner + step, corner + step + 1]);
+        }
+      }
     }
     final vertices = ui.Vertices.raw(
       VertexMode.triangles,
-      at,
-      colors: colors,
+      Float32List.fromList(at),
+      colors: Int32List.fromList(colors),
       indices: Uint16List.fromList(indices),
     );
     canvas.drawVertices(

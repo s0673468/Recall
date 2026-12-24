@@ -144,7 +144,8 @@ Future<void> exerciseRecallMainPaths(WidgetTester tester) async {
   await tester.pumpAndSettle();
   await tester.tap(await findInStudyMenu(tester, 'Settings'));
   await tester.pumpAndSettle();
-  expect(find.textContaining('of every 100 cards'), findsOneWidget);
+  expect(find.text('Remember'), findsOneWidget);
+  expect(find.text('of 100 cards'), findsOneWidget);
   expect(find.text('New cards a day'), findsOneWidget);
   expect(find.text('Remind me to study'), findsOneWidget);
   final settingsScroll = find

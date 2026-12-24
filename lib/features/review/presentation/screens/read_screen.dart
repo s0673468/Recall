@@ -6,7 +6,7 @@ import 'package:flutter/material.dart';
 import '../../../../core/platform/recall_platform.dart';
 import '../../../../core/widgets/book/book_layout.dart';
 import '../../../../core/widgets/book/book_page.dart';
-import '../../../../core/widgets/book/book_link.dart';
+import '../../../../core/widgets/book/book_problem.dart';
 import '../../../../navigation/recall_page_route.dart';
 import '../../../../theme/recall_palette.dart';
 import '../../../../theme/recall_type.dart';
@@ -20,6 +20,7 @@ import '../../domain/concept_attribution.dart';
 import '../../data/models.dart' show ReviewCard;
 import '../../domain/stats_models.dart';
 import '../../domain/study_day.dart';
+import '../widgets/card_hit.dart';
 import 'card_page_screen.dart';
 import 'primer_screen.dart';
 
@@ -264,7 +265,12 @@ class ReadScreenState extends State<ReadScreen> {
     Navigator.of(context).push(
       buildRecallPageRoute<void>(
         nativeIos: recallRunsAsNativeIos(),
-        builder: (_) => CardPageScreen(card: hit.card),
+        builder: (_) => CardPageScreen(
+          card: hit.card,
+          deck: hit.deck.split(' › ').last,
+          api: widget.api,
+          store: widget.store,
+        ),
       ),
     );
   }
@@ -280,26 +286,44 @@ class ReadScreenState extends State<ReadScreen> {
         storageKey: 'recall_read',
         onRefresh: () => reload(refresh: true),
         top: 8,
-        left: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            BookField(
-              fieldKey: const Key('recall_primer_search'),
-              controller: _query,
-              focusNode: _queryFocus,
-              // One line, also with large text.
-              hint: MediaQuery.textScalerOf(context).scale(1) > 1.3
-                  ? 'Find'
-                  : 'Find a topic or a card',
-              semanticsLabel: 'Find a topic or a card',
-              clearable: true,
-              action: TextInputAction.search,
-            ),
-            if (data != null && !_searching) ..._now(data),
-          ],
+        left: BookWide(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              BookMeasure(
+                child: BookField(
+                  fieldKey: const Key('recall_primer_search'),
+                  controller: _query,
+                  focusNode: _queryFocus,
+                  // One line, also with large text.
+                  hint: MediaQuery.textScalerOf(context).scale(1) > 1.3
+                      ? 'Find'
+                      : 'Find a topic or a card',
+                  semanticsLabel: 'Find a topic or a card',
+                  clearable: true,
+                  action: TextInputAction.search,
+                ),
+              ),
+              if (data != null && !_searching) ..._now(data),
+            ],
+          ),
         ),
         right: failed
-            ? [SliverToBoxAdapter(child: _Problem(onRetry: _retry))]
+            ? [
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding: EdgeInsets.only(
+                      top: BookLayout.isSpread(context) ? 0 : 28,
+                    ),
+                    child: BookProblem(
+                      text: 'Couldn’t load the explainers.',
+                      offline: widget.controller?.state.offline ?? false,
+                      retryKey: const Key('recall_read_retry'),
+                      onRetry: _retry,
+                    ),
+                  ),
+                ),
+              ]
             : data == null
             ? [
                 SliverToBoxAdapter(
@@ -358,17 +382,19 @@ class ReadScreenState extends State<ReadScreen> {
     return [
       if (groups.isEmpty && open != null) opening(open),
       for (final (label, pages) in groups) ...[
-        BookLabel(label, top: 36),
+        BookMeasure(child: BookLabel(label, top: 36)),
         for (final page in pages)
           if (page == open)
             opening(page)
           else
-            BookEntry(
-              key: ValueKey('recall_primer_row_${page.nodeId}'),
-              title: page.title,
-              book: true,
-              line: false,
-              onTap: () => unawaited(_openPage(page, data)),
+            BookMeasure(
+              child: BookEntry(
+                key: ValueKey('recall_primer_row_${page.nodeId}'),
+                title: page.title,
+                book: true,
+                line: false,
+                onTap: () => unawaited(_openPage(page, data)),
+              ),
             ),
       ],
     ];
@@ -571,13 +597,10 @@ class ReadScreenState extends State<ReadScreen> {
                 itemCount: hits.length,
                 itemBuilder: (context, index) {
                   final hit = hits[index];
-                  return BookEntry(
+                  return CardHit(
                     key: ValueKey('recall_card_hit_${hit.card.id}'),
-                    title: hit.front.isEmpty ? 'Card' : hit.front,
-                    note: hit.match == hit.front ? null : hit.match,
-                    maxLines: 2,
-                    book: true,
-                    line: false,
+                    hit: hit,
+                    query: _query.text,
                     onTap: () => _openCard(hit),
                   );
                 },
@@ -611,35 +634,6 @@ class _OpenPage extends StatelessWidget {
         padding: const EdgeInsets.only(top: 16, bottom: 8),
         child: PrimerOpening(page: page),
       ),
-    ),
-  );
-}
-
-class _Problem extends StatelessWidget {
-  const _Problem({required this.onRetry});
-
-  final VoidCallback onRetry;
-
-  @override
-  Widget build(BuildContext context) => Padding(
-    padding: EdgeInsets.only(top: BookLayout.isSpread(context) ? 0 : 28),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Semantics(
-          liveRegion: true,
-          child: Text(
-            'Couldn’t load the explainers.',
-            style: RecallType.say(context.palette.soft),
-          ),
-        ),
-        const SizedBox(height: 4),
-        BookLink(
-          key: const Key('recall_read_retry'),
-          label: 'Try again',
-          onTap: onRetry,
-        ),
-      ],
     ),
   );
 }

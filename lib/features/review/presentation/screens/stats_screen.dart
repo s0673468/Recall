@@ -5,8 +5,8 @@ import 'package:house_style/house_style.dart';
 
 import '../../../../core/platform/recall_platform.dart';
 import '../../../../core/widgets/book/book_layout.dart';
-import '../../../../core/widgets/book/book_link.dart';
 import '../../../../core/widgets/book/book_page.dart';
+import '../../../../core/widgets/book/book_problem.dart';
 import '../../../../navigation/recall_page_route.dart';
 import '../../../../theme/recall_palette.dart';
 import '../../../../theme/recall_type.dart';
@@ -174,23 +174,11 @@ class StatsScreenState extends State<StatsScreen> {
           top: spread ? null : 16,
           onRefresh: () => reload(refresh: true),
           left: failed
-              ? Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Semantics(
-                      liveRegion: true,
-                      child: Text(
-                        'Couldn’t load your history.',
-                        style: HsType.section,
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    BookLink(
-                      key: const Key('recall_stats_retry'),
-                      label: 'Try again',
-                      onTap: () => unawaited(reload(refresh: true)),
-                    ),
-                  ],
+              ? BookProblem(
+                  text: 'Couldn’t load your history.',
+                  offline: widget.controller.state.offline,
+                  retryKey: const Key('recall_stats_retry'),
+                  onRetry: () => unawaited(reload(refresh: true)),
                 )
               : trend == null
               ? Semantics(label: 'Loading', child: const SizedBox(height: 1))
@@ -220,12 +208,15 @@ class StatsScreenState extends State<StatsScreen> {
                 ),
           right: [
             if (trend != null && trend.now.rate != null)
-              SliverToBoxAdapter(
-                child: Padding(
-                  padding: EdgeInsets.only(top: spread ? 0 : 32),
-                  child: MemoryChart(
-                    trend: trend,
-                    onLook: (week) => _looked.value = week,
+              BookWide(
+                child: SliverToBoxAdapter(
+                  child: Padding(
+                    padding: EdgeInsets.only(top: spread ? 0 : 32),
+                    child: MemoryChart(
+                      trend: trend,
+                      height: BookLayout.isRoomy(context) ? 280 : 220,
+                      onLook: (week) => _looked.value = week,
+                    ),
                   ),
                 ),
               ),

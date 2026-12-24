@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:house_style/house_style.dart';
 
+import '../core/widgets/book/paper_route.dart';
 import 'recall_palette.dart';
 import 'recall_type.dart';
 
@@ -12,6 +13,14 @@ const _object = RoundedRectangleBorder(
 ThemeData buildRecallTheme(RecallPalette p) {
   final base = buildHouseTheme();
   return base.copyWith(
+    pageTransitionsTheme: const PageTransitionsTheme(
+      builders: {
+        TargetPlatform.android: PaperPageTransitionsBuilder(),
+        TargetPlatform.linux: PaperPageTransitionsBuilder(),
+        TargetPlatform.macOS: PaperPageTransitionsBuilder(),
+        TargetPlatform.windows: PaperPageTransitionsBuilder(),
+      },
+    ),
     highlightColor: p.ink.withValues(alpha: .06),
     hoverColor: p.ink.withValues(alpha: .04),
     focusColor: p.ink.withValues(alpha: .08),
@@ -35,39 +44,6 @@ ThemeData buildRecallTheme(RecallPalette p) {
         HsMainButton.fromBottom + HsMainButton.height + HsSpace.grid,
       ),
       shape: _object,
-    ),
-    timePickerTheme: TimePickerThemeData(
-      // Without its own size the clock takes the family's largest type, which
-      // is for one number on a page and is cut off in here.
-      hourMinuteTextStyle: HsType.display,
-      // Whole at the largest text size too.
-      dayPeriodTextStyle: HsType.label,
-      dayPeriodColor: WidgetStateColor.resolveWith(
-        (states) => states.contains(WidgetState.selected)
-            ? p.liftDown
-            : Colors.transparent,
-      ),
-      dayPeriodTextColor: WidgetStateColor.resolveWith(
-        (states) => states.contains(WidgetState.selected) ? p.accent : p.soft,
-      ),
-      dayPeriodBorderSide: BorderSide(color: p.liftDown),
-      backgroundColor: p.lift,
-      dialBackgroundColor: p.liftDown,
-      dialHandColor: p.accent,
-      dialTextColor: WidgetStateColor.resolveWith(
-        (states) => states.contains(WidgetState.selected) ? p.onAccent : p.ink,
-      ),
-      hourMinuteColor: WidgetStateColor.resolveWith(
-        (states) =>
-            states.contains(WidgetState.selected) ? p.accent : p.liftDown,
-      ),
-      hourMinuteTextColor: WidgetStateColor.resolveWith(
-        (states) => states.contains(WidgetState.selected) ? p.onAccent : p.ink,
-      ),
-      shape: _object,
-      hourMinuteShape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.all(Radius.circular(HsRadius.word)),
-      ),
     ),
     textSelectionTheme: TextSelectionThemeData(
       cursorColor: p.ink,

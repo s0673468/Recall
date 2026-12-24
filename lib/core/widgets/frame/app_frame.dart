@@ -3,8 +3,9 @@ import 'package:house_style/house_style.dart';
 
 import '../book/book_layout.dart';
 
-/// The page with the family's words around it: along the bottom of one page,
-/// down the left side of two, with the name above them. [child] measures itself
+/// The page with the family's words around it: along the bottom on a phone,
+/// folded or unfolded, and down the left side of a laptop window or a phone
+/// lying down, with the name above them. [child] measures itself
 /// by the room that is left.
 class AppFrame extends StatelessWidget {
   const AppFrame({
@@ -24,9 +25,7 @@ class AppFrame extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final beside =
-        BookLayout.fitsSpread(context) ||
-        MediaQuery.sizeOf(context).width >= HsLayout.sideFrom;
+    final beside = HouseRoom.wordsBeside(MediaQuery.sizeOf(context));
     // The kit leaves room for a tall phone's camera; a low window has none.
     final lift = beside && BookLayout.isLow(context)
         ? MediaQuery.viewPaddingOf(context).top +

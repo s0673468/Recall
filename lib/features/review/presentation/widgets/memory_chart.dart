@@ -16,9 +16,15 @@ const _months = [
 /// The family's sea line with a scale beside it: of every 100 cards, how many
 /// came back. The number above follows his finger along it.
 class MemoryChart extends StatefulWidget {
-  const MemoryChart({super.key, required this.trend, this.onLook});
+  const MemoryChart({
+    super.key,
+    required this.trend,
+    this.height = 220,
+    this.onLook,
+  });
 
   final MemoryTrend trend;
+  final double height;
 
   /// The week under his finger, and null once he lets go.
   final ValueChanged<MemoryPoint?>? onLook;
@@ -51,8 +57,6 @@ class _MemoryChartState extends State<MemoryChart>
     _draw.dispose();
     super.dispose();
   }
-
-  static const _height = 220.0;
 
   void _pick(double x, _Plot plot) {
     final points = widget.trend.points;
@@ -92,7 +96,7 @@ class _MemoryChartState extends State<MemoryChart>
         builder: (context, constraints) {
           final plot = _Plot(
             points,
-            Size(constraints.maxWidth, _height),
+            Size(constraints.maxWidth, widget.height),
             math.min(MediaQuery.textScalerOf(context).scale(15) / 15, 1.4),
             _progress,
           );

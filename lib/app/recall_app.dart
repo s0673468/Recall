@@ -231,7 +231,7 @@ class _StartupError extends StatelessWidget {
             Text(
               'Close it and open it again. Everything you studied offline is '
               'still on this device.',
-              style: RecallType.note(palette),
+              style: BookLayout.reading(context, RecallType.note(palette)),
             ),
           ],
         ),

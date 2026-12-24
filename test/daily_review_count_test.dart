@@ -507,6 +507,8 @@ void main() {
       200,
       scrollable: find.byType(Scrollable).first,
     );
+    await tester.ensureVisible(schedule);
+    await tester.pumpAndSettle();
     await tester.tap(schedule);
     await tester.pumpAndSettle();
     expect(find.text(StudyDay.resetDescription), findsOneWidget);
