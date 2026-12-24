@@ -7,6 +7,7 @@ import 'package:health_anki_flutter/features/review/application/review_controlle
 import 'package:health_anki_flutter/features/review/data/local_review_store.dart';
 import 'package:health_anki_flutter/features/settings/application/recall_prefs_controller.dart';
 import 'package:health_anki_flutter/features/settings/presentation/screens/settings_screen.dart';
+import 'package:health_anki_flutter/features/settings/presentation/widgets/time_sheet.dart';
 import 'package:health_anki_flutter/theme/recall_palette.dart';
 import 'package:health_anki_flutter/theme/recall_theme.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -15,14 +16,14 @@ import 'support/recall_acceptance_fixture.dart' show AcceptanceReminderPlatform;
 import 'support/recall_test_harness.dart';
 import 'support/study_page.dart';
 
-/// The clock for the study reminder. Its digits once took the family's largest
-/// type, and 7:00 read "7:0".
+/// The time of the study reminder, on two wheels.
 void main() {
   // Real letters: only they show whether a digit fits.
   setUpAll(loadStudyFonts);
 
   for (final (name, size) in [
     ('closed', const Size(388, 900)),
+    ('narrow', const Size(320, 640)),
     ('unfolded', const Size(884, 790)),
     ('lying', const Size(900, 388)),
   ]) {
@@ -33,6 +34,7 @@ void main() {
           tester.view.physicalSize = size;
           tester.view.devicePixelRatio = 1;
           addTearDown(tester.view.reset);
+          TimeOfDay? chosen;
           await tester.pumpWidget(
             MaterialApp(
               theme: buildRecallTheme(RecallPalette.night),
@@ -45,9 +47,11 @@ void main() {
               ),
               home: Builder(
                 builder: (context) => TextButton(
-                  onPressed: () => showTimePicker(
-                    context: context,
-                    initialTime: const TimeOfDay(hour: 20, minute: 48),
+                  onPressed: () async => chosen = await showTimeSheet(
+                    context,
+                    title: 'Remind me every day at',
+                    // Not on the five-minute steps, and kept all the same.
+                    initial: const TimeOfDay(hour: 20, minute: 48),
                   ),
                   child: const Text('Open'),
                 ),
@@ -58,48 +62,31 @@ void main() {
           await tester.pumpAndSettle();
           expect(tester.takeException(), isNull);
 
-          for (final word in [
-            all24 ? '20' : '8',
-            '48',
-            if (!all24) ...['AM', 'PM'],
-            'Cancel',
-            'OK',
-          ]) {
-            final text = find.descendant(
-              of: find.byType(Dialog),
-              matching: find.text(word),
-            );
+          for (final word in [all24 ? '20' : '8 PM', '48', 'Set']) {
             final paragraph = tester.renderObject<RenderParagraph>(
-              find.descendant(of: text.first, matching: find.byType(RichText)),
-            );
-            final box = tester.getRect(
-              find
-                  .ancestor(of: text.first, matching: find.byType(Material))
-                  .first,
-            );
-            final words = tester.getRect(text.first);
-            expect(paragraph.didExceedMaxLines, isFalse, reason: word);
-            // In one line: a second digit under the first one is lost.
-            expect(
-              paragraph.size.height,
-              lessThan(
-                1.6 *
-                    paragraph.textScaler.scale(paragraph.text.style!.fontSize!),
+              find.descendant(
+                of: find.text(word),
+                matching: find.byType(RichText),
               ),
-              reason: '$word stands in one line',
             );
+            expect(paragraph.didExceedMaxLines, isFalse, reason: word);
             expect(
               paragraph.getMaxIntrinsicWidth(double.infinity),
               lessThanOrEqualTo(paragraph.size.width + .5),
               reason: '$word has its width',
             );
-            expect(
-              box.contains(words.topLeft) &&
-                  box.inflate(.5).contains(words.bottomRight),
-              isTrue,
-              reason: '$word $words lies in $box',
-            );
           }
+
+          // One step down the drum is one step on the clock.
+          await tester.ensureVisible(find.text(all24 ? '21' : '9 PM'));
+          await tester.tap(find.text(all24 ? '21' : '9 PM'));
+          await tester.pumpAndSettle();
+          final set = find.byKey(const Key('recall_time_set'));
+          await tester.ensureVisible(set);
+          await tester.pumpAndSettle();
+          await tester.tap(set);
+          await tester.pumpAndSettle();
+          expect(chosen, const TimeOfDay(hour: 21, minute: 48));
         });
       }
     }

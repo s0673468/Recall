@@ -125,6 +125,8 @@ class _DecksScreenState extends State<DecksScreen> {
               BookEntry(
                 key: const Key('recall_deck_row_automatic'),
                 title: 'Let Recall choose',
+                book: true,
+                line: false,
                 selected: state.deckFilter == null,
                 onTap: () => widget.onStudyDeck(null),
               ),
@@ -159,13 +161,15 @@ class _DecksScreenState extends State<DecksScreen> {
                   if (deck == null) {
                     return BookLabel(
                       subject!,
-                      top: index == 0 && spread ? 0 : 24,
+                      top: index == 0 && spread ? 0 : 36,
                     );
                   }
                   final quiet = _quiet(deck);
                   return BookEntry(
                     key: ValueKey('recall_deck_row_${deck.deckId}'),
                     title: title,
+                    book: true,
+                    line: false,
                     quiet: quiet,
                     selected: state.deckFilter == deck.deckId,
                     semanticsLabel: quiet

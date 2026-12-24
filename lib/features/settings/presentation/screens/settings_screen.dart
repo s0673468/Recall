@@ -2,8 +2,10 @@ import 'dart:async';
 
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:house_style/house_style.dart';
 
+import '../../../../core/platform/recall_platform.dart';
 import '../../../../core/widgets/book/book_layout.dart';
 import '../../../../core/widgets/book/book_link.dart';
 import '../../../../core/widgets/book/book_page.dart';
@@ -17,6 +19,7 @@ import '../../../review/data/models.dart';
 import '../../../review/domain/study_day.dart';
 import '../../application/recall_prefs_controller.dart';
 import '../../domain/recall_prefs.dart';
+import '../widgets/time_sheet.dart';
 
 /// How Recall looks and how much it asks of him. Study settings follow his
 /// account; the look stays on this device.
@@ -52,6 +55,11 @@ String describeSchedule(FsrsEngine engine) =>
       FsrsConfigurationStatus.applied =>
         'Your schedule is fitted to how you remember.',
     };
+
+/// One small click under the finger for every step.
+void _click() {
+  if (recallRunsAsNativeMobile()) unawaited(HapticFeedback.selectionClick());
+}
 
 class _SettingsScreenState extends State<SettingsScreen> {
   /// Live value while the slider moves; saved once it is let go.
@@ -165,10 +173,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final retention = _dragRetention ?? _prefs.desiredRetention;
     final percent = (retention * 100).round();
     return [
-      const SizedBox(height: 8),
+      // The slider below says all of this aloud.
       ExcludeSemantics(
-        child: Text('Remember $percent of every 100 cards', style: _line),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const SizedBox(height: 16),
+            Text('Remember', style: RecallType.say(context.palette.soft)),
+            HouseBigNumber(value: '$percent', unit: 'of 100 cards', size: 80),
+          ],
+        ),
       ),
+      const SizedBox(height: 4),
       Slider(
         value: retention.clamp(
           RecallPrefs.minRetention,
@@ -181,21 +197,25 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 .round(),
         semanticFormatterCallback: (value) =>
             'Remember ${(value * 100).round()} of every 100 cards',
-        onChanged: (value) => setState(() => _dragRetention = value),
+        onChanged: (value) {
+          if ((value * 100).round() != percent) _click();
+          setState(() => _dragRetention = value);
+        },
         onChangeEnd: (value) {
           _apply(_prefs.copyWith(desiredRetention: value));
           setState(() => _dragRetention = null);
         },
       ),
-      const SizedBox(height: 12),
+      _cost(retention),
+      const SizedBox(height: 28),
       _Stepper(
         title: 'New cards a day',
         value: _prefs.newLimitDefault,
         onChanged: (value) => _apply(_prefs.copyWith(newLimitDefault: value)),
       ),
-      const SizedBox(height: 16),
+      const SizedBox(height: 20),
       Text('Start with new cards that are', style: _line),
-      const SizedBox(height: 6),
+      const SizedBox(height: 8),
       HouseSegmented<NewOrder>(
         options: {for (final order in NewOrder.values) order: order.label},
         selected: _prefs.newOrder,
@@ -209,6 +229,35 @@ class _SettingsScreenState extends State<SettingsScreen> {
     ];
   }
 
+  /// What remembering that much asks of him. The number moves with his thumb.
+  Widget _cost(double target) => FutureBuilder<List<double>>(
+    key: ValueKey((widget.ownerId, widget.controller)),
+    future: _stabilities ??= _loadStabilities()..ignore(),
+    builder: (context, snapshot) {
+      final cards = snapshot.data ?? const [];
+      final daily = cards.isEmpty
+          ? 0
+          : widget.controller.engine.reviewsPerDay(cards, target).round();
+      final words = switch (daily) {
+        < 1 => 'Less than one card a day',
+        1 => 'About one card a day',
+        _ => 'About $daily cards a day',
+      };
+      // Its line is kept free, so nothing below moves when it arrives.
+      return AnimatedOpacity(
+        opacity: cards.isEmpty ? 0 : 1,
+        duration: HouseMotion.duration(context, HouseMotion.base),
+        child: ExcludeSemantics(
+          excluding: cards.isEmpty,
+          child: Text(
+            cards.isEmpty ? '' : words,
+            style: RecallType.say(context.palette.soft),
+          ),
+        ),
+      );
+    },
+  );
+
   Widget _schedule() {
     final style = RecallType.say(context.palette.soft);
     return Padding(
@@ -217,33 +266,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Text(describeSchedule(widget.controller.engine), style: style),
-          FutureBuilder<List<double>>(
-            key: ValueKey((widget.ownerId, widget.controller)),
-            future: _stabilities ??= _loadStabilities(),
-            builder: (context, snapshot) {
-              final cards = snapshot.data;
-              if (cards == null || cards.isEmpty) {
-                return const SizedBox.shrink();
-              }
-              final target = _dragRetention ?? _prefs.desiredRetention;
-              final daily = widget.controller.engine
-                  .reviewsPerDay(cards, target)
-                  .round();
-              return Padding(
-                padding: const EdgeInsets.only(top: 12),
-                child: Text(
-                  'Remembering ${(target * 100).round()} of every 100 takes '
-                  '${daily < 1
-                      ? 'less than one card'
-                      : daily == 1
-                      ? 'about one card'
-                      : 'about $daily cards'} '
-                  'a day.',
-                  style: style,
-                ),
-              );
-            },
-          ),
           const SizedBox(height: 12),
           Text(StudyDay.resetDescription, style: style),
         ],
@@ -276,17 +298,23 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ),
             ),
           ),
-          if (settings.enabled)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 8),
-              child: BookLink(
-                key: const Key('recall_reminder_time'),
-                // Written like the clock it opens: 19:00 or 7:00 PM.
-                label:
-                    'Every day at ${TimeOfDay(hour: settings.hour, minute: settings.minute).format(context)}',
-                onTap: () => _chooseReminderTime(context, reminder),
-              ),
-            ),
+          AnimatedSize(
+            duration: HouseMotion.duration(context, HouseMotion.base),
+            curve: HouseMotion.standard,
+            alignment: Alignment.topLeft,
+            child: !settings.enabled
+                ? const SizedBox(width: double.infinity)
+                : Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: BookLink(
+                      key: const Key('recall_reminder_time'),
+                      // Written like the phone's own clock: 19:00 or 7:00 PM.
+                      label:
+                          'Every day at ${TimeOfDay(hour: settings.hour, minute: settings.minute).format(context)}',
+                      onTap: () => _chooseReminderTime(context, reminder),
+                    ),
+                  ),
+          ),
         ],
       );
     },
@@ -356,9 +384,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
         ),
       );
     } else {
-      selected = await showTimePicker(
-        context: context,
-        initialTime: TimeOfDay(hour: current.hour, minute: current.minute),
+      selected = await showTimeSheet(
+        context,
+        title: 'Remind me every day at',
+        initial: TimeOfDay(hour: current.hour, minute: current.minute),
       );
     }
     if (selected == null) return;
@@ -428,8 +457,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 }
 
-/// A whole number to nudge up or down.
-class _Stepper extends StatelessWidget {
+/// A whole number to nudge up or down. A key held down keeps going, faster
+/// after a while, and only the number he stops at is saved.
+class _Stepper extends StatefulWidget {
   const _Stepper({
     required this.title,
     required this.value,
@@ -445,45 +475,133 @@ class _Stepper extends StatelessWidget {
   final String? about;
 
   @override
+  State<_Stepper> createState() => _StepperState();
+}
+
+class _StepperState extends State<_Stepper> {
+  /// Live value while a key is held.
+  int? _held;
+  Timer? _again;
+  bool _up = true;
+
+  int get _value => _held ?? widget.value;
+
+  int _next(int by) => (_value + by).clamp(0, RecallPrefs.maxNewLimit);
+
+  void _tap(int by) {
+    final next = _next(by);
+    if (next == _value) return;
+    setState(() => _up = by > 0);
+    _click();
+    widget.onChanged(next);
+  }
+
+  void _hold(int by, [int steps = 0]) {
+    // By ones first, then from ten to ten.
+    final next = steps < 8
+        ? _next(by)
+        : (by > 0 ? (_value ~/ 10 + 1) * 10 : ((_value - 1) ~/ 10) * 10).clamp(
+            0,
+            RecallPrefs.maxNewLimit,
+          );
+    if (next != _value) _click();
+    setState(() {
+      _up = by > 0;
+      _held = next;
+    });
+    _again = Timer(
+      Duration(milliseconds: steps < 8 ? 110 : 220),
+      () => _hold(by, steps + 1),
+    );
+  }
+
+  void _letGo() {
+    _again?.cancel();
+    final held = _held;
+    if (held == null) return;
+    setState(() => _held = null);
+    if (held != widget.value) widget.onChanged(held);
+  }
+
+  @override
+  void dispose() {
+    _again?.cancel();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final palette = context.palette;
-    final name = about ?? title;
-    void to(int next) => onChanged(next.clamp(0, RecallPrefs.maxNewLimit));
+    final name = widget.about ?? widget.title;
+    final value = _value;
+    Widget key(IconData icon, String label, int by, {required bool works}) =>
+        GestureDetector(
+          onLongPressStart: works ? (_) => _hold(by) : null,
+          onLongPressEnd: works ? (_) => _letGo() : null,
+          onLongPressCancel: _letGo,
+          child: Tooltip(
+            message: '$label: $name',
+            // A long press belongs to the number here.
+            triggerMode: TooltipTriggerMode.manual,
+            child: IconButton(
+              icon: Icon(icon, size: 22),
+              color: palette.ink,
+              onPressed: works ? () => _tap(by) : null,
+            ),
+          ),
+        );
     return Wrap(
       alignment: WrapAlignment.spaceBetween,
       crossAxisAlignment: WrapCrossAlignment.center,
       spacing: 16,
+      runSpacing: 8,
       children: [
-        Text(title, style: RecallType.say(palette.ink)),
-        // The plus sign itself ends on the page's edge.
-        Transform.translate(
-          offset: const Offset(13, 0),
+        Text(widget.title, style: RecallType.say(palette.ink)),
+        DecoratedBox(
+          decoration: BoxDecoration(
+            color: palette.lift,
+            borderRadius: const BorderRadius.all(
+              Radius.circular(HsRadius.word),
+            ),
+          ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              IconButton(
-                tooltip: 'Fewer: $name',
-                icon: const Icon(Icons.remove, size: 22),
-                color: palette.ink,
-                onPressed: value <= 0 ? null : () => to(value - 1),
-              ),
+              key(Icons.remove, 'Fewer', -1, works: value > 0),
               ConstrainedBox(
-                constraints: const BoxConstraints(minWidth: 36),
-                child: Text(
-                  '$value',
-                  textAlign: TextAlign.center,
-                  semanticsLabel: '$name: $value',
-                  style: RecallType.say(palette.ink),
+                constraints: const BoxConstraints(minWidth: 44),
+                // The old number makes way in the direction of the change.
+                child: ClipRect(
+                  child: AnimatedSwitcher(
+                    duration: HouseMotion.duration(context, HouseMotion.base),
+                    switchInCurve: HouseMotion.standard,
+                    switchOutCurve: HouseMotion.leave,
+                    transitionBuilder: (child, motion) {
+                      final comes = child.key == ValueKey(value);
+                      return FadeTransition(
+                        opacity: motion,
+                        child: SlideTransition(
+                          position: motion.drive(
+                            Tween(
+                              begin: Offset(0, comes == _up ? .7 : -.7),
+                              end: Offset.zero,
+                            ),
+                          ),
+                          child: child,
+                        ),
+                      );
+                    },
+                    child: Text(
+                      '$value',
+                      key: ValueKey(value),
+                      textAlign: TextAlign.center,
+                      semanticsLabel: '$name: $value',
+                      style: RecallType.say(palette.ink),
+                    ),
+                  ),
                 ),
               ),
-              IconButton(
-                tooltip: 'More: $name',
-                icon: const Icon(Icons.add, size: 22),
-                color: palette.ink,
-                onPressed: value >= RecallPrefs.maxNewLimit
-                    ? null
-                    : () => to(value + 1),
-              ),
+              key(Icons.add, 'More', 1, works: value < RecallPrefs.maxNewLimit),
             ],
           ),
         ),
