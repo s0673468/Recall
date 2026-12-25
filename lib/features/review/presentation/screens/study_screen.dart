@@ -721,10 +721,27 @@ class _RevealState extends State<_Reveal> with SingleTickerProviderStateMixin {
     value: widget.shown ? 1 : 0,
   );
 
+  /// Whether the answer is already set, out of sight, so showing it only has to
+  /// unfold it. It waits until the page has turned and lies still.
+  late bool _set = widget.shown;
+  Timer? _wait;
+
+  @override
+  void initState() {
+    super.initState();
+    if (!_set) {
+      _wait = Timer(PageTurn.duration + const Duration(milliseconds: 160), () {
+        setState(() => _set = true);
+      });
+    }
+  }
+
   @override
   void didUpdateWidget(_Reveal old) {
     super.didUpdateWidget(old);
     if (old.shown == widget.shown) return;
+    _wait?.cancel();
+    _set = true;
     if (!widget.shown || HouseMotion.isDisabled(context)) {
       _motion.value = widget.shown ? 1 : 0;
     } else {
@@ -761,6 +778,7 @@ class _RevealState extends State<_Reveal> with SingleTickerProviderStateMixin {
 
   @override
   void dispose() {
+    _wait?.cancel();
     _motion.dispose();
     super.dispose();
   }
@@ -770,7 +788,11 @@ class _RevealState extends State<_Reveal> with SingleTickerProviderStateMixin {
 
   @override
   Widget build(BuildContext context) {
-    if (!widget.shown) return const SizedBox.shrink();
+    if (!_set) return const SizedBox.shrink();
+    return Offstage(offstage: !widget.shown, child: _answer(context));
+  }
+
+  Widget _answer(BuildContext context) {
     final palette = context.palette;
     return AnimatedBuilder(
       animation: _motion,

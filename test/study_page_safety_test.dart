@@ -141,6 +141,25 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  testWidgets('the answer waits out of sight and out of hearing', (
+    tester,
+  ) async {
+    final (:controller, api: _) = await _study(tester);
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump();
+    const answer = 'Synthetic answer 1';
+    // Set already, so that showing it only has to unfold it.
+    expect(find.text(answer, skipOffstage: false), findsOneWidget);
+    expect(find.text(answer), findsNothing);
+    expect(find.semantics.byLabel(RegExp(answer)), findsNothing);
+    expect(await _saved(controller), isEmpty);
+    await tester.tap(find.text('Show answer'));
+    await tester.pumpAndSettle();
+    expect(find.text(answer), findsOneWidget);
+    expect(find.semantics.byLabel(RegExp(answer)), findsOne);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('a slow second Space doesn’t rate, a number key does', (
     tester,
   ) async {

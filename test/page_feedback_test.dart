@@ -351,7 +351,10 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    final last = tester.getBottomLeft(find.textContaining('last paragraph')).dy;
+    // The last words of a paragraph are joined by a space that doesn’t break.
+    final last = tester
+        .getBottomLeft(find.textContaining(RegExp(r'last\sparagraph')))
+        .dy;
     expect(tester.getTopLeft(find.text('Helpful')).dy, greaterThan(last));
     expect(tester.getTopLeft(find.text('Flag')).dy, greaterThan(last));
   });

@@ -154,6 +154,32 @@ void main() {
     expect(index.find('sample', 'new phrase').single.card.id, 1);
   });
 
+  test('words may stand apart when nothing says the phrase itself', () async {
+    final index = await CardSearchIndex.build('sample', [
+      jsonEncode({
+        'queue': [
+          _card(1, 'Softmax', 'It gives probabilities.').toJson(),
+          _card(2, 'Probabilities from a softmax', '').toJson(),
+          _card(3, 'Plain', 'The softmax probabilities.').toJson(),
+          _card(4, 'Softmax probabilities', '').toJson(),
+          _card(5, 'Softmax alone', 'Nothing else.').toJson(),
+        ],
+      }),
+    ]);
+    List<int> ids(String query) => [
+      for (final hit in index.find('sample', query)) hit.card.id,
+    ];
+    expect(ids('softmax'), [1, 2, 4, 5, 3]);
+    expect(ids('softmax probabilities'), [4, 3]);
+    // Any order, and a half-typed word. Both in the question come first.
+    expect(ids('prob softmax'), [2, 4, 1, 3]);
+    expect(ids('softmax zebra'), isEmpty);
+    expect(
+      index.find('sample', 'prob softmax')[2].match,
+      'It gives probabilities.',
+    );
+  });
+
   test(
     '20,000 cached cards can be queried without reprocessing their text',
     () async {

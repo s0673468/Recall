@@ -33,9 +33,14 @@ Recall's own:
   corner. A deleted or hidden one is drawn out of the book, and Undo puts it
   back in. Neither turns over like a card he has read.
 - **No lonely words.** Questions, answers and deck pages break into lines of
-  even length, formulas included (`even_lines.dart`).
+  even length, formulas included (`even_lines.dart`). A paragraph in an
+  explainer keeps its last words together.
+- **Figures share the page's light.** Their colours keep their names but not
+  their glare, and greys are the page's own grey. Only the print is softened,
+  never the stored drawing (`figure_ink.dart`).
 - **The end of a session is a page with a sentence**, not a score. A drawing
-  closes it, one line by two pendulums, different every day.
+  closes it, one line by two pendulums, different every day. He can take the
+  pen, pull it and let go; nothing on the page says so.
 - **Read lies open** at the explainer he most likely wants, and every explainer
   opened there ends with the next one.
 - **Stats answer one question:** is more of it staying with him? The

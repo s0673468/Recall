@@ -214,7 +214,8 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('The body still renders.'), findsOneWidget);
+      // The last words of a paragraph are joined by a space that doesn’t break.
+      expect(find.text('The body still\u00A0renders.'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
   });

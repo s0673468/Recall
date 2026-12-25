@@ -76,32 +76,32 @@ class StatsService {
     int window = conceptWindowDays,
     int minReviews = conceptMinReviews,
   }) {
-    final todayDay = StudyDay.start(now);
-    final cutoff = todayDay.subtract(Duration(days: window - 1));
+    // Whole study days, so comparing the instants is the same as comparing the
+    // days, and the months before the window cost next to nothing.
+    final until = StudyDay.end(now);
+    final cutoff = until.subtract(Duration(days: window));
 
-    // guid -> node ids, parsed once from the tag strings.
-    final guidNodes = <String, List<String>>{};
-    noteTags.forEach((guid, tags) {
-      final ids = ConceptAttribution.nodeTags(tags);
-      if (ids.isNotEmpty) guidNodes[guid] = ids;
-    });
+    final byNote = <String, ({int all, int missed})>{};
+    for (final r in reviewLog) {
+      final guid = r.guid;
+      if (guid == null || r.at.isBefore(cutoff)) continue;
+      if (!r.at.isBefore(until)) continue;
+      final so = byNote[guid] ?? (all: 0, missed: 0);
+      // Anki true-retention convention: anything but Again is a pass.
+      byNote[guid] = (
+        all: so.all + 1,
+        missed: so.missed + (r.rating >= 2 ? 0 : 1),
+      );
+    }
 
     final reviews = <String, int>{};
     final again = <String, int>{};
-
-    for (final r in reviewLog) {
-      final day = StudyDay.start(r.at);
-      if (day.isBefore(cutoff) || day.isAfter(todayDay)) continue;
-      final guid = r.guid;
-      if (guid == null) continue;
-      final ids = guidNodes[guid];
-      if (ids == null) continue;
-      final ok = r.rating >= 2; // Anki true-retention convention
-      for (final nid in ids) {
-        reviews[nid] = (reviews[nid] ?? 0) + 1;
-        if (!ok) again[nid] = (again[nid] ?? 0) + 1;
+    byNote.forEach((guid, count) {
+      for (final nid in ConceptAttribution.nodeTags(noteTags[guid])) {
+        reviews[nid] = (reviews[nid] ?? 0) + count.all;
+        again[nid] = (again[nid] ?? 0) + count.missed;
       }
-    }
+    });
 
     final info = {for (final c in conceptNodes) c.nodeId: c};
     final all = [

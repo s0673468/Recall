@@ -162,100 +162,105 @@ class StudyPadState extends State<StudyPad> with TickerProviderStateMixin {
           Widget word(String text) =>
               Text(text, style: RecallType.key(palette.onAccent, strong: true));
 
+          final from = widget.revealed ? Rating.good : widget.rated;
+          double open() => still
+              ? (widget.revealed ? 1.0 : 0.0)
+              : widget.revealed
+              ? Curves.easeOutCubic.transform(_motion.value)
+              // As quick off the mark on the way back.
+              : 1 - Curves.easeOutCubic.transform(1 - _motion.value);
+
+          // The keys themselves stay as they are while they move, so a moving
+          // picture only has to place them.
+          final strip = ExcludeFocus(
+            excluding: !widget.revealed,
+            child: IgnorePointer(
+              ignoring: !widget.revealed,
+              child: ExcludeSemantics(
+                excluding: !widget.revealed,
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: palette.lift,
+                    borderRadius: const BorderRadius.all(MainAction.radius),
+                  ),
+                  child: Stack(
+                    key: const ValueKey('study_rating_bar'),
+                    children: [
+                      key(0, Rating.again),
+                      key(1, Rating.hard),
+                      if (from != Rating.good)
+                        Positioned.fromRect(
+                          rect: cells[2],
+                          child: Center(
+                            child: Text(
+                              'Good',
+                              style: RecallType.key(palette.soft),
+                            ),
+                          ),
+                        ),
+                      key(3, Rating.easy),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          );
+          final main = PadKey(
+            key: ValueKey(
+              widget.revealed ? 'study_rate_good' : 'study_show_answer',
+            ),
+            label: widget.revealed ? 'Good' : widget.label,
+            color: palette.accent,
+            pressed: palette.accentDown,
+            onColor: palette.onAccent,
+            onPressed: widget.revealed
+                ? (widget.enabled
+                      ? () => _press(() => widget.onRate(Rating.good))
+                      : null)
+                : () => _press(widget.onReveal),
+            child: AnimatedBuilder(
+              animation: _motion,
+              builder: (context, _) {
+                final t = open();
+                return Stack(
+                  alignment: Alignment.center,
+                  children: [
+                    if (t < 1)
+                      Opacity(
+                        opacity: (1 - 2 * t).clamp(0, 1),
+                        child: word(widget.label),
+                      ),
+                    if (t > 0)
+                      Opacity(
+                        opacity: (2 * t - 1).clamp(0, 1),
+                        child: word(StudyPad.labels[from]!),
+                      ),
+                  ],
+                );
+              },
+            ),
+          );
+
           return SizedBox.fromSize(
             size: size,
             child: AnimatedBuilder(
               animation: _motion,
-              builder: (context, _) {
-                final t = still
-                    ? (widget.revealed ? 1.0 : 0.0)
-                    : widget.revealed
-                    ? Curves.easeOutCubic.transform(_motion.value)
-                    // As quick off the mark on the way back.
-                    : 1 - Curves.easeOutCubic.transform(1 - _motion.value);
-                final from = widget.revealed ? Rating.good : widget.rated;
-                final good = Rect.lerp(
-                  Offset.zero & size,
-                  cells[from.index],
-                  t,
-                )!;
+              child: strip,
+              builder: (context, strip) {
+                final t = open();
                 return Stack(
                   children: [
                     Positioned.fill(
-                      child: ExcludeFocus(
-                        excluding: !widget.revealed,
-                        child: IgnorePointer(
-                          ignoring: !widget.revealed,
-                          child: ExcludeSemantics(
-                            excluding: !widget.revealed,
-                            // The sand key uncovers the strip as it draws in.
-                            child: Opacity(
-                              opacity: t == 0 ? 0 : 1,
-                              child: DecoratedBox(
-                                decoration: BoxDecoration(
-                                  color: palette.lift,
-                                  borderRadius: const BorderRadius.all(
-                                    MainAction.radius,
-                                  ),
-                                ),
-                                child: Stack(
-                                  key: const ValueKey('study_rating_bar'),
-                                  children: [
-                                    key(0, Rating.again),
-                                    key(1, Rating.hard),
-                                    if (from != Rating.good)
-                                      Positioned.fromRect(
-                                        rect: cells[2],
-                                        child: Center(
-                                          child: Text(
-                                            'Good',
-                                            style: RecallType.key(palette.soft),
-                                          ),
-                                        ),
-                                      ),
-                                    key(3, Rating.easy),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
+                      // The sand key uncovers the strip as it draws in.
+                      child: Opacity(opacity: t == 0 ? 0 : 1, child: strip),
                     ),
                     Positioned.fromRect(
-                      rect: good,
-                      child: PadKey(
-                        key: ValueKey(
-                          widget.revealed
-                              ? 'study_rate_good'
-                              : 'study_show_answer',
-                        ),
-                        label: widget.revealed ? 'Good' : widget.label,
-                        color: palette.accent,
-                        pressed: palette.accentDown,
-                        onColor: palette.onAccent,
-                        onPressed: widget.revealed
-                            ? (widget.enabled
-                                  ? () =>
-                                        _press(() => widget.onRate(Rating.good))
-                                  : null)
-                            : () => _press(widget.onReveal),
-                        child: Stack(
-                          alignment: Alignment.center,
-                          children: [
-                            if (t < 1)
-                              Opacity(
-                                opacity: (1 - 2 * t).clamp(0, 1),
-                                child: word(widget.label),
-                              ),
-                            if (t > 0)
-                              Opacity(
-                                opacity: (2 * t - 1).clamp(0, 1),
-                                child: word(StudyPad.labels[from]!),
-                              ),
-                          ],
-                        ),
-                      ),
+                      rect: Rect.lerp(
+                        Offset.zero & size,
+                        cells[from.index],
+                        t,
+                      )!,
+                      child: main,
                     ),
                   ],
                 );

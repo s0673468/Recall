@@ -84,21 +84,27 @@ class CardHit extends StatelessWidget {
     );
   }
 
-  static final _bold = RegExp(r'</?(?:b|strong)\b[^>]*>', caseSensitive: false);
+  /// Bold markup, and formulas, in which `<b` can be a smaller than.
+  static final _bold = RegExp(
+    r'(\\\(.+?\\\)|\\\[.+?\\\]|\$\$.+?\$\$)|</?(?:b|strong)\b[^>]*>',
+    caseSensitive: false,
+    dotAll: true,
+  );
 
-  /// The answer or the line below it, whichever has the word. Only the word
-  /// itself is bold here.
+  /// The answer or the line below it, whichever has more of the words. Only
+  /// the words themselves are bold here.
   String _part() {
+    final words = SearchWords(query);
+    int found(String html) =>
+        words.countIn(foldCardSearchText(cardSearchText(html)));
     final parts = splitCardBack(hit.card.back);
     final html = parts == null
         ? hit.card.back
-        : _has(parts.answer) || !_has(parts.anchor)
+        : found(parts.answer) >= found(parts.anchor)
         ? parts.answer
         : parts.anchor;
-    return html.replaceAll(_bold, '');
+    return html.replaceAllMapped(_bold, (match) => match[1] ?? '');
   }
-
-  bool _has(String html) => markWord(html, query) != html;
 }
 
 /// Tags, formulas, blanks and entities are not words.
@@ -107,15 +113,65 @@ final _notWords = RegExp(
   dotAll: true,
 );
 
-/// [html] with every [word] in it set in bold, for showing only.
-String markWord(String html, String word) {
-  final wanted = word.trim();
-  if (wanted.isEmpty) return html;
-  final match = RegExp(RegExp.escape(wanted), caseSensitive: false);
-  return html.splitMapJoin(
+/// [html] with what he typed set in bold, for showing only: the whole
+/// [query] where it stands like that, or else each of its words. It finds the
+/// letters the search does, so "schrodinger" marks "Schrödinger".
+String markWord(String html, String query) {
+  final words = SearchWords(query);
+  if (words.isEmpty) return html;
+  String mark(List<String> wanted) => html.splitMapJoin(
     _notWords,
     onMatch: (token) => token[0]!,
-    onNonMatch: (text) =>
-        text.replaceAllMapped(match, (found) => '<b>${found[0]}</b>'),
+    onNonMatch: (text) => _mark(text, wanted),
   );
+  final whole = mark([words.phrase]);
+  if (whole != html || words.words.length == 1) return whole;
+  // A lone letter would light up in the middle of every other word.
+  return mark([
+    for (final word in words.words)
+      if (word.length > 1) word,
+  ]);
+}
+
+String _mark(String text, List<String> wanted) {
+  if (wanted.isEmpty || text.trim().isEmpty) return text;
+  // Every folded letter and the place in [text] it comes from.
+  final folded = StringBuffer();
+  final from = <int>[];
+  var at = 0;
+  var spaced = false;
+  for (final rune in text.runes) {
+    final letter = String.fromCharCode(rune);
+    // Folding takes several spaces for one, and so does what he typed.
+    final space = letter.trim().isEmpty;
+    final plain = !space
+        ? (rune < 128 ? letter.toLowerCase() : foldCardSearchText(letter))
+        : spaced
+        ? ''
+        : ' ';
+    spaced = space;
+    folded.write(plain);
+    from.addAll(List.filled(plain.length, at));
+    at += letter.length;
+  }
+  from.add(at);
+  final line = folded.toString();
+  final bold = List.filled(text.length, false);
+  for (final word in wanted) {
+    for (
+      var start = line.indexOf(word);
+      start >= 0;
+      start = line.indexOf(word, start + word.length)
+    ) {
+      // Up to the next letter, so an accent written apart stays with its own.
+      bold.fillRange(from[start], from[start + word.length], true);
+    }
+  }
+  final out = StringBuffer();
+  for (var i = 0; i < text.length; i++) {
+    if (bold[i] && (i == 0 || !bold[i - 1])) out.write('<b>');
+    out.write(text[i]);
+    if (bold[i] && (i + 1 == text.length || !bold[i + 1])) out.write('</b>');
+  }
+  return out.toString();
 }
