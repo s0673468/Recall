@@ -56,7 +56,9 @@ void main() {
       title: 'Entropy, from your chats',
       module: 'From your chats',
     );
-    final now = DateTime.now();
+    // With nothing to reread, Read lies open at another explainer every day.
+    // On this day that is Attention, so Vector geometry is only in its chapter.
+    final now = DateTime.utc(2026, 12, 24, 15);
     ConceptPage page(ConceptNodeInfo node, {String? body, DateTime? at}) =>
         ConceptPage(
           nodeId: node.nodeId,
@@ -99,7 +101,12 @@ void main() {
             child: child!,
           ),
           home: Scaffold(
-            body: ReadScreen(key: key, api: api, store: store),
+            body: ReadScreen(
+              key: key,
+              api: api,
+              store: store,
+              clock: () => now,
+            ),
           ),
         ),
       );
@@ -388,6 +395,7 @@ void main() {
               api: api,
               store: controller.store,
               controller: controller,
+              clock: () => now,
             ),
           ),
         ),
@@ -446,6 +454,7 @@ void main() {
               api: api,
               store: controller.store,
               controller: controller,
+              clock: () => now,
             ),
           ),
         ),
@@ -484,7 +493,12 @@ void main() {
         MaterialApp(
           theme: buildRecallTheme(RecallPalette.night),
           home: Scaffold(
-            body: ReadScreen(api: api, store: store, controller: controller),
+            body: ReadScreen(
+              api: api,
+              store: store,
+              controller: controller,
+              clock: () => now,
+            ),
           ),
         ),
       );
