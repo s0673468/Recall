@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:math';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:unorm_dart/unorm_dart.dart' as unicode;
 import 'package:health_anki_flutter/features/review/data/card_search_index.dart';
 import 'package:health_anki_flutter/features/review/data/local_review_store.dart';
 import 'package:health_anki_flutter/features/review/data/models.dart';
@@ -18,6 +19,64 @@ ReviewCard _card(int id, String front, String back, {int deckId = 5}) =>
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  test('search agrees with the full Unicode decomposition', () {
+    final random = Random(776);
+    const parts = [
+      'abc',
+      'ƂÇ',
+      'É',
+      'Æ',
+      'Ø',
+      'Ü',
+      'ĩ',
+      'ã',
+      '안녕',
+      '🚲',
+      'अ',
+      'å',
+      'a\u0301',
+      'ß',
+      '\u0301',
+      'İ',
+      'K',
+      '𝔻',
+      '0',
+      '\n',
+      ' ',
+      '   ',
+      '\t',
+      '\u2028',
+      '\u00a0',
+      '\ufeff',
+      '\u2002',
+      '\u3000',
+      '名',
+      'ς',
+      '   \r\n',
+    ];
+    final marks = RegExp(r'\p{M}', unicode: true);
+    final spaces = RegExp(r'\s+');
+    for (var i = 0; i < 1000; i++) {
+      final text = List.generate(
+        i % 18,
+        (_) => parts[random.nextInt(parts.length)],
+      ).join();
+      final expected = unicode
+          .nfd(text.toLowerCase())
+          .replaceAll(marks, '')
+          .replaceAll(spaces, ' ')
+          .trim();
+      expect(foldCardSearchText(text), expected, reason: text);
+    }
+  });
+
+  test('plain and marked up faces keep the same spacing and visible words', () {
+    expect(cardSearchText('  yes &amp; \n no  '), 'yes & no');
+    expect(cardSearchText('\t{{c1::Pão::hidden}}\n\n é bom  '), 'Pão é bom');
+    expect(cardSearchText('A&lt;b&gt;  B'), 'A<b> B');
+    expect(cardSearchText('x<br> <i>y</i>\t z'), 'x y z');
+  });
 
   test(
     'every hit belongs to the active snapshot and contains the query',

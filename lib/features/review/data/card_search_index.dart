@@ -145,16 +145,28 @@ class SearchWords {
   int countIn(String folded) => words.where(folded.contains).length;
 }
 
-final _space = RegExp(r'\s+');
+// A single ordinary space needs no processing.
+final _space = RegExp(r'\s{2,}|[^\S ]');
 final _marks = RegExp(r'\p{M}', unicode: true);
-final _nonAscii = RegExp(r'[^\x00-\x7F]');
+final _nonAscii = RegExp(r'[^\x00-\x7F]+');
 
-String foldCardSearchText(String text) {
+String _plain(String text) => text.replaceAll(_space, ' ').trim();
+
+String foldCardSearchText(String text) => _fold(text, plain: false);
+
+String _fold(String text, {required bool plain}) {
   final lower = text.toLowerCase();
-  final folded = _nonAscii.hasMatch(lower)
-      ? unicode.nfd(lower).replaceAll(_marks, '')
-      : lower;
-  return folded.replaceAll(_space, ' ').trim();
+  // The plain text of a face already has single spaces. Only removing
+  // a combining mark can expose a fresh gap.
+  if (!_nonAscii.hasMatch(lower)) return plain ? lower : _plain(lower);
+  // Decomposition leaves ASCII untouched. Reordering combining marks
+  // at the edges cannot affect the result as we remove them all.
+  return _plain(
+    lower.replaceAllMapped(
+      _nonAscii,
+      (m) => unicode.nfd(m[0]!).replaceAll(_marks, ''),
+    ),
+  );
 }
 
 /// The words a card shows, without its markup.
@@ -164,25 +176,26 @@ String cardSearchText(String html) {
     ClozeDeletion(:final content) => content.map(clozeText).join(),
   };
   final body = isCloze(html) ? parseCloze(html).map(clozeText).join() : html;
-  return parseInlineHtml(body)
-      .map(
-        (node) => switch (node) {
-          HtmlText(:final text) => text,
-          HtmlBreak() => ' ',
-          HtmlImage() => '',
-        },
-      )
-      .join()
-      .replaceAll(_space, ' ')
-      .trim();
+  if (!body.contains('<')) return _plain(decodeEntities(body));
+  return _plain(
+    parseInlineHtml(body)
+        .map(
+          (node) => switch (node) {
+            HtmlText(:final text) => text,
+            HtmlBreak() => ' ',
+            HtmlImage() => '',
+          },
+        )
+        .join(),
+  );
 }
 
 class _SearchableCard {
   _SearchableCard(this.card, this.deck)
     : front = cardSearchText(card.front),
       back = cardSearchText(card.back) {
-    foldedFront = foldCardSearchText(front);
-    foldedBack = foldCardSearchText(back);
+    foldedFront = _fold(front, plain: true);
+    foldedBack = _fold(back, plain: true);
   }
 
   final ReviewCard card;

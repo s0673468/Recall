@@ -95,18 +95,26 @@ class _StudyScreenState extends State<StudyScreen> {
   bool get _nativeIos => widget.nativeIos ?? recallRunsAsNativeIos();
   bool get _undoable => controller.canUndo && !controller.undoInFlight;
 
-  /// Coming back from Read or Stats, the keys work at once.
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    final here = (AppPlace.maybeOf(context) ?? 0) == 0;
-    if (here && !_here) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted && _here) _keys.requestFocus();
-      });
-    }
-    _here = here;
-  }
+  // Only the shortcut handler and a visible explainer depend on the
+  // current tab. Leave the typeset question alone when changing tabs.
+  Widget _place({required bool reading, required Widget child}) => Builder(
+    builder: (context) {
+      final here = (AppPlace.maybeOf(context) ?? 0) == 0;
+      if (here && !_here) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted && _here) _keys.requestFocus();
+        });
+      }
+      _here = here;
+      return PopScope(
+        canPop: !(reading && here),
+        onPopInvokedWithResult: (didPop, _) {
+          if (!didPop && reading && here) _closeBeside();
+        },
+        child: child,
+      );
+    },
+  );
 
   @override
   void dispose() {
@@ -366,15 +374,10 @@ class _StudyScreenState extends State<StudyScreen> {
           : _turning;
       _shown = turn;
 
-      // On a spread Back closes the explainer first, as it does on one page.
-      final here = (AppPlace.maybeOf(context) ?? 0) == 0;
       final canPrepare =
-          here && !reading && card != null && s.showBack && s.remaining > 1;
-      return PopScope(
-        canPop: !(reading && here),
-        onPopInvokedWithResult: (didPop, _) {
-          if (!didPop && reading && here) _closeBeside();
-        },
+          !reading && card != null && s.showBack && s.remaining > 1;
+      return _place(
+        reading: reading,
         child: Focus(
           focusNode: _keys,
           autofocus: true,
@@ -405,16 +408,22 @@ class _StudyScreenState extends State<StudyScreen> {
                     child: _Spread(
                       fold: spread && card != null,
                       spread: spread,
-                      page: PageTurn(
-                        pageKey: turn,
-                        next: canPrepare ? _next(s, spread) : null,
-                        turning: turning,
-                        facing: spread,
-                        // He sees it go once the menu is off the page.
-                        wait: turning == Turning.lift
-                            ? const Duration(milliseconds: 220)
-                            : Duration.zero,
-                        child: page,
+                      page: Builder(
+                        builder: (context) => PageTurn(
+                          pageKey: turn,
+                          next:
+                              canPrepare &&
+                                  (AppPlace.maybeOf(context) ?? 0) == 0
+                              ? _next(s, spread)
+                              : null,
+                          turning: turning,
+                          facing: spread,
+                          // He sees it go once the menu is off the page.
+                          wait: turning == Turning.lift
+                              ? const Duration(milliseconds: 220)
+                              : Duration.zero,
+                          child: page,
+                        ),
                       ),
                       foot: [if (notice != null) _Notice(notice), ?pad],
                     ),
