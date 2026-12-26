@@ -33,8 +33,8 @@ class NativePrepareTest(unittest.TestCase):
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_bytes(data)
 
-            write('android/app/build.gradle.kts',
-                  b'applicationId = "com.german.health_anki_flutter"\n')
+            gradle = b'applicationId = "com.german.health_anki_flutter"\n'
+            write('android/app/build.gradle.kts', gradle)
             write(preparer.MANIFEST, MANIFEST)
             write('pubspec.yaml', b'flutter:\n  assets:\n    - assets/private/\n')
             write('tool/fixtures/synthetic_android_main.dart', b'void main() {}\n')
@@ -52,11 +52,8 @@ class NativePrepareTest(unittest.TestCase):
             write('android/key.properties', b'credential-sentinel')
             write('lib/fixture.dart', b'// technical source\n')
 
-            with (patch.object(preparer, 'require_ci'), patch.object(
-                preparer, 'isolated_gradle',
-                side_effect=lambda data: data.replace(
-                    b'com.german.health_anki_flutter',
-                    b'com.german.recall.syntheticbenchmark')),
+            with (patch.object(preparer, 'require_ci'),
+                 patch.object(preparer, 'BASE_GRADLE_SHA', preparer.sha(gradle)),
                  patch.object(preparer, 'technical_assets_only',
                               return_value=b'flutter:\n  assets:\n    - assets/fonts/\n'), patch.dict(
                 os.environ, {'RUNNER_TEMP': str(root)}, clear=False
@@ -67,6 +64,8 @@ class NativePrepareTest(unittest.TestCase):
 
             self.assertEqual(receipt['package'],
                              'com.german.recall.syntheticbenchmark')
+            self.assertEqual((source / 'android/app/build.gradle.kts').read_bytes(), gradle)
+            self.assertEqual(receipt['gradle_original_sha256'], preparer.sha(gradle))
             self.assertTrue((destination / 'tool/fixtures/synthetic_native_offline_restart_main.dart').is_file())
             self.assertNotIn(b'com.german.health_anki_flutter',
                              (destination / 'android/app/build.gradle.kts').read_bytes())

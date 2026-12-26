@@ -24,8 +24,31 @@ class AndroidBenchmarkGradleTests(unittest.TestCase):
         self.assertEqual(result.count(isolated), 1)
         self.assertNotIn(original, result)
 
-    def source_before_work_manager(self):
+    def source_before_arm64_packaging(self):
         data = (TOOL.parent / 'android/app/build.gradle.kts').read_bytes()
+        added = b'''        // Single-target Flutter builds still include secondary plugin ABIs.
+        // Without libflutter.so those architectures cannot start the app.
+        if (providers.gradleProperty("target-platform").orNull == "android-arm64" &&
+            !providers.gradleProperty("split-per-abi").orNull.toBoolean()) {
+            ndk {
+                abiFilters.clear()
+                abiFilters.add("arm64-v8a")
+            }
+        }
+'''
+        self.assertEqual(data.count(added), 1)
+        return data.replace(added, b'', 1)
+
+    def test_live_preparer_rejects_the_former_gradle_input(self):
+        previous = self.source_before_arm64_packaging()
+        self.assertEqual(cold.sha(previous),
+                         'af73b717602c1baa9a2655293dcd00a0ed0e0fb670cb3dd4e18ea80dbe3ebff4')
+        with self.assertRaises(cold.Refused) as caught:
+            cold.isolated_gradle(previous)
+        self.assertEqual(caught.exception.code, 'gradle_source_pin_changed')
+
+    def source_before_work_manager(self):
+        data = self.source_before_arm64_packaging()
         added = (
             b'    val workManagerVersion = "2.11.2"\n'
             b'    implementation("androidx.work:work-runtime:$workManagerVersion")\n'

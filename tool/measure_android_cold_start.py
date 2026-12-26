@@ -23,7 +23,7 @@ from xml.etree import ElementTree
 PACKAGE = 'com.german.recall.syntheticbenchmark'
 ORIGINAL_PACKAGE = 'com.german.health_anki_flutter'
 MANIFEST = Path('android/app/src/main/AndroidManifest.xml')
-BASE_GRADLE_SHA = 'af73b717602c1baa9a2655293dcd00a0ed0e0fb670cb3dd4e18ea80dbe3ebff4'
+BASE_GRADLE_SHA = '1c096d4c1067f067d819aa20529b38a6145c1b7987da7f3dc1cb74a3fc248531'
 # The manifest pins house_style and Unicode normalization.
 # Continue pinning every non-version byte, including dependencies and assets.
 BASE_PUBSPEC_SHA = '742a76dd39b83001fa5bffff319bfe4900191aea32b9df5a491e6ee2f2890074'
@@ -64,8 +64,8 @@ def require_ci() -> None:
             sys.platform == 'linux', 'isolated_hosted_ci_required')
 
 
-def isolated_gradle(data: bytes) -> bytes:
-    require(sha(data) == BASE_GRADLE_SHA, 'gradle_source_pin_changed')
+def isolated_gradle(data: bytes, pin: str | None = None) -> bytes:
+    require(sha(data) == (BASE_GRADLE_SHA if pin is None else pin), 'gradle_source_pin_changed')
     text = data.decode('utf-8')
     pattern = r'(?m)^(\s*applicationId\s*=\s*")' + re.escape(ORIGINAL_PACKAGE) + r'("\s*)$'
     changed, count = re.subn(pattern, lambda match: match[1] + PACKAGE + match[2], text)
@@ -155,9 +155,10 @@ def permitted_source(relative: Path) -> bool:
     return False
 
 
-def prepare(args: argparse.Namespace, pubspec_pin: str | None = None) -> dict:
-    # The live manifest is pinned above. An experiment on a frozen commit names
-    # that commit's own manifest pin instead.
+def prepare(args: argparse.Namespace, *, pubspec_pin: str | None = None,
+            gradle_pin: str | None = None) -> dict:
+    # Only the checkpoint preparer supplies its frozen commit's build pins.
+    # The command line always uses the current app's exact inputs.
     require_ci()
     source = args.source.resolve(strict=True)
     destination = args.destination.absolute()
@@ -169,7 +170,7 @@ def prepare(args: argparse.Namespace, pubspec_pin: str | None = None) -> dict:
     original_gradle = regular_bytes(source / 'android/app/build.gradle.kts')
     original_pubspec = regular_bytes(source / 'pubspec.yaml')
     original_manifest = regular_bytes(source / MANIFEST)
-    patched_gradle = isolated_gradle(original_gradle)
+    patched_gradle = isolated_gradle(original_gradle, gradle_pin)
     patched_pubspec = technical_assets_only(original_pubspec, pubspec_pin)
     patched_manifest = isolated_manifest(original_manifest)
     destination.mkdir(mode=0o700, parents=True, exist_ok=False)
