@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:house_style/house_style.dart';
@@ -97,9 +98,13 @@ class _PageTurnState extends State<PageTurn>
     );
     _motion.duration = widget.wait + PageTurn.duration;
     _motion.forward(from: 0);
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted && pictures == _pictures) pictures.after = _photograph();
-    });
+    // A phone shows the new card live under the turning page. A picture
+    // of it is only needed for an incoming sheet or the back of a spread.
+    if (pictures.needsAfter) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && pictures == _pictures) pictures.after = _photograph();
+      });
+    }
   }
 
   double get _scale => math.min(MediaQuery.devicePixelRatioOf(context), 3);
@@ -179,7 +184,32 @@ class _Pictures {
   /// There from the second frame on; until then nothing of it is in sight.
   ui.Image? after;
 
+  bool get needsAfter =>
+      turning == Turning.lay ||
+      turning == Turning.undo ||
+      (facing && turning != Turning.lift);
+
+  // Both sides of the paper can use the same photograph in one frame.
+  // Keep one shader per photograph until the whole turn is over. CanvasKit
+  // releases its image handle when a shader is disposed, so give it its own.
+  final _paints = <ui.Image, Paint>{};
+  Paint picture(ui.Image image) => _paints.putIfAbsent(
+    image,
+    () => Paint()
+      ..shader = ui.ImageShader(
+        kIsWeb ? image.clone() : image,
+        TileMode.clamp,
+        TileMode.clamp,
+        Matrix4.identity().storage,
+        filterQuality: FilterQuality.medium,
+      ),
+  );
+
   void dispose() {
+    for (final paint in _paints.values) {
+      paint.shader?.dispose();
+    }
+    _paints.clear();
     before.dispose();
     after?.dispose();
     after = null;
@@ -246,6 +276,7 @@ class _TurnPainter extends CustomPainter {
       width: facing ? half : size.width,
       front: front,
       back: back,
+      picture: pictures.picture,
       scale: scale,
       toRight: toRight,
     ).paint(canvas, undo ? 1 - t : t);
