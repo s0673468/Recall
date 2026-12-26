@@ -104,6 +104,12 @@ a different certificate cannot update an existing installation.
   --dart-define-from-file=config/supabase.local.json
 ```
 
+For the Fold, add `--target-platform android-arm64` to the APK command. This
+keeps the same version code and signing configuration and includes only the
+native libraries the phone uses. Check that `aapt2 dump badging` lists just
+`arm64-v8a` and run the upgrade test on an ARM64 emulator. Use the default
+command for a universal APK.
+
 Keep `--pub` on both release commands. The pinned Flutter SDK uses this step
 to regenerate the Android plugin registry for release mode. A registry left by
 a debug build or `flutter pub get` includes the development-only

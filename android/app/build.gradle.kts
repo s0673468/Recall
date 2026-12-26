@@ -77,6 +77,15 @@ android {
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+        // Single-target Flutter builds still include secondary plugin ABIs.
+        // Without libflutter.so those architectures cannot start the app.
+        if (providers.gradleProperty("target-platform").orNull == "android-arm64" &&
+            !providers.gradleProperty("split-per-abi").orNull.toBoolean()) {
+            ndk {
+                abiFilters.clear()
+                abiFilters.add("arm64-v8a")
+            }
+        }
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
