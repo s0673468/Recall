@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
@@ -41,11 +42,16 @@ class PageTurn extends StatefulWidget {
     this.turning = Turning.on,
     this.facing = false,
     this.wait = Duration.zero,
+    this.next,
   });
 
   /// A new key turns the page. The same key only updates it.
   final Object pageKey;
   final Widget child;
+
+  /// Optionally lay out one text page while the reader is still on this
+  /// one. A misprediction is harmless. [pageKey] always decides what shows.
+  final ({Object key, Widget child})? next;
   final Turning turning;
 
   /// Whether [child] is two pages side by side. The sheet then turns over the
@@ -73,15 +79,38 @@ class _PageTurnState extends State<PageTurn>
           if (status == AnimationStatus.completed) setState(_clear);
         });
   final _paper = GlobalKey();
-  int _page = 0;
   _Pictures? _pictures;
+  Object? _ready;
+  Timer? _wait;
+  // Give the answer time to unfold. If he is already moving on, do
+  // nothing. No work is needed on page turns outside Study.
+  void _prepare() {
+    _wait?.cancel();
+    _ready = null;
+    final next = widget.next;
+    if (next != null && next.key != widget.pageKey) {
+      _wait = Timer(
+        const Duration(milliseconds: 500),
+        () => setState(() => _ready = next.key),
+      );
+    }
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _prepare();
+  }
 
   @override
   void didUpdateWidget(PageTurn old) {
     super.didUpdateWidget(old);
+    if (old.next?.key != widget.next?.key || old.pageKey != widget.pageKey) {
+      _prepare();
+    }
     if (old.pageKey == widget.pageKey) return;
     _clear();
-    _page++;
+
     if (widget.turning == Turning.still || HouseMotion.isDisabled(context)) {
       return;
     }
@@ -134,9 +163,19 @@ class _PageTurnState extends State<PageTurn>
   @override
   void dispose() {
     _clear();
+    _wait?.cancel();
     _motion.dispose();
     super.dispose();
   }
+
+  Widget _sheet(Object key, Widget child, {required bool waiting}) => Offstage(
+    key: ValueKey(key),
+    offstage: waiting,
+    child: ExcludeFocus(
+      excluding: waiting,
+      child: TickerMode(enabled: !waiting, child: child),
+    ),
+  );
 
   @override
   Widget build(BuildContext context) => Stack(
@@ -150,7 +189,14 @@ class _PageTurnState extends State<PageTurn>
           key: _paper,
           child: ColoredBox(
             color: context.palette.page,
-            child: KeyedSubtree(key: ValueKey(_page), child: widget.child),
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                _sheet(widget.pageKey, widget.child, waiting: false),
+                if (widget.next case final next? when next.key == _ready)
+                  _sheet(next.key, next.child, waiting: true),
+              ],
+            ),
           ),
         ),
       ),

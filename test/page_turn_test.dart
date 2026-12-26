@@ -11,11 +11,13 @@ void main() {
     bool facing = false,
     bool still = false,
     VoidCallback? onTap,
+    ({Object key, Widget child})? next,
   }) => MaterialApp(
     home: MediaQuery(
       data: MediaQueryData(disableAnimations: still),
       child: PageTurn(
         pageKey: text,
+        next: next,
         turning: turning,
         facing: facing,
         child: Center(
@@ -24,6 +26,40 @@ void main() {
       ),
     ),
   );
+  testWidgets('a waiting page cannot take focus or survive a change of plan', (
+    tester,
+  ) async {
+    final node = FocusNode();
+    addTearDown(node.dispose);
+    await tester.pumpWidget(
+      page(
+        'current',
+        Turning.on,
+        next: (
+          key: 'later',
+          child: Focus(focusNode: node, child: const Text('later')),
+        ),
+      ),
+    );
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.text('later', skipOffstage: false), findsOneWidget);
+    expect(node.canRequestFocus, isFalse);
+    expect(find.semantics.byLabel('later'), findsNothing);
+    await tester.pumpWidget(
+      page(
+        'changed',
+        Turning.still,
+        next: (key: 'more', child: const Text('more')),
+      ),
+    );
+    expect(find.text('changed'), findsOneWidget);
+    expect(find.text('later', skipOffstage: false), findsNothing);
+    // Switching away also cancels work that hasn't started.
+    await tester.pumpWidget(page('elsewhere', Turning.still));
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.text('more', skipOffstage: false), findsNothing);
+    expect(find.text('elsewhere'), findsOneWidget);
+  });
   final paper = find.descendant(
     of: find.byType(PageTurn),
     matching: find.byWidgetPredicate(

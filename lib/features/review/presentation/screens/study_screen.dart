@@ -58,11 +58,14 @@ class StudyScreen extends StatefulWidget {
   State<StudyScreen> createState() => _StudyScreenState();
 }
 
+final _imageTag = RegExp(r'<\s*img\b', caseSensitive: false);
+
 class _StudyScreenState extends State<StudyScreen> {
   /// The link under the answer on the page now open. The page being turned
   /// away still holds its own, so every page gets a new one.
   ({Object page, GlobalKey<StudyReadingActionState> key})? _reading;
   final _explainerScroll = ScrollController();
+  final _waitingScroll = ScrollController();
   final _pad = GlobalKey<StudyPadState>();
   final _keys = FocusNode(debugLabel: 'Study keys');
   bool _here = true;
@@ -108,6 +111,7 @@ class _StudyScreenState extends State<StudyScreen> {
   @override
   void dispose() {
     _explainerScroll.dispose();
+    _waitingScroll.dispose();
     _keys.dispose();
     super.dispose();
   }
@@ -364,6 +368,8 @@ class _StudyScreenState extends State<StudyScreen> {
 
       // On a spread Back closes the explainer first, as it does on one page.
       final here = (AppPlace.maybeOf(context) ?? 0) == 0;
+      final canPrepare =
+          here && !reading && card != null && s.showBack && s.remaining > 1;
       return PopScope(
         canPop: !(reading && here),
         onPopInvokedWithResult: (didPop, _) {
@@ -401,6 +407,7 @@ class _StudyScreenState extends State<StudyScreen> {
                       spread: spread,
                       page: PageTurn(
                         pageKey: turn,
+                        next: canPrepare ? _next(s, spread) : null,
                         turning: turning,
                         facing: spread,
                         // He sees it go once the menu is off the page.
@@ -420,6 +427,23 @@ class _StudyScreenState extends State<StudyScreen> {
       );
     },
   );
+
+  // Prepare the question only. Media and reading links must never start a
+  // request for a card the person may not actually reach.
+  ({Object key, Widget child})? _next(ReviewState s, bool spread) {
+    final card = s.queue[s.index + 1];
+    if (_imageTag.hasMatch(card.front) || card.latexSvg != null) return null;
+    return (
+      key: (card.id, s.reviewedThisSession + 1),
+      child: _CardPage(
+        key: ValueKey('study_card_${card.id}'),
+        card: card,
+        showBack: false,
+        spread: spread,
+        waitingScroll: _waitingScroll,
+      ),
+    );
+  }
 
   _Page _session(
     ReviewState s,
@@ -606,6 +630,7 @@ class _CardPage extends StatelessWidget {
     required this.showBack,
     required this.spread,
     this.folded = false,
+    this.waitingScroll,
     this.beside,
     this.readingAction,
   });
@@ -616,12 +641,23 @@ class _CardPage extends StatelessWidget {
 
   /// Whether he marked it as wrong.
   final bool folded;
+  final ScrollController? waitingScroll;
+  bool get waiting => waitingScroll != null;
   final Widget? beside;
   final Widget? readingAction;
 
   @override
-  Widget build(BuildContext context) =>
-      DogEar(folded: folded, child: _page(context));
+  Widget build(BuildContext context) {
+    final page = DogEar(folded: folded, child: _page(context));
+    final primary = PrimaryScrollController.maybeOf(context);
+    if (primary == null) return page;
+    // An offstage scroll view must never attach to the live page's
+    // controller. Keep the same tree when the question comes into view.
+    return PrimaryScrollController(
+      controller: waitingScroll ?? primary,
+      child: page,
+    );
+  }
 
   Widget _page(BuildContext context) {
     final palette = context.palette;
@@ -636,13 +672,15 @@ class _CardPage extends StatelessWidget {
           child: KeepsPlace(
             children: [
               CardQuestion(card: card, revealed: showBack),
-              _Reveal(
-                shown: showBack,
-                before: margin,
-                after: margin,
-                builder: (context) =>
-                    CardAnswer(card: card, readingAction: readingAction),
-              ),
+              if (!waiting)
+                _Reveal(
+                  shown: showBack,
+                  prepare: !_imageTag.hasMatch(card.back),
+                  before: margin,
+                  after: margin,
+                  builder: (context) =>
+                      CardAnswer(card: card, readingAction: readingAction),
+                ),
             ],
           ),
         ),
@@ -673,14 +711,19 @@ class _CardPage extends StatelessWidget {
                   beside ??
                   SingleChildScrollView(
                     padding: EdgeInsets.fromLTRB(gutter, sink, margin, 40),
-                    child: _Reveal(
-                      shown: showBack,
-                      sideways: true,
-                      before: gutter,
-                      after: margin,
-                      builder: (context) =>
-                          CardAnswer(card: card, readingAction: readingAction),
-                    ),
+                    child: waiting
+                        ? const SizedBox.shrink()
+                        : _Reveal(
+                            shown: showBack,
+                            prepare: !_imageTag.hasMatch(card.back),
+                            sideways: true,
+                            before: gutter,
+                            after: margin,
+                            builder: (context) => CardAnswer(
+                              card: card,
+                              readingAction: readingAction,
+                            ),
+                          ),
                   ),
             ),
           ),
@@ -696,6 +739,7 @@ class _CardPage extends StatelessWidget {
 class _Reveal extends StatefulWidget {
   const _Reveal({
     required this.shown,
+    required this.prepare,
     required this.builder,
     required this.before,
     required this.after,
@@ -703,6 +747,7 @@ class _Reveal extends StatefulWidget {
   });
 
   final bool shown;
+  final bool prepare;
   final bool sideways;
 
   /// The page's margins on either side of the answer.
@@ -729,7 +774,7 @@ class _RevealState extends State<_Reveal> with SingleTickerProviderStateMixin {
   @override
   void initState() {
     super.initState();
-    if (!_set) {
+    if (!_set && widget.prepare) {
       _wait = Timer(PageTurn.duration + const Duration(milliseconds: 160), () {
         setState(() => _set = true);
       });
@@ -788,8 +833,13 @@ class _RevealState extends State<_Reveal> with SingleTickerProviderStateMixin {
 
   @override
   Widget build(BuildContext context) {
-    if (!_set) return const SizedBox.shrink();
-    return Offstage(offstage: !widget.shown, child: _answer(context));
+    if (!_set || !widget.shown && !widget.prepare) {
+      return const SizedBox.shrink();
+    }
+    return Offstage(
+      offstage: !widget.shown,
+      child: ExcludeFocus(excluding: !widget.shown, child: _answer(context)),
+    );
   }
 
   Widget _answer(BuildContext context) {
