@@ -2,10 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:house_style/house_style.dart';
 
+import '../../../../core/widgets/book/arriving.dart';
 import '../../../../core/widgets/book/book_edges.dart';
 import '../../../../core/widgets/book/book_layout.dart';
 import '../../../../core/widgets/book/book_page.dart';
-import '../../../../core/widgets/book/keeps_place.dart';
 import '../../../../core/widgets/frame/app_head.dart';
 import '../../../../core/widgets/frame/main_button.dart';
 import '../../../../theme/recall_palette.dart';
@@ -15,6 +15,7 @@ import '../../domain/figure_box.dart';
 import '../../domain/primer_layout.dart';
 import '../../domain/stats_models.dart';
 import '../widgets/card_face.dart';
+import '../widgets/figure_ink.dart';
 import '../widgets/try_it.dart';
 
 /// An explainer to go on with.
@@ -168,6 +169,7 @@ class PrimerContent extends StatelessWidget {
       revealCloze: true,
       selectable: false,
       textAlign: TextAlign.start,
+      prose: true,
       cacheKey: key,
       style: style,
     );
@@ -321,7 +323,7 @@ class PrimerContent extends StatelessWidget {
             padding: pad + EdgeInsets.symmetric(horizontal: side),
             child: KeyedSubtree(
               key: const Key('recall_primer_hero'),
-              child: KeepsPlace(
+              child: Arriving(
                 children: [
                   for (final child in children)
                     child is _Picture ? child : BookMeasure(child: child),
@@ -356,17 +358,19 @@ class PrimerOpening extends StatelessWidget {
     final figure =
         page.figureSvg ??
         blocks.whereType<PrimerFigureBlock>().firstOrNull?.figure.svg;
+    final drawing = figure == null ? null : tightFigure(figure);
     final line = first == null
         ? ''
         : splitTopLevelParagraphs(first.html).first.trim();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (figure != null) ...[
+        if (drawing != null) ...[
           _Fitted(
-            drawing: tightFigure(figure),
+            drawing: drawing,
             child: SvgPicture.string(
-              tightFigure(figure),
+              drawing,
+              colorMapper: const FigureInk(),
               errorBuilder: (_, _, _) => const SizedBox.shrink(),
             ),
           ),
@@ -506,6 +510,7 @@ class _PrimerFigureState extends State<_PrimerFigure> {
           _drawing,
           key: widget.figureKey,
           fit: BoxFit.contain,
+          colorMapper: const FigureInk(),
           errorBuilder: (_, _, _) => const SizedBox.shrink(),
         ),
       ),
@@ -532,6 +537,7 @@ class FigureZoomScreen extends StatelessWidget {
         child: SvgPicture.string(
           svg,
           fit: BoxFit.contain,
+          colorMapper: const FigureInk(),
           errorBuilder: (_, _, _) => const SizedBox.shrink(),
         ),
       ),

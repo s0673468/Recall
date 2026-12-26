@@ -10,28 +10,20 @@ import '../../../../core/widgets/book/book_problem.dart';
 import '../../../../navigation/recall_page_route.dart';
 import '../../../../theme/recall_palette.dart';
 import '../../../../theme/recall_type.dart';
+import '../../application/read_library.dart';
 import '../../application/remediation_service.dart';
 import '../../application/review_controller.dart';
 import '../../application/stats_service.dart';
 import '../../data/card_search_index.dart';
 import '../../data/local_review_store.dart';
 import '../../data/recall_api.dart';
-import '../../domain/concept_attribution.dart';
 import '../../data/models.dart' show ReviewCard;
+import '../../domain/concept_attribution.dart';
 import '../../domain/stats_models.dart';
 import '../../domain/study_day.dart';
 import '../widgets/card_hit.dart';
 import 'card_page_screen.dart';
 import 'primer_screen.dart';
-
-typedef _ReadData = ({
-  List<ReviewLogEntry> reviewLog,
-  Map<String, String> noteTags,
-  List<ConceptNodeInfo> conceptNodes,
-  List<ConceptPage> conceptPages,
-});
-
-typedef _Chapter = ({String name, List<ConceptPage> pages});
 
 /// The contents page: what to reread, what you were just studying, and every
 /// chapter. One line finds an explainer or a card.
@@ -60,7 +52,9 @@ class ReadScreen extends StatefulWidget {
 
 class ReadScreenState extends State<ReadScreen> {
   late final StatsService _service = StatsService(widget.api);
-  late Future<_ReadData> _data;
+  late Future<ReadLibrary> _data;
+  ReadLibrary? _library;
+  ({ReadLibrary data, ConceptPage page, Widget widget})? _opening;
   final _query = TextEditingController();
   final _queryFocus = FocusNode();
   final _open = <String>{};
@@ -84,6 +78,7 @@ class ReadScreenState extends State<ReadScreen> {
     widget.store.snapshotRevision.addListener(_onCardsSaved);
     widget.controller?.addListener(_onStudy);
     _query.addListener(_onQuery);
+    _queryFocus.addListener(_onField);
     _fetch();
   }
 
@@ -150,6 +145,11 @@ class ReadScreenState extends State<ReadScreen> {
     });
   }
 
+  /// The keyboard takes a moment to come up. The cards are ready by then.
+  void _onField() {
+    if (_queryFocus.hasFocus) _cards ??= _loadCards()..ignore();
+  }
+
   /// Cards are read from this device only once a search needs them.
   /// The next letter tries once more after a failed read.
   void _onQuery() => setState(() {
@@ -201,12 +201,19 @@ class ReadScreenState extends State<ReadScreen> {
         _service.loadConceptPages(refresh: refresh),
         _readMissed(),
       ]);
-      return (
-        reviewLog: results[0] as List<ReviewLogEntry>,
-        noteTags: results[1] as Map<String, String>,
-        conceptNodes: results[2] as List<ConceptNodeInfo>,
-        conceptPages: results[3] as List<ConceptPage>,
-      );
+      final log = results[0] as List<ReviewLogEntry>;
+      final tags = results[1] as Map<String, String>;
+      final nodes = results[2] as List<ConceptNodeInfo>;
+      final pages = results[3] as List<ConceptPage>;
+      final known = _library;
+      return known != null && known.isOf(log, tags, nodes, pages)
+          ? known
+          : _library = ReadLibrary(
+              reviewLog: log,
+              noteTags: tags,
+              conceptNodes: nodes,
+              conceptPages: pages,
+            );
     }();
     // The page shows the failure; nothing else waits for this load.
     _data.ignore();
@@ -220,7 +227,7 @@ class ReadScreenState extends State<ReadScreen> {
     } catch (_) {}
   }
 
-  Future<void> _openPage(ConceptPage page, _ReadData data) async {
+  Future<void> _openPage(ConceptPage page, ReadLibrary data) async {
     // Otherwise the keyboard is back over the list when the page closes.
     _queryFocus.unfocus();
     await Navigator.of(context).push(_route(page, data));
@@ -228,9 +235,9 @@ class ReadScreenState extends State<ReadScreen> {
 
   /// An explainer ends with the way to the next one, which takes its place, so
   /// Back always leads here.
-  Route<void> _route(ConceptPage page, _ReadData data) {
+  Route<void> _route(ConceptPage page, ReadLibrary data) {
     unawaited(widget.store.primerOpened(page.nodeId));
-    final next = _after(page, data);
+    final next = data.after(page);
     return buildRecallPageRoute<void>(
       nativeIos: recallRunsAsNativeIos(),
       builder: (_) => PrimerScreen(
@@ -247,16 +254,6 @@ class ReadScreenState extends State<ReadScreen> {
               ),
       ),
     );
-  }
-
-  /// The one below it in the contents, or null at the very end.
-  static ConceptPage? _after(ConceptPage page, _ReadData data) {
-    final all = [
-      for (final chapter in _chapters(data.conceptPages, data.conceptNodes))
-        ...chapter.pages,
-    ];
-    final at = all.indexWhere((other) => other.nodeId == page.nodeId);
-    return at < 0 || at + 1 >= all.length ? null : all[at + 1];
   }
 
   void _openCard(CardSearchHit hit) {
@@ -276,7 +273,7 @@ class ReadScreenState extends State<ReadScreen> {
   }
 
   @override
-  Widget build(BuildContext context) => FutureBuilder<_ReadData>(
+  Widget build(BuildContext context) => FutureBuilder<ReadLibrary>(
     future: _data,
     builder: (context, snapshot) {
       final data = snapshot.data;
@@ -343,14 +340,15 @@ class ReadScreenState extends State<ReadScreen> {
   void _retry() => unawaited(reload(refresh: true));
 
   /// What today asks for: topics he missed first, then the ones he just had.
-  List<Widget> _now(_ReadData data) {
+  List<Widget> _now(ReadLibrary data) {
     final now = widget.clock();
     final reread = visibleRemediationPages(
       queue: _missed,
       conceptNodes: data.conceptNodes,
       conceptPages: data.conceptPages,
     ).take(ReadScreen.recentLimit).toList();
-    final lately = _lately(data, now)
+    final lately = data
+        .lately(now, _justHad)
         .where((page) => !reread.contains(page))
         .take(ReadScreen.recentLimit - reread.length)
         .toList();
@@ -374,11 +372,21 @@ class ReadScreenState extends State<ReadScreen> {
         ? null
         : all[StudyDay.start(now).difference(DateTime.utc(2026)).inDays %
               all.length];
-    Widget opening(ConceptPage page) => _OpenPage(
-      key: ValueKey('recall_primer_row_${page.nodeId}'),
-      page: page,
-      onTap: () => unawaited(_openPage(page, data)),
-    );
+    // The same widget again costs nothing when the rest of the page changes.
+    Widget opening(ConceptPage page) {
+      final known = _opening;
+      if (known != null && known.data == data && known.page == page) {
+        return known.widget;
+      }
+      final widget = _OpenPage(
+        key: ValueKey('recall_primer_row_${page.nodeId}'),
+        page: page,
+        onTap: () => unawaited(_openPage(page, data)),
+      );
+      _opening = (data: data, page: page, widget: widget);
+      return widget;
+    }
+
     return [
       if (groups.isEmpty && open != null) opening(open),
       for (final (label, pages) in groups) ...[
@@ -400,72 +408,7 @@ class ReadScreenState extends State<ReadScreen> {
     ];
   }
 
-  /// The last days' topics, the latest first. Today's come from this device:
-  /// the server hears of them a little later.
-  List<ConceptPage> _lately(_ReadData data, DateTime now) {
-    final pages = ConceptAttribution.recentConceptPages(
-      reviewLog: data.reviewLog,
-      noteTags: data.noteTags,
-      conceptPages: data.conceptPages,
-      today: now,
-    );
-    final last = <String, DateTime>{};
-    final tomorrow = DateTime(now.year, now.month, now.day + 1);
-    for (final review in data.reviewLog) {
-      if (review.guid == null || !review.at.isBefore(tomorrow)) continue;
-      for (final id in ConceptAttribution.nodeTags(
-        data.noteTags[review.guid],
-      )) {
-        final seen = last[id];
-        if (seen == null || review.at.isAfter(seen)) last[id] = review.at;
-      }
-    }
-    final byId = {for (final page in data.conceptPages) page.nodeId: page};
-    return {
-      for (final id in _justHad) ?byId[id],
-      ...[...pages]..sort((a, b) {
-        final byReview = last[b.nodeId]!.compareTo(last[a.nodeId]!);
-        return byReview != 0 ? byReview : a.title.compareTo(b.title);
-      }),
-    }.toList();
-  }
-
-  /// Chapters in order, pages without one last, chat pages after the course.
-  static List<_Chapter> _chapters(
-    List<ConceptPage> pages,
-    List<ConceptNodeInfo> nodes,
-  ) {
-    final chapterOf = {for (final node in nodes) node.nodeId: node.module};
-    final chapters = <String, List<ConceptPage>>{};
-    for (final page in pages) {
-      final name = chapterOf[page.nodeId]?.trim() ?? '';
-      (chapters[name] ??= []).add(page);
-    }
-    int place(String name) => name.isEmpty
-        ? 2
-        : name == ConceptAttribution.chatModule
-        ? 1
-        : 0;
-    final names = chapters.keys.toList()
-      ..sort((a, b) {
-        final byPlace = place(a).compareTo(place(b));
-        return byPlace != 0 ? byPlace : a.compareTo(b);
-      });
-    return [
-      for (final name in names)
-        (
-          name: name.isEmpty ? 'Everything else' : name,
-          pages: chapters[name]!
-            ..sort(
-              (a, b) => name == ConceptAttribution.chatModule
-                  ? b.updatedAt.compareTo(a.updatedAt)
-                  : a.title.compareTo(b.title),
-            ),
-        ),
-    ];
-  }
-
-  List<Widget> _contents(_ReadData data) {
+  List<Widget> _contents(ReadLibrary data) {
     final spread = BookLayout.isSpread(context);
     if (data.conceptPages.isEmpty) {
       return [
@@ -480,10 +423,9 @@ class ReadScreenState extends State<ReadScreen> {
         ),
       ];
     }
-    final chapters = _chapters(data.conceptPages, data.conceptNodes);
     // One flat run of lines, so 349 explainers cost only the ones in view.
     final lines = <({String chapter, ConceptPage? page})>[
-      for (final chapter in chapters) ...[
+      for (final chapter in data.chapters) ...[
         (chapter: chapter.name, page: null),
         if (_open.contains(chapter.name))
           for (final page in chapter.pages) (chapter: chapter.name, page: page),
@@ -523,30 +465,9 @@ class ReadScreenState extends State<ReadScreen> {
     ];
   }
 
-  List<Widget> _found(_ReadData data) {
+  List<Widget> _found(ReadLibrary data) {
     final spread = BookLayout.isSpread(context);
-    final query = foldCardSearchText(_query.text);
-    final chapterOf = {
-      for (final node in data.conceptNodes) node.nodeId: node.module,
-    };
-    final titled = <ConceptPage>[], inChapter = <ConceptPage>[];
-    for (final page in data.conceptPages) {
-      if (foldCardSearchText(page.title).contains(query)) {
-        titled.add(page);
-      } else if (foldCardSearchText(
-        chapterOf[page.nodeId] ?? '',
-      ).contains(query)) {
-        inChapter.add(page);
-      }
-    }
-    titled.sort((a, b) {
-      final starts =
-          (foldCardSearchText(a.title).startsWith(query) ? 0 : 1) -
-          (foldCardSearchText(b.title).startsWith(query) ? 0 : 1);
-      return starts != 0 ? starts : a.title.compareTo(b.title);
-    });
-    inChapter.sort((a, b) => a.title.compareTo(b.title));
-    final pages = [...titled, ...inChapter];
+    final pages = data.find(_query.text);
     return [
       if (pages.isNotEmpty) ...[
         SliverToBoxAdapter(child: BookLabel('Topics', top: spread ? 0 : 28)),

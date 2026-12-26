@@ -5,6 +5,7 @@ import 'package:fsrs/fsrs.dart' show Rating;
 import 'package:house_style/house_style.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:health_anki_flutter/core/widgets/frame/app_frame.dart';
 import 'package:health_anki_flutter/features/review/application/fsrs_engine.dart';
 import 'package:health_anki_flutter/features/review/application/review_controller.dart';
 import 'package:health_anki_flutter/features/review/data/catch_up_state.dart';
@@ -57,6 +58,7 @@ Future<void> _choose(
 Future<({ReviewController controller, FakeRecallApi api})> _pumpStudy(
   WidgetTester tester, {
   int cards = 2,
+  ValueNotifier<int>? tab,
   bool catchUp = false,
 }) async {
   SharedPreferences.setMockInitialValues({});
@@ -92,11 +94,24 @@ Future<({ReviewController controller, FakeRecallApi api})> _pumpStudy(
     api.beforeQueue = () async => throw StateError('Synthetic offline fetch');
     await controller.refresh();
   });
+  final study = StudyScreen(controller: controller, nativeIos: false);
   await tester.pumpWidget(
     MaterialApp(
       theme: buildHouseTheme(),
       home: Scaffold(
-        body: StudyScreen(controller: controller, nativeIos: false),
+        body: tab == null
+            ? study
+            : ValueListenableBuilder<int>(
+                valueListenable: tab,
+                child: study,
+                builder: (context, index, child) => AppPlace(
+                  index: index,
+                  child: ExcludeFocus(
+                    excluding: index != 0,
+                    child: Offstage(offstage: index != 0, child: child),
+                  ),
+                ),
+              ),
       ),
     ),
   );
@@ -137,6 +152,43 @@ void main() {
       expect(api.applied, isEmpty);
       await tester.pumpWidget(const SizedBox.shrink());
     });
+
+    testWidgets(
+      'changing tabs forgets a prepared question and restores the keys',
+      (tester) async {
+        final tab = ValueNotifier(0);
+        addTearDown(tab.dispose);
+        final (:controller, api: _) = await _pumpStudy(tester, tab: tab);
+        Future<void> space() => _act(
+          tester,
+          controller,
+          () => tester.sendKeyEvent(LogicalKeyboardKey.space),
+        );
+        await space();
+        await tester.pump(const Duration(seconds: 1));
+        const key = ValueKey('study_card_2');
+        final staged = find.byKey(key, skipOffstage: false);
+        expect(staged, findsOneWidget);
+        expect(find.byKey(key), findsNothing);
+        tab.value = 1;
+        await tester.pumpAndSettle();
+        expect(staged, findsNothing);
+        await space();
+        await tester.pump(const Duration(seconds: 1));
+        expect(await tester.runAsync(controller.store.outbox), isEmpty);
+        expect(staged, findsNothing);
+        tab.value = 0;
+        await tester.pumpAndSettle();
+        expect(find.text('Good'), findsOneWidget);
+        await space();
+        final pending = (await tester.runAsync(controller.store.outbox))!;
+        expect(pending, hasLength(1));
+        expect(pending.single['card_id'], 1);
+        expect(pending.single['rating'], Rating.good.value);
+        expect(find.byKey(key), findsOneWidget);
+        await tester.pumpWidget(const SizedBox.shrink());
+      },
+    );
 
     final ratings = {
       LogicalKeyboardKey.digit1: Rating.again,

@@ -261,7 +261,7 @@ class PreparerTests(unittest.TestCase):
                            ('STORE_SHA',H(self.STORE)),('STORE_BLOB','d'*40),
                            ('FIXTURE_SHA',H(self.FIXTURE)),('PATCH_SHA',H(self.PATCH))]:
             self.mocks.enter_context(patch.object(contract,name,value))
-        self.mocks.enter_context(patch.object(cold,'BASE_GRADLE_SHA',H(self.GRADLE)))
+        self.mocks.enter_context(patch.object(contract,'SOURCE_GRADLE_SHA',H(self.GRADLE)))
         self.mocks.enter_context(patch.object(contract,'SOURCE_PUBSPEC_SHA',cold.pubspec_pin_sha(self.PUBSPEC)))
 
     def test_invented_exact_patch_scope_context_and_result_pins(self):
@@ -361,6 +361,27 @@ class PreparerTests(unittest.TestCase):
                         prepare.prepare(args)
                 self.assertEqual(caught.exception.code, 'pubspec_source_pin_changed')
                 self.assertFalse(args.destination.exists())
+
+    def test_checkpoint_rejects_a_live_gradle_file_even_if_its_live_pin_matches(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            source, _, payload = self.source(root)
+            live = self.GRADLE + b'// Later app build.\n'
+            (source / 'android/app/build.gradle.kts').write_bytes(live)
+            args = types.SimpleNamespace(
+                source=source, destination=root / 'copy', source_commit=contract.SOURCE,
+                variant='baseline', fixture_sha=H(self.FIXTURE), patch=payload,
+                fixture=source / prepare.ENTRY,
+            )
+            with (
+                patch.dict(os.environ, {'RUNNER_TEMP': temp}),
+                patch.object(cold, 'require_ci', lambda: None),
+                patch.object(cold, 'BASE_GRADLE_SHA', H(live)),
+                self.assertRaises(cold.Refused) as caught,
+            ):
+                prepare.prepare(args)
+            self.assertEqual(caught.exception.code, 'gradle_source_pin_changed')
+            self.assertFalse(args.destination.exists())
 
     def test_both_variant_technical_copies_preserve_source_and_exclude_data(self):
         with tempfile.TemporaryDirectory() as temp:

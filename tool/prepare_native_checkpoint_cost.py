@@ -59,7 +59,8 @@ def prepare(args):
     contract.require(cold.sha(controller)==contract.BASE_CONTROLLER and cold.sha(store)==contract.STORE_SHA and cold.sha(entry)==args.fixture_sha,'baseline_source_pin_invalid')
     patch=cold.regular_bytes(args.patch);changed=apply_checkpoint(controller,patch)
     args.destination=destination;args.source=source
-    base=cold.prepare(args,pubspec_pin=contract.SOURCE_PUBSPEC_SHA)
+    base=cold.prepare(args,pubspec_pin=contract.SOURCE_PUBSPEC_SHA,
+                      gradle_pin=contract.SOURCE_GRADLE_SHA)
     target=destination/CONTROLLER
     contract.require(cold.regular_bytes(target)==controller and cold.regular_bytes(destination/STORE)==store,'technical_copy_changed_source')
     if args.variant=='checkpoint':target.write_bytes(changed)

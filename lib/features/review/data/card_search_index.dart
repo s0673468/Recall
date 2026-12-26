@@ -93,63 +93,109 @@ class CardSearchIndex {
     return CardSearchIndex._(input.owner, cards);
   }
 
+  /// Cards that say [query] just as he typed it, questions before answers.
+  /// When none does, those that have each of its words somewhere.
   List<CardSearchHit> find(String owner, String query) {
     if (owner != _owner) return const [];
-    final needle = foldCardSearchText(query);
-    if (needle.isEmpty) return const [];
-    final hits = <CardSearchHit>[];
+    final words = SearchWords(query);
+    if (words.isEmpty) return const [];
+    final asked = <CardSearchHit>[], answered = <CardSearchHit>[];
+    CardSearchHit hit(_SearchableCard card, String match) =>
+        (card: card.card, deck: card.deck, front: card.front, match: match);
     for (final card in _cards) {
-      final frontMatches = card.foldedFront.contains(needle);
-      if (!frontMatches && !card.foldedBack.contains(needle)) continue;
-      hits.add((
-        card: card.card,
-        deck: card.deck,
-        front: card.front,
-        match: frontMatches ? card.front : card.back,
-      ));
-      if (hits.length == maxResults) break;
+      if (card.foldedFront.contains(words.phrase)) {
+        asked.add(hit(card, card.front));
+        if (asked.length == maxResults) return asked;
+      } else if (answered.length < maxResults &&
+          card.foldedBack.contains(words.phrase)) {
+        answered.add(hit(card, card.back));
+      }
     }
-    return hits;
+    if (asked.isEmpty && answered.isEmpty && words.words.length > 1) {
+      for (final card in _cards) {
+        if (words.allIn(card.foldedFront)) {
+          asked.add(hit(card, card.front));
+          if (asked.length == maxResults) return asked;
+        } else if (answered.length < maxResults &&
+            words.allIn(card.foldedFront, card.foldedBack)) {
+          answered.add(hit(card, card.back));
+        }
+      }
+    }
+    return [...asked, ...answered.take(maxResults - asked.length)];
   }
 }
 
-final _space = RegExp(r'\s+');
-final _marks = RegExp(r'\p{M}', unicode: true);
-final _nonAscii = RegExp(r'[^\x00-\x7F]');
+/// What he typed, ready to be looked for.
+class SearchWords {
+  SearchWords(String query) : this._(foldCardSearchText(query));
+  SearchWords._(this.phrase)
+    : words = phrase.isEmpty ? const [] : phrase.split(' ').toSet().toList();
 
-String foldCardSearchText(String text) {
-  final lower = text.toLowerCase();
-  final folded = _nonAscii.hasMatch(lower)
-      ? unicode.nfd(lower).replaceAll(_marks, '')
-      : lower;
-  return folded.replaceAll(_space, ' ').trim();
+  final String phrase;
+  final List<String> words;
+
+  bool get isEmpty => words.isEmpty;
+
+  /// Whether each word is in [folded] or in [other].
+  bool allIn(String folded, [String other = '']) =>
+      words.every((word) => folded.contains(word) || other.contains(word));
+
+  /// How many of the words are in [folded].
+  int countIn(String folded) => words.where(folded.contains).length;
 }
 
-String _text(String html) {
+// A single ordinary space needs no processing.
+final _space = RegExp(r'\s{2,}|[^\S ]');
+final _marks = RegExp(r'\p{M}', unicode: true);
+final _nonAscii = RegExp(r'[^\x00-\x7F]+');
+
+String _plain(String text) => text.replaceAll(_space, ' ').trim();
+
+String foldCardSearchText(String text) => _fold(text, plain: false);
+
+String _fold(String text, {required bool plain}) {
+  final lower = text.toLowerCase();
+  // The plain text of a face already has single spaces. Only removing
+  // a combining mark can expose a fresh gap.
+  if (!_nonAscii.hasMatch(lower)) return plain ? lower : _plain(lower);
+  // Decomposition leaves ASCII untouched. Reordering combining marks
+  // at the edges cannot affect the result as we remove them all.
+  return _plain(
+    lower.replaceAllMapped(
+      _nonAscii,
+      (m) => unicode.nfd(m[0]!).replaceAll(_marks, ''),
+    ),
+  );
+}
+
+/// The words a card shows, without its markup.
+String cardSearchText(String html) {
   String clozeText(ClozeNode node) => switch (node) {
     ClozeText(:final text) => text,
     ClozeDeletion(:final content) => content.map(clozeText).join(),
   };
   final body = isCloze(html) ? parseCloze(html).map(clozeText).join() : html;
-  return parseInlineHtml(body)
-      .map(
-        (node) => switch (node) {
-          HtmlText(:final text) => text,
-          HtmlBreak() => ' ',
-          HtmlImage() => '',
-        },
-      )
-      .join()
-      .replaceAll(_space, ' ')
-      .trim();
+  if (!body.contains('<')) return _plain(decodeEntities(body));
+  return _plain(
+    parseInlineHtml(body)
+        .map(
+          (node) => switch (node) {
+            HtmlText(:final text) => text,
+            HtmlBreak() => ' ',
+            HtmlImage() => '',
+          },
+        )
+        .join(),
+  );
 }
 
 class _SearchableCard {
   _SearchableCard(this.card, this.deck)
-    : front = _text(card.front),
-      back = _text(card.back) {
-    foldedFront = foldCardSearchText(front);
-    foldedBack = foldCardSearchText(back);
+    : front = cardSearchText(card.front),
+      back = cardSearchText(card.back) {
+    foldedFront = _fold(front, plain: true);
+    foldedBack = _fold(back, plain: true);
   }
 
   final ReviewCard card;

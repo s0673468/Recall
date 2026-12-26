@@ -13,6 +13,8 @@ CHECKPOINT_CONTROLLER='cebf3ed305c01ce1f7da7f58057681b48f353df0840c557b4ebcabced
 STORE_SHA='59ec9bd265eae9816278c23673a27598594d93e083c0f21666025a35c98edc12'
 STORE_BLOB='afed19667175511fe97b5860b7aff2308b0487d5'
 PATCH_SHA='a55d4b4be18fd87a0393d44504d8cf99b56e69165cb2d27cd57177c6ea123bb9'
+# The pinned source predates the ARM64-only packaging option.
+SOURCE_GRADLE_SHA='af73b717602c1baa9a2655293dcd00a0ed0e0fb670cb3dd4e18ea80dbe3ebff4'
 # pubspec.yaml of SOURCE without its version line, as cold.pubspec_pin_sha reads it.
 SOURCE_PUBSPEC_SHA='15674fe41de9fa28a3baecfc45af6f3f1b39ceb0db36d9716f75725d976377d5'
 TIMINGS={'sync_pending','mark_total','remove_total','native_ack_total','native_ack_max','api_apply_total'}

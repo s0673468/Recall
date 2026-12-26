@@ -36,6 +36,7 @@ Future<({ReviewController controller, FakeRecallApi api})> _study(
   bool still = false,
   String tags = '',
   String? back,
+  String? nextFront,
   int cards = 3,
   int undoLimit = 1,
   double scale = 1,
@@ -53,7 +54,9 @@ Future<({ReviewController controller, FakeRecallApi api})> _study(
           for (var id = 1; id <= cards; id++)
             testCard(
               id: id,
-              front: 'Synthetic question $id',
+              front: id == 2 && nextFront != null
+                  ? nextFront
+                  : 'Synthetic question $id',
               back: back ?? 'Synthetic answer $id',
               tags: tags,
             ),
@@ -138,6 +141,77 @@ void main() {
     expect(await _saved(controller), isEmpty);
     expect(controller.state.current?.id, 1);
     expect(find.text('Synthetic answer 1'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('the answer waits out of sight and out of hearing', (
+    tester,
+  ) async {
+    final (:controller, api: _) = await _study(tester);
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump();
+    const answer = 'Synthetic answer 1';
+    // Set already, so that showing it only has to unfold it.
+    expect(find.text(answer, skipOffstage: false), findsOneWidget);
+    expect(find.text(answer), findsNothing);
+    expect(find.semantics.byLabel(RegExp(answer)), findsNothing);
+    expect(await _saved(controller), isEmpty);
+    await tester.tap(find.text('Show answer'));
+    await tester.pumpAndSettle();
+    expect(find.text(answer), findsOneWidget);
+    expect(find.semantics.byLabel(RegExp(answer)), findsOne);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  for (final size in [_phone, _open]) {
+    testWidgets('the next question waits in private at $size', (tester) async {
+      final (:controller, api: _) = await _study(tester, size: size);
+      await tester.tap(find.text('Show answer'));
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pump();
+      const next = 'Synthetic question 2';
+      final staged = find.text(next, skipOffstage: false);
+      expect(staged, findsOneWidget);
+      expect(find.text(next), findsNothing);
+      expect(find.semantics.byLabel(RegExp(next)), findsNothing);
+      expect(
+        find.text('Synthetic answer 2', skipOffstage: false),
+        findsNothing,
+      );
+      expect(await _saved(controller), isEmpty);
+      final front = tester.element(staged);
+      await tester.tap(find.text('Good'));
+      await tester.pumpAndSettle();
+      expect(find.text(next), findsOneWidget);
+      expect(tester.element(find.text(next)), same(front));
+      expect(find.semantics.byLabel(RegExp(next)), findsOne);
+      expect(await _saved(controller), [(1, Rating.good.value)]);
+      await tester.pumpWidget(const SizedBox());
+    });
+  }
+
+  testWidgets('preparing text never fetches a picture early', (tester) async {
+    const image = '<IMG src="https://example.invalid/test.png" alt="ink">';
+    await _study(
+      tester,
+      nextFront: 'Look at this $image',
+      back: 'Here it is $image',
+    );
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump();
+    expect(
+      find.textContaining('Here it is', skipOffstage: false),
+      findsNothing,
+    );
+    await tester.tap(find.text('Show answer'));
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump();
+    expect(
+      find.byKey(const ValueKey('study_card_2'), skipOffstage: false),
+      findsNothing,
+    );
     await tester.pumpWidget(const SizedBox());
   });
 

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:health_anki_flutter/core/widgets/book/tailpiece.dart';
 import 'package:health_anki_flutter/features/review/data/models.dart';
 import 'package:health_anki_flutter/features/review/presentation/widgets/card_text.dart';
 import 'package:health_anki_flutter/theme/recall_palette.dart';
@@ -298,4 +299,44 @@ void main() {
       await look.close();
     });
   }
+
+  testWidgets('pen', (tester) async {
+    final look = Look(tester, cover, prefix: 'pen-');
+    Tailpiece.resetForTest();
+    await look.open(due: 1);
+    await look.tap('Show answer');
+    await look.tap('Good');
+    await tester.pump(const Duration(seconds: 4));
+    await look.shot('1-today');
+    final middle = tester.getCenter(find.byType(Tailpiece));
+    final finger = await tester.startGesture(middle + const Offset(20, 10));
+    for (var i = 1; i <= 8; i++) {
+      await finger.moveBy(const Offset(9, 7));
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    await look.shot('2-held');
+    await finger.up();
+    await look.load();
+    for (final (name, wait) in const [('3-drawing', 900), ('4-drawn', 3000)]) {
+      await tester.pump(Duration(milliseconds: wait));
+      await look.shot(name);
+    }
+    await look.close();
+  });
+
+  testWidgets('words', (tester) async {
+    final look = Look(tester, cover, prefix: 'words-');
+    await look.open();
+    await look.tap('Read');
+    final field = find.byKey(const Key('recall_primer_search'));
+    for (final (name, words) in const [
+      ('1-apart', 'probabilities softmax'),
+      ('2-formula', 'attention scores'),
+    ]) {
+      await tester.enterText(field, words);
+      await look.settle();
+      await look.shot(name);
+    }
+    await look.close();
+  });
 }

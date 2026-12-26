@@ -1,6 +1,8 @@
+import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:house_style/house_style.dart';
@@ -40,11 +42,16 @@ class PageTurn extends StatefulWidget {
     this.turning = Turning.on,
     this.facing = false,
     this.wait = Duration.zero,
+    this.next,
   });
 
   /// A new key turns the page. The same key only updates it.
   final Object pageKey;
   final Widget child;
+
+  /// Optionally lay out one text page while the reader is still on this
+  /// one. A misprediction is harmless. [pageKey] always decides what shows.
+  final ({Object key, Widget child})? next;
   final Turning turning;
 
   /// Whether [child] is two pages side by side. The sheet then turns over the
@@ -72,15 +79,38 @@ class _PageTurnState extends State<PageTurn>
           if (status == AnimationStatus.completed) setState(_clear);
         });
   final _paper = GlobalKey();
-  int _page = 0;
   _Pictures? _pictures;
+  Object? _ready;
+  Timer? _wait;
+  // Give the answer time to unfold. If he is already moving on, do
+  // nothing. No work is needed on page turns outside Study.
+  void _prepare() {
+    _wait?.cancel();
+    _ready = null;
+    final next = widget.next;
+    if (next != null && next.key != widget.pageKey) {
+      _wait = Timer(
+        const Duration(milliseconds: 500),
+        () => setState(() => _ready = next.key),
+      );
+    }
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _prepare();
+  }
 
   @override
   void didUpdateWidget(PageTurn old) {
     super.didUpdateWidget(old);
+    if (old.next?.key != widget.next?.key || old.pageKey != widget.pageKey) {
+      _prepare();
+    }
     if (old.pageKey == widget.pageKey) return;
     _clear();
-    _page++;
+
     if (widget.turning == Turning.still || HouseMotion.isDisabled(context)) {
       return;
     }
@@ -97,9 +127,13 @@ class _PageTurnState extends State<PageTurn>
     );
     _motion.duration = widget.wait + PageTurn.duration;
     _motion.forward(from: 0);
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted && pictures == _pictures) pictures.after = _photograph();
-    });
+    // A phone shows the new card live under the turning page. A picture
+    // of it is only needed for an incoming sheet or the back of a spread.
+    if (pictures.needsAfter) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && pictures == _pictures) pictures.after = _photograph();
+      });
+    }
   }
 
   double get _scale => math.min(MediaQuery.devicePixelRatioOf(context), 3);
@@ -129,9 +163,19 @@ class _PageTurnState extends State<PageTurn>
   @override
   void dispose() {
     _clear();
+    _wait?.cancel();
     _motion.dispose();
     super.dispose();
   }
+
+  Widget _sheet(Object key, Widget child, {required bool waiting}) => Offstage(
+    key: ValueKey(key),
+    offstage: waiting,
+    child: ExcludeFocus(
+      excluding: waiting,
+      child: TickerMode(enabled: !waiting, child: child),
+    ),
+  );
 
   @override
   Widget build(BuildContext context) => Stack(
@@ -145,7 +189,14 @@ class _PageTurnState extends State<PageTurn>
           key: _paper,
           child: ColoredBox(
             color: context.palette.page,
-            child: KeyedSubtree(key: ValueKey(_page), child: widget.child),
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                _sheet(widget.pageKey, widget.child, waiting: false),
+                if (widget.next case final next? when next.key == _ready)
+                  _sheet(next.key, next.child, waiting: true),
+              ],
+            ),
           ),
         ),
       ),
@@ -179,7 +230,32 @@ class _Pictures {
   /// There from the second frame on; until then nothing of it is in sight.
   ui.Image? after;
 
+  bool get needsAfter =>
+      turning == Turning.lay ||
+      turning == Turning.undo ||
+      (facing && turning != Turning.lift);
+
+  // Both sides of the paper can use the same photograph in one frame.
+  // Keep one shader per photograph until the whole turn is over. CanvasKit
+  // releases its image handle when a shader is disposed, so give it its own.
+  final _paints = <ui.Image, Paint>{};
+  Paint picture(ui.Image image) => _paints.putIfAbsent(
+    image,
+    () => Paint()
+      ..shader = ui.ImageShader(
+        kIsWeb ? image.clone() : image,
+        TileMode.clamp,
+        TileMode.clamp,
+        Matrix4.identity().storage,
+        filterQuality: FilterQuality.medium,
+      ),
+  );
+
   void dispose() {
+    for (final paint in _paints.values) {
+      paint.shader?.dispose();
+    }
+    _paints.clear();
     before.dispose();
     after?.dispose();
     after = null;
@@ -246,6 +322,7 @@ class _TurnPainter extends CustomPainter {
       width: facing ? half : size.width,
       front: front,
       back: back,
+      picture: pictures.picture,
       scale: scale,
       toRight: toRight,
     ).paint(canvas, undo ? 1 - t : t);

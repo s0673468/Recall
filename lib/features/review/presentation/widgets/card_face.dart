@@ -78,6 +78,10 @@ class CardFace extends StatefulWidget {
   /// only gives way a little.
   final bool tidy;
 
+  /// A paragraph of an explainer. It keeps its full measure, but its last words
+  /// stay together, so it doesn't end on a single short one either.
+  final bool prose;
+
   const CardFace({
     super.key,
     required this.html,
@@ -91,6 +95,7 @@ class CardFace extends StatefulWidget {
     this.textAlign = TextAlign.center,
     this.balanced = false,
     this.tidy = false,
+    this.prose = false,
   });
 
   /// Math delimiters, as a single alternation with one capture group each:
@@ -123,6 +128,7 @@ class CardFace extends StatefulWidget {
         textAlign != other.textAlign ||
         balanced != other.balanced ||
         tidy != other.tidy ||
+        prose != other.prose ||
         style != other.style) {
       return false;
     }
@@ -159,9 +165,10 @@ class CardFace extends StatefulWidget {
         builder.build(field, maxWidth);
       }
     }
+    final spans = builder.build(html, maxWidth, cacheKey: cacheKey);
     final textSpan = TextSpan(
       style: _readingStyle,
-      children: builder.build(html, maxWidth, cacheKey: cacheKey),
+      children: prose ? _FaceSpans.keepEnd(spans) : spans,
     );
     final text = selectable
         ? SelectableText.rich(textSpan, textAlign: textAlign)
@@ -504,6 +511,34 @@ class _FaceSpans {
       end--;
     }
     return spans.sublist(start, end);
+  }
+
+  /// Joins the last few words of a paragraph with spaces that don't break. Long
+  /// words stay free, or the line before would end far too early.
+  static List<InlineSpan> keepEnd(List<InlineSpan> spans) {
+    if (spans.lastOrNull case TextSpan(:final text?, :final style)) {
+      const least = 10, most = 24;
+      var at = text.trimRight().length, words = 0;
+      final end = at;
+      while (words < 2 || end - at < least) {
+        final space = at <= 0 ? -1 : text.lastIndexOf(' ', at - 1);
+        if (space <= 0 || end - space > most) break;
+        at = space;
+        words++;
+      }
+      if (words < 2) return spans;
+      // The place found is where the line may still break.
+      return [
+        ...spans.take(spans.length - 1),
+        TextSpan(
+          text:
+              text.substring(0, at + 1) +
+              text.substring(at + 1).replaceAll(' ', '\u00A0'),
+          style: style,
+        ),
+      ];
+    }
+    return spans;
   }
 
   /// Whether the next span would start a fresh line: nothing emitted yet, or the

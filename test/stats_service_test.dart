@@ -100,6 +100,29 @@ void main() {
       expect(result.ranked.single.reviews, 4);
     });
 
+    test('counts from the first minute of the first study day to the last of '
+        'today, in São Paulo', () {
+      // 20 July there runs from 03:00 UTC to 03:00 UTC.
+      final first = DateTime.utc(2026, 7, 7, 3);
+      final end = DateTime.utc(2026, 7, 21, 3);
+      const minute = Duration(minutes: 1);
+      final result = StatsService.computeNodeRetention(
+        reviewLog: [
+          _review('g1', first.subtract(minute), 1),
+          _review('g1', first, 1),
+          _review('g1', end.subtract(minute), 3),
+          _review('g1', end, 1),
+        ],
+        noteTags: {'g1': 'node::a'},
+        conceptNodes: [_node('a')],
+        now: DateTime.utc(2026, 7, 20, 15),
+        window: 14,
+        minReviews: 1,
+      );
+      expect(result.ranked.single.reviews, 2);
+      expect(result.ranked.single.againCount, 1);
+    });
+
     test('excludes reviews on future local calendar days', () {
       final result = StatsService.computeNodeRetention(
         reviewLog: [
