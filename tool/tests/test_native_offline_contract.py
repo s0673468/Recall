@@ -1,5 +1,4 @@
 """Fabricated contract fixtures, not Android observations or measurements."""
-import copy
 import hashlib
 import importlib.util
 from pathlib import Path

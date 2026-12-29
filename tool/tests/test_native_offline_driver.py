@@ -1,5 +1,4 @@
 """Invented ADB/JSON fixtures: never invokes subprocess, SDK or an emulator."""
-import importlib.util
 import json
 import io
 import contextlib
