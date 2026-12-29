@@ -226,6 +226,7 @@ class _Pictures {
 
   /// The part of the motion in which nothing moves yet.
   final double hold;
+  late final Interval curve = Interval(hold, 1, curve: PageTurn.curve);
 
   /// There from the second frame on; until then nothing of it is in sight.
   ui.Image? after;
@@ -271,11 +272,7 @@ class _TurnPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final _Pictures(:before, :after, :scale, :turning, :facing) = pictures;
-    final t = Interval(
-      pictures.hold,
-      1,
-      curve: PageTurn.curve,
-    ).transform(motion.value);
+    final t = pictures.curve.transform(motion.value);
     final all = Offset.zero & size;
     void still(Rect part) => drawPart(canvas, before, part, part, scale);
 

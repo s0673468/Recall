@@ -352,8 +352,11 @@ String _newRunId(DateTime Function() clock) {
   }
 }
 
+final _runIdPattern = RegExp(r'^[A-Za-z0-9_-]{1,64}$');
+final _commitShaPattern = RegExp(r'^[0-9a-f]{7,64}$');
+
 String _validatedRunId(String runId) {
-  if (!RegExp(r'^[A-Za-z0-9_-]{1,64}$').hasMatch(runId)) {
+  if (!_runIdPattern.hasMatch(runId)) {
     throw ArgumentError.value(runId, 'runId', 'must be an opaque safe token');
   }
   return runId;
@@ -361,7 +364,7 @@ String _validatedRunId(String runId) {
 
 String? _validatedCommitSha(String? commitSha) {
   if (commitSha == null) return null;
-  if (!RegExp(r'^[0-9a-f]{7,64}$').hasMatch(commitSha)) {
+  if (!_commitShaPattern.hasMatch(commitSha)) {
     throw ArgumentError.value(commitSha, 'commitSha', 'must be lowercase hex');
   }
   return commitSha;
@@ -413,13 +416,12 @@ bool _isCanonicalEvent(Map<String, Object?> event) {
   if (timestamp is! String ||
       DateTime.tryParse(timestamp) == null ||
       runId is! String ||
-      !RegExp(r'^[A-Za-z0-9_-]{1,64}$').hasMatch(runId)) {
+      !_runIdPattern.hasMatch(runId)) {
     return false;
   }
   final commitSha = event['commit_sha'];
   if (commitSha != null &&
-      (commitSha is! String ||
-          !RegExp(r'^[0-9a-f]{7,64}$').hasMatch(commitSha))) {
+      (commitSha is! String || !_commitShaPattern.hasMatch(commitSha))) {
     return false;
   }
   return (event['exit_code'] == null || event['exit_code'] is int) &&

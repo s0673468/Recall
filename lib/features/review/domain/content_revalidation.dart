@@ -10,6 +10,7 @@ const contentRevalidationTagPrefix = 'content_revalidate::';
 final RegExp _contentRevalidationTag = RegExp(
   r'^content_revalidate::([0-9]{8}T[0-9]{6}Z)$',
 );
+final RegExp _tagWhitespace = RegExp(r'\s+');
 
 /// Return the newest valid material-revision marker in an Anki tag string.
 ///
@@ -18,7 +19,7 @@ final RegExp _contentRevalidationTag = RegExp(
 /// partially migrated note temporarily carries more than one.
 DateTime? contentRevalidationRevision(String? tags) {
   DateTime? newest;
-  for (final tag in (tags ?? '').split(RegExp(r'\s+'))) {
+  for (final tag in (tags ?? '').split(_tagWhitespace)) {
     final match = _contentRevalidationTag.firstMatch(tag);
     if (match == null) continue;
     final stamp = match.group(1)!;

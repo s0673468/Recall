@@ -490,10 +490,12 @@ class _FaceSpans {
       fontFamilyFallback: s.code ? const ['monospace'] : null,
       // The code face runs large; this matches its height to the prose.
       fontSize: s.code ? (style.fontSize ?? 20) * .86 : null,
-      fontFeatures: [
-        if (s.subscript) const FontFeature.subscripts(),
-        if (s.superscript) const FontFeature.superscripts(),
-      ],
+      fontFeatures: (s.subscript || s.superscript)
+          ? [
+              if (s.subscript) const FontFeature.subscripts(),
+              if (s.superscript) const FontFeature.superscripts(),
+            ]
+          : null,
     );
   }
 
@@ -554,11 +556,10 @@ class _FaceSpans {
     return false;
   }
 
+  static final _leadingPunctRe = RegExp(r'^\s*([.,;:!?])');
+
   static String _keepLeadingPunctuationWithMath(String s) {
-    return s.replaceFirstMapped(
-      RegExp(r'^\s*([.,;:!?])'),
-      (m) => '⁠${m.group(1)}',
-    );
+    return s.replaceFirstMapped(_leadingPunctRe, (m) => '⁠${m.group(1)}');
   }
 }
 

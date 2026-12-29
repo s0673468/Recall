@@ -52,14 +52,23 @@ class TechnicalAssetManifestTests(unittest.TestCase):
         manifest = (SCRIPT.parent.parent / 'pubspec.yaml').read_bytes()
         sdk_test = b'  integration_test:\n    sdk: flutter\n'
         self.assertIn(sdk_test, manifest.split(b'dev_dependencies:', 1)[1])
+        # What was approved before removing unused direct intl and url_launcher entries.
+        before_unused_direct_deps = manifest.replace(
+            b'  shared_preferences: ^2.5.4\n',
+            b'  intl: ^0.20.2\n  shared_preferences: ^2.5.4\n', 1).replace(
+            b'  web: ^1.1.1\n',
+            b'  # Recall\xe2\x80\x99s app switcher uses native links and same-tab web navigation.\n'
+            b'  url_launcher: ^6.3.2\n  web: ^1.1.1\n', 1)
+        self.assertEqual(consumer.pubspec_pin_sha(before_unused_direct_deps),
+                         '742a76dd39b83001fa5bffff319bfe4900191aea32b9df5a491e6ee2f2890074')
         # What was approved before an unfolded phone became one page.
-        two_page_kit = manifest.replace(
+        two_page_kit = before_unused_direct_deps.replace(
             b'      ref: 8c883a6927a0426c160c84dfb1b27b74804aa7da\n',
             b'      ref: 30168c82c2ee667ab4dda52f13e554a04b98bcce\n', 1)
         self.assertEqual(consumer.pubspec_pin_sha(two_page_kit),
                          'a874e4b132df7029accc70cc1ff3343118fe2806cc705c12990ffddb2b1ec0cc')
         # What was approved before the family's kit moved to version 2.
-        previous_kit = manifest.replace(
+        previous_kit = before_unused_direct_deps.replace(
             b'      ref: 8c883a6927a0426c160c84dfb1b27b74804aa7da\n',
             b'      ref: 08aa9eaa89a09012cb9ea1f12c31b99c3f73caf1\n', 1).replace(
             b'    # The code face. The others come with the kit.\n',
@@ -94,8 +103,8 @@ class TechnicalAssetManifestTests(unittest.TestCase):
             b'      ref: 8c883a6927a0426c160c84dfb1b27b74804aa7da\n',
             b'      ref: main\n', 1)
         self.assertNotEqual(changed_kit_ref, manifest)
-        for unapproved in (two_page_kit, previous_kit, before_media_search, previous, superseded, changed_dev,
-                           changed_runtime, changed_kit_ref):
+        for unapproved in (before_unused_direct_deps, two_page_kit, previous_kit, before_media_search, previous,
+                           superseded, changed_dev, changed_runtime, changed_kit_ref):
             with self.subTest(pin=consumer.pubspec_pin_sha(unapproved)):
                 with self.assertRaises(consumer.Refused) as caught:
                     consumer.technical_assets_only(unapproved)

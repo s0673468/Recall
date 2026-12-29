@@ -406,6 +406,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
     ).showSnackBar(SnackBar(content: Text(message)));
   }
 
+  static final _optInPrefixRe = RegExp('^opt-in::', caseSensitive: false);
+
   Widget _byDeck() {
     final decks = widget.controller.state.decks;
     return Padding(
@@ -418,7 +420,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           for (final deck in decks)
             _DeckLimit(
               name: deck.name
-                  .replaceFirst(RegExp('^opt-in::', caseSensitive: false), '')
+                  .replaceFirst(_optInPrefixRe, '')
                   .replaceAll('::', ': '),
               limit: _prefs.perDeck[deck.deckId],
               onChanged: (limit) =>

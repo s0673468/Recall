@@ -373,46 +373,49 @@ class BookField extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
+    Widget field(bool showClear) => TextField(
+      key: fieldKey,
+      controller: controller,
+      focusNode: focusNode,
+      onChanged: onChanged,
+      onSubmitted: onSubmitted,
+      obscureText: obscure,
+      autocorrect: false,
+      enableSuggestions: !obscure,
+      keyboardType: keyboardType,
+      textInputAction: action,
+      autofillHints: autofillHints,
+      cursorColor: palette.accent,
+      style: RecallType.lead(palette.ink),
+      // The rest of the field is the family's.
+      decoration: InputDecoration(
+        hint: Text(
+          hint,
+          semanticsLabel: semanticsLabel ?? hint,
+          style: RecallType.lead(palette.quiet),
+        ),
+        suffixIcon: showClear
+            ? IconButton(
+                tooltip: 'Clear',
+                color: palette.soft,
+                icon: const Icon(Icons.close, size: 20),
+                onPressed: () {
+                  controller.clear();
+                  onChanged?.call('');
+                  focusNode?.requestFocus();
+                },
+              )
+            : null,
+      ),
+    );
     return Material(
       color: Colors.transparent,
-      child: ListenableBuilder(
-        listenable: controller,
-        builder: (context, _) => TextField(
-          key: fieldKey,
-          controller: controller,
-          focusNode: focusNode,
-          onChanged: onChanged,
-          onSubmitted: onSubmitted,
-          obscureText: obscure,
-          autocorrect: false,
-          enableSuggestions: !obscure,
-          keyboardType: keyboardType,
-          textInputAction: action,
-          autofillHints: autofillHints,
-          cursorColor: palette.accent,
-          style: RecallType.lead(palette.ink),
-          // The rest of the field is the family's.
-          decoration: InputDecoration(
-            hint: Text(
-              hint,
-              semanticsLabel: semanticsLabel ?? hint,
-              style: RecallType.lead(palette.quiet),
-            ),
-            suffixIcon: clearable && controller.text.isNotEmpty
-                ? IconButton(
-                    tooltip: 'Clear',
-                    color: palette.soft,
-                    icon: const Icon(Icons.close, size: 20),
-                    onPressed: () {
-                      controller.clear();
-                      onChanged?.call('');
-                      focusNode?.requestFocus();
-                    },
-                  )
-                : null,
-          ),
-        ),
-      ),
+      child: clearable
+          ? ListenableBuilder(
+              listenable: controller,
+              builder: (context, _) => field(controller.text.isNotEmpty),
+            )
+          : field(false),
     );
   }
 }

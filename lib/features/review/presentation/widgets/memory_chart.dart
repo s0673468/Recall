@@ -36,6 +36,7 @@ class MemoryChart extends StatefulWidget {
 class _MemoryChartState extends State<MemoryChart>
     with SingleTickerProviderStateMixin {
   int? _picked;
+  _Plot? _plot;
 
   /// Waits by itself while the page is kept behind another one.
   late final _draw = AnimationController(vsync: this, duration: HsMotion.draw);
@@ -94,12 +95,19 @@ class _MemoryChartState extends State<MemoryChart>
       excludeSemantics: true,
       child: LayoutBuilder(
         builder: (context, constraints) {
-          final plot = _Plot(
-            points,
-            Size(constraints.maxWidth, widget.height),
-            math.min(MediaQuery.textScalerOf(context).scale(15) / 15, 1.4),
-            _progress,
+          final size = Size(constraints.maxWidth, widget.height);
+          final scale = math.min(
+            MediaQuery.textScalerOf(context).scale(15) / 15,
+            1.4,
           );
+          final existing = _plot;
+          final plot =
+              (existing != null &&
+                  existing.points == points &&
+                  existing.size == size &&
+                  existing.scale == scale)
+              ? existing
+              : (_plot = _Plot(points, size, scale, _progress));
           return MouseRegion(
             onHover: (event) => _pick(event.localPosition.dx, plot),
             onExit: (_) => _release(),
@@ -237,6 +245,8 @@ class _PickedPainter extends CustomPainter {
   final _Plot plot;
   final int? picked;
 
+  static final _nowPaint = Paint()..color = HsChart.now;
+
   @override
   void paint(Canvas canvas, Size size) {
     final picked = this.picked;
@@ -249,7 +259,7 @@ class _PickedPainter extends CustomPainter {
         Offset(at.dx, size.height - plot.bottom),
         _hair,
       )
-      ..drawCircle(at, HsChart.nowRadius, Paint()..color = HsChart.now);
+      ..drawCircle(at, HsChart.nowRadius, _nowPaint);
   }
 
   @override

@@ -42,6 +42,38 @@ class Leaf {
 
   static const _columns = 44;
   static const _rows = 9;
+  static const _across = _columns + 1;
+  static const _count = _across * (_rows + 1);
+  static const _capacity = _columns * _rows * 6;
+  static const _shadowSteps = 10;
+  static const _shadowVerts = (_rows + 1) * 2 + 2 * (_shadowSteps + 2);
+  static const _shadowIndexCount = _rows * 6 + 2 * _shadowSteps * 3;
+
+  // Scratch buffers reused across animation frames (paint runs synchronously on the UI isolate).
+  static final _at = Float32List(_count * 2);
+  static final _frontTexture = Float32List(_count * 2);
+  static final _backTexture = Float32List(_count * 2);
+  static final _frontShade = Int32List(_count);
+  static final _backShade = Int32List(_count);
+  static final _frontLight = Int32List(_count);
+  static final _lean = Float32List(_count);
+  static final _faint = Int32List(_count)
+    ..fillRange(0, _count, const Color(0x0DFFFFFF).toARGB32());
+  static final _reach = Float32List(_rows + 1);
+  static final _reachUp = Float32List(_rows + 1);
+  static final _reachAt = Float32List(_rows + 1);
+  static final _free = Float32List(_rows + 1);
+  static final _freeUp = Float32List(_rows + 1);
+  static final _freeAt = Float32List(_rows + 1);
+  static final _frontIndices = Uint16List(_capacity);
+  static final _backIndices = Uint16List(_capacity);
+  static final _shadowAt = Float32List(_shadowVerts * 2);
+  static final _shadowColors = Int32List(_shadowVerts);
+  static final _shadowIndices = Uint16List(_shadowIndexCount);
+  static final _plainPaint = Paint()..color = const Color(0xFFFFFFFF);
+  static final _plusPaint = Paint()
+    ..color = const Color(0xFFFFFFFF)
+    ..blendMode = BlendMode.plus;
 
   /// The empty side in shade (#1b1d1f) and in full light (#34383a).
   /// Work in the vertex buffer's colour space, without a Color per point.
@@ -62,20 +94,18 @@ class Leaf {
     final eye = 2.3 * math.max(page.width, page.height);
     final sway = .32 * turned * (1 - turned);
 
-    const across = _columns + 1;
-    const count = across * (_rows + 1);
-    final at = Float32List(count * 2);
-    final frontTexture = Float32List(count * 2);
-    final backTexture = facing ? Float32List(count * 2) : null;
-    final frontShade = Int32List(count);
-    final backShade = Int32List(count);
-    final frontLight = Int32List(count);
-    final lean = Float32List(count);
+    final at = _at;
+    final frontTexture = _frontTexture;
+    final backTexture = facing ? _backTexture : null;
+    final frontShade = _frontShade;
+    final backShade = _backShade;
+    final frontLight = _frontLight;
+    final lean = _lean;
 
     // Along every row: the farthest the sheet reaches, and its free edge.
-    final reach = Float32List(_rows + 1), reachUp = Float32List(_rows + 1);
-    final free = Float32List(_rows + 1), freeUp = Float32List(_rows + 1);
-    final reachAt = Float32List(_rows + 1), freeAt = Float32List(_rows + 1);
+    final reach = _reach, reachUp = _reachUp;
+    final free = _free, freeUp = _freeUp;
+    final reachAt = _reachAt, freeAt = _freeAt;
 
     for (var row = 0; row <= _rows; row++) {
       final v = row / _rows;
@@ -97,7 +127,7 @@ class Leaf {
           z += math.sin(a) * width * step;
         }
         final a = angle(u);
-        final i = row * across + column;
+        final i = row * _across + column;
         final near = eye / (eye - z);
         final onPage = hinge + (toRight ? -x : x);
         final px = page.width / 2 + (onPage - page.width / 2) * near;
@@ -136,14 +166,13 @@ class Leaf {
 
     // Each patch contributes two triangles to exactly one side. Fill the
     // two buffers directly; they are shared by the ink and light passes.
-    const capacity = _columns * _rows * 6;
-    final frontIndices = Uint16List(capacity);
-    final backIndices = Uint16List(capacity);
+    final frontIndices = _frontIndices;
+    final backIndices = _backIndices;
     var frontEnd = 0, backEnd = 0;
     for (var column = 0; column < _columns; column++) {
       for (var row = 0; row < _rows; row++) {
-        final a = row * across + column;
-        final b = a + 1, c = a + across, d = c + 1;
+        final a = row * _across + column;
+        final b = a + 1, c = a + _across, d = c + 1;
         final over = (lean[a] + lean[b] + lean[c] + lean[d]) / 4 > math.pi / 2;
         final indices = over ? backIndices : frontIndices;
         final i = over ? backEnd : frontEnd;
@@ -181,8 +210,6 @@ class Leaf {
       vertices.dispose();
     }
 
-    final plain = Paint()..color = const Color(0xFFFFFFFF);
-
     // On the page it uncovers.
     _shadow(
       canvas,
@@ -194,13 +221,7 @@ class Leaf {
       spread: .55,
     );
     sheet(fronts, frontShade, picture(front), frontTexture);
-    sheet(
-      fronts,
-      frontLight,
-      Paint()
-        ..color = const Color(0xFFFFFFFF)
-        ..blendMode = BlendMode.plus,
-    );
+    sheet(fronts, frontLight, _plusPaint);
     // On the part of itself, or the page, that it is about to cover.
     _shadow(
       canvas,
@@ -213,19 +234,11 @@ class Leaf {
     );
     if (back case final back?) {
       sheet(backs, backShade, picture(back), backTexture);
-      sheet(
-        backs,
-        frontLight,
-        Paint()
-          ..color = const Color(0xFFFFFFFF)
-          ..blendMode = BlendMode.plus,
-      );
+      sheet(backs, frontLight, _plusPaint);
     } else {
-      sheet(backs, backShade, plain);
+      sheet(backs, backShade, _plainPaint);
       // Print shows through thin paper, the wrong way round.
-      final faint = Int32List(count)
-        ..fillRange(0, count, const Color(0x0DFFFFFF).toARGB32());
-      sheet(backs, faint, picture(front), frontTexture);
+      sheet(backs, _faint, picture(front), frontTexture);
     }
   }
 
@@ -258,48 +271,63 @@ class Leaf {
     double soft(int row) => 10 + up[row] * spread;
     int deep(int row) =>
         (strength * (up[row] / 36).clamp(0.0, 1.0) * 255).round() << 24;
-    final at = <double>[];
-    final colors = <int>[];
-    final indices = <int>[];
+    final at = _shadowAt;
+    final colors = _shadowColors;
+    final indices = _shadowIndices;
+    var vi = 0;
+    var ii = 0;
     final side = away ? 1 : -1;
     for (var row = 0; row <= _rows; row++) {
-      final a = colors.length;
-      at.addAll([x[row], y[row], x[row] + soft(row) * side, y[row]]);
-      colors.addAll([deep(row), 0]);
-      if (row < _rows) indices.addAll([a, a + 1, a + 2, a + 1, a + 3, a + 2]);
+      final a = vi;
+      final xr = x[row], yr = y[row];
+      at[vi * 2] = xr;
+      at[vi * 2 + 1] = yr;
+      colors[vi++] = deep(row);
+      at[vi * 2] = xr + soft(row) * side;
+      at[vi * 2 + 1] = yr;
+      colors[vi++] = 0;
+      if (row < _rows) {
+        indices[ii++] = a;
+        indices[ii++] = a + 1;
+        indices[ii++] = a + 2;
+        indices[ii++] = a + 1;
+        indices[ii++] = a + 3;
+        indices[ii++] = a + 2;
+      }
     }
-    const steps = 10;
     for (final row in const [0, _rows]) {
-      final corner = colors.length;
-      at.addAll([x[row], y[row]]);
-      colors.add(deep(row));
-      for (var step = 0; step <= steps; step++) {
-        final turn = math.pi * step / steps;
-        final out = soft(row) * (1 - .3 * math.sin(turn));
-        at.addAll([
-          x[row] + math.cos(turn) * out * side,
-          y[row] + math.sin(turn) * out * (row == 0 ? -1 : 1),
-        ]);
-        colors.add(0);
+      final corner = vi;
+      final xr = x[row], yr = y[row];
+      final ySign = row == 0 ? -1 : 1;
+      final sRow = soft(row);
+      at[vi * 2] = xr;
+      at[vi * 2 + 1] = yr;
+      colors[vi++] = deep(row);
+      for (var step = 0; step <= _shadowSteps; step++) {
+        final turn = math.pi * step / _shadowSteps;
+        final out = sRow * (1 - .3 * math.sin(turn));
+        at[vi * 2] = xr + math.cos(turn) * out * side;
+        at[vi * 2 + 1] = yr + math.sin(turn) * out * ySign;
+        colors[vi++] = 0;
         if (step > 0) {
-          indices.addAll([corner, corner + step, corner + step + 1]);
+          indices[ii++] = corner;
+          indices[ii++] = corner + step;
+          indices[ii++] = corner + step + 1;
         }
       }
     }
     final vertices = ui.Vertices.raw(
       VertexMode.triangles,
-      Float32List.fromList(at),
-      colors: Int32List.fromList(colors),
-      indices: Uint16List.fromList(indices),
+      at,
+      colors: colors,
+      indices: indices,
     );
-    canvas.drawVertices(
-      vertices,
-      BlendMode.modulate,
-      Paint()..color = const Color(0xFFFFFFFF),
-    );
+    canvas.drawVertices(vertices, BlendMode.modulate, _plainPaint);
     vertices.dispose();
   }
 }
+
+final _drawPartPaint = Paint()..filterQuality = FilterQuality.medium;
 
 /// Draws [from] a picture of a page [to] a place on it.
 void drawPart(
@@ -317,5 +345,5 @@ void drawPart(
     from.bottom * scale,
   ),
   to,
-  Paint()..filterQuality = FilterQuality.medium,
+  _drawPartPaint,
 );
