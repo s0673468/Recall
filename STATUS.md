@@ -1,9 +1,9 @@
 # Status — Recall
 
-Updated: 2026-12-28 (BRT)
+Updated: 2026-12-29 (BRT)
 
 ## Where it stands
-- Canonical checkout: `~/Code/Recall` (`main` at `38825ca`, PR #270 merged 2026-12-26).
+- Canonical checkout: `~/Code/Recall` (`main` at `0511939`, garden pass shipped 2026-12-29: zero-alloc book page-turn buffers, cached chart layout, hoisted RegExps, dropped unused direct `intl`/`url_launcher` deps).
 - Recall 1.5.1 (build 2046) signed APK delivered to Fold (2026-12-26) and hosted on the permanent tailnet App Shelf.
 
 ## Active work & PRs
