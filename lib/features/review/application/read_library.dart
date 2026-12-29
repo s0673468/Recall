@@ -128,12 +128,13 @@ class ReadLibrary {
     for (final (:page, :title, :chapter) in _named) {
       if (title.startsWith(words.phrase)) {
         starts.add(page);
-      } else if (words.allIn(title)) {
-        titled.add(page);
-      } else if (words.allIn('$title $chapter')) {
-        inChapter.add(page);
+      } else if (words.allIn(title, chapter)) {
+        // Most pages do not match. Check title-only rank only for a hit.
+        (words.allIn(title) ? titled : inChapter).add(page);
       }
     }
-    return [...starts, ...titled, ...inChapter];
+    return starts
+      ..addAll(titled)
+      ..addAll(inChapter);
   }
 }

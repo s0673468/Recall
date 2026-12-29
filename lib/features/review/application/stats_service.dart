@@ -94,41 +94,47 @@ class StatsService {
       );
     }
 
-    final reviews = <String, int>{};
-    final again = <String, int>{};
+    final byNode = <String, ({int all, int missed})>{};
     byNote.forEach((guid, count) {
-      for (final nid in ConceptAttribution.nodeTags(noteTags[guid])) {
-        reviews[nid] = (reviews[nid] ?? 0) + count.all;
-        again[nid] = (again[nid] ?? 0) + count.missed;
+      for (final id in ConceptAttribution.nodeTags(noteTags[guid])) {
+        final previous = byNode[id] ?? (all: 0, missed: 0);
+        byNode[id] = (
+          all: previous.all + count.all,
+          missed: previous.missed + count.missed,
+        );
       }
     });
 
     final info = {for (final c in conceptNodes) c.nodeId: c};
-    final all = [
-      for (final entry in reviews.entries)
-        if (info.containsKey(entry.key))
-          NodeRetention(
-            nodeId: entry.key,
-            title: info[entry.key]?.title,
-            module: info[entry.key]?.module,
-            reviews: entry.value,
-            againCount: again[entry.key] ?? 0,
-          ),
-    ];
-
-    final ranked = all.where((n) => n.reviews >= minReviews).toList()
-      ..sort((a, b) {
-        final byRate = b.againRate.compareTo(a.againRate); // weakest first
-        if (byRate != 0) return byRate;
-        final byVolume = b.reviews.compareTo(a.reviews); // more evidence first
-        if (byVolume != 0) return byVolume;
-        return a.nodeId.compareTo(b.nodeId); // stable tiebreak
-      });
+    var covered = 0;
+    final ranked = <NodeRetention>[];
+    byNode.forEach((id, count) {
+      final node = info[id];
+      if (node == null) return;
+      covered++;
+      if (count.all < minReviews) return;
+      ranked.add(
+        NodeRetention(
+          nodeId: id,
+          title: node.title,
+          module: node.module,
+          reviews: count.all,
+          againCount: count.missed,
+        ),
+      );
+    });
+    ranked.sort((a, b) {
+      final byRate = b.againRate.compareTo(a.againRate); // weakest first
+      if (byRate != 0) return byRate;
+      final byVolume = b.reviews.compareTo(a.reviews); // more evidence first
+      if (byVolume != 0) return byVolume;
+      return a.nodeId.compareTo(b.nodeId); // stable tiebreak
+    });
 
     return (
       ranked: ranked,
-      notEnoughData: all.length - ranked.length,
-      coveredNodeCount: all.length,
+      notEnoughData: covered - ranked.length,
+      coveredNodeCount: covered,
     );
   }
 }

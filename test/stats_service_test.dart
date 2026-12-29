@@ -178,6 +178,28 @@ void main() {
       expect(result.coveredNodeCount, 1);
     });
 
+    test('combines notes before ranking and counts only known nodes', () {
+      final result = StatsService.computeNodeRetention(
+        reviewLog: [
+          _review('first', daysAgo(1), 1),
+          _review('second', daysAgo(1), 4),
+        ],
+        noteTags: {
+          'first': 'node::b node::a node::rare node::unresolved',
+          'second': 'node::a node::b node::unresolved',
+        },
+        conceptNodes: [_node('b'), _node('a'), _node('rare')],
+        now: now,
+        minReviews: 2,
+      );
+      expect(result.coveredNodeCount, 3);
+      expect(result.notEnoughData, 1);
+      expect(result.ranked.map((n) => (n.nodeId, n.reviews, n.againCount)), [
+        ('a', 2, 1),
+        ('b', 2, 1),
+      ]);
+    });
+
     test('empty inputs → empty result, no throw', () {
       final result = StatsService.computeNodeRetention(
         reviewLog: const [],

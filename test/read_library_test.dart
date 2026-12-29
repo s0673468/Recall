@@ -133,6 +133,9 @@ void main() {
       expect(_ids(library.find('gradient schrodinger')), ['b']);
       expect(_ids(library.find('vectors')), ['a', 'b']);
       expect(_ids(library.find('product vectors')), ['a']);
+      expect(_ids(library.find('VECTORS   product product')), ['a']);
+      expect(_ids(library.find('schrödinger vectors')), ['b']);
+      expect(library.find('productm00'), isEmpty);
       expect(library.find('gradient zebra'), isEmpty);
       expect(library.find('  '), isEmpty);
     });

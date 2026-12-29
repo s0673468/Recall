@@ -9,12 +9,9 @@ file wins.
 
 ## What this is
 
-Recall is German's Android spaced-repetition review app (Flutter) with its own
-Supabase project and FSRS scheduling engine, independent of Health data. Laptop
-and web review use the separate Recall Hub repository. The Dart package name
-stays `health_anki_flutter`. Shared Flutter UI comes from the pinned `house_style`
-kit. Recall owns its auth and session storage. The Anki collector that feeds
-Health stays in Health.
+Recall is the Flutter Android review app (`health_anki_flutter`, pinned
+`house_style`, FSRS). It owns its Supabase project, auth and sessions.
+Web review lives in Recall Hub. Health owns its separate Anki collector.
 
 Platforms are **Android and web only**. iOS source, `IOS_SETUP.md` and the
 built-in PWA (`WEB_SETUP.md`) are preserved history: do not build, test or
@@ -22,17 +19,22 @@ release from them. Preserved iOS tests are tagged `apple-mobile` and skipped.
 
 ## How to run and check it
 
-Testing follows the shared `tests-work` block ("How we work with tests") in
-`~/.config/agent-policy/policy.md`; `delivery-proof` selects the gate.
+Use the pinned SDK in `tool/flutterw`. After bootstrap and pub get, reproduce
+one symptom with `./tool/flutterw test --no-pub test/<name>_test.dart`.
+
+| Symptom | Start under `lib/features/review/` | Test name |
+| --- | --- | --- |
+| Missing Read search hit or wrong chapter | `application/read_library.dart` | `read_library` |
+| Wrong weak topic or missing coverage | `application/stats_service.dart` → `domain/concept_attribution.dart` | `stats_service` |
+| Unexpected trend after a lapse | `domain/memory_trend.dart` | `memory_trend` |
+| Counts roll over early | `domain/study_day.dart` | `study_day_properties` |
 
 - Main paths: `./tool/bootstrap_flutter`, `./tool/flutterw pub get`, then
   `./tool/run_main_paths`: invented deck → reveal/rate → offline Undo → flag →
   deck search → Stats/Read → Settings. Expected results: `docs/main-paths.md`;
   matching incident checks: `docs/check-incidents.md`.
-- `.flutter-version` and `tool/flutterw` select the supported SDK. The hosted
-  `CI` PR gate always runs the main paths and keep list, with affected-area
-  Flutter shards for mapped source changes. Main, manual and scheduled nightly
-  runs use the full `CI` suite. See `docs/testing.md` for both speeds.
+- CI runs main paths, keep list and affected Flutter shards. See `docs/testing.md`
+  for full and nightly checks.
 - Keep-list: FSRS scheduling, due/new counts and daily limits; durable outboxes,
   replay/acknowledgement, Undo and recovery; snapshots and owner migrations;
   account isolation, sign-out and secure sessions; honest counts, personal-data
@@ -92,18 +94,12 @@ number must exceed the installed build. Web review ships from Recall Hub.
 
 ## Skills this project leans on
 
-- Any screen change: `visual-acceptance`, against the look-and-feel list above
-  and `docs/design-language.md` (the house-style kit defines the family design).
-- Android build to put on German's phone: `job-android-delivery`.
-  Before a build goes to German's phone, run the `job-android-delivery` upgrade check
-  (`android-upgrade-check --old <his current build> --new <candidate> --start-emulator
-  --package com.german.health_anki_flutter`): same signer, higher versionCode, installed over the old build on a
-  throwaway no-GPU emulator, app data still there, app starts. Its PASS replaces the GPU
-  emulator + Terra hands-on for this personal app (German, 2026-11-30).
-- Pull request ready or stuck: `git-pr-babysit`; failing CI shard:
-  `git-ci-flake-failure-miner`.
-- Project-local: `skills/anki-revision` for any card, flashcard, library or
-  semantic-review content work.
+- Screen changes use `visual-acceptance` and `docs/design-language.md`.
+- Phone delivery uses `job-android-delivery`. Its upgrade proof for
+  `com.german.health_anki_flutter` must show the same signer, higher versionCode,
+  preserved data and successful launch on a disposable no-GPU emulator.
+- PR delivery uses `git-pr-babysit`. For a failed shard see `docs/testing.md`.
+- Only explicitly requested content work uses `skills/anki-revision`.
 
 ## Where to look
 
